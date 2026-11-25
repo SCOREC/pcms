@@ -49,6 +49,8 @@ if(PCMS_ENABLE_OMEGA_H AND TARGET pcms::coupler)
   endif()
   add_exe(test_distributed_coupling)
   add_exe(test_distributed_search)
+  add_exe(test_distributed_evaluate)
+  target_link_libraries(test_distributed_evaluate pcms::transfer)
   add_exe(test_distributed_evaluation)
   target_link_libraries(test_distributed_evaluation pcms::transfer)
   add_exe(test_distributed_forms)
@@ -57,7 +59,8 @@ if(PCMS_ENABLE_OMEGA_H AND TARGET pcms::coupler)
     # distributed_test_utils.hpp includes the (private) MeshFields field data
     foreach(t test_distributed_layout test_distributed_field
               test_distributed_coupling test_distributed_evaluation
-              test_distributed_forms test_distributed_search)
+              test_distributed_forms test_distributed_search
+              test_distributed_evaluate)
       target_link_libraries(${t} meshfields::meshfields)
     endforeach()
   endif()
@@ -80,6 +83,14 @@ if(PCMS_ENABLE_OMEGA_H AND TARGET pcms::coupler)
   if(HOST_NPROC GREATER_EQUAL 4)
     mpi_test(test_distributed_forms_4p 4
              $<TARGET_FILE:test_distributed_forms>)
+  endif()
+  if(HOST_NPROC GREATER_EQUAL 2)
+    mpi_test(test_distributed_evaluate_2p 2
+             $<TARGET_FILE:test_distributed_evaluate>)
+  endif()
+  if(HOST_NPROC GREATER_EQUAL 4)
+    mpi_test(test_distributed_evaluate_4p 4
+             $<TARGET_FILE:test_distributed_evaluate>)
   endif()
   if(HOST_NPROC GREATER_EQUAL 2)
     mpi_test(test_distributed_search_2p 2

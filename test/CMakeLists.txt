@@ -761,9 +761,11 @@ endif()
 
 # every installed public header compiles on its own (CMake's header-set
 # verification, enabled in the top-level CMakeLists.txt)
-add_test(NAME public_headers_self_contained
-         COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --config $<CONFIG>
-                 --target all_verify_interface_header_sets)
+if(PCMS_VERIFY_PUBLIC_HEADERS)
+  add_test(NAME public_headers_self_contained
+           COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --config $<CONFIG>
+                   --target all_verify_interface_header_sets --parallel)
+endif()
 
 # installed core headers must not include backend libraries
 find_package(Python3 COMPONENTS Interpreter)

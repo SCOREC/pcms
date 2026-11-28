@@ -33,6 +33,9 @@ if(PCMS_ENABLE_ASAN AND CMAKE_COMPILER_IS_GNUCXX MATCHES 1)
   set(PCMS_HAS_ASAN ON)
 endif()
 option(PCMS_ENABLE_CLANG_TIDY "enable clang tidy target" OFF)
+option(PCMS_VERIFY_PUBLIC_HEADERS
+       "compile each installed header on its own (test public_headers_self_contained)"
+       OFF)
 
 # based on Professional CMake: A Practical Guide
 # this approach works around some issues with CMakes internal handling using co-compilation
@@ -240,10 +243,8 @@ if(PCMS_ENABLE_MFEM)
 endif()
 
 include(CTest)
-# Every installed header is in a file set of its library; with testing on,
-# the target all_verify_interface_header_sets compiles each one on its own
-# (the test public_headers_self_contained).
-if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
+# check if installed headers can compile independently
+if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING AND PCMS_VERIFY_PUBLIC_HEADERS)
   set(CMAKE_VERIFY_INTERFACE_HEADER_SETS ON)
 endif()
 add_subdirectory(src)

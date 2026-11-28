@@ -1,0 +1,72 @@
+# Dependencies of the self-hosted CI CUDA job on SCOREC asics (A100, RHEL 9).
+# Its spack.lock is concretized on asics (spack -e <this directory> concretize -f)
+# and committed with it; the CI installs from the lock and never concretizes.
+spack:
+  specs:
+  # The pcms recipe defines the dependencies; the CI builds pcms itself and
+  # installs only the dependencies of this spec.
+  - pcms@develop +cuda cuda_arch=80 +python +petsc ^omega-h+exodus ^kokkos+cuda_lambda
+  # Tools the CI uses that are not link or run dependencies of pcms
+  - cmake
+  - ninja
+  - ccache
+  - pkgconfig
+  - py-pybind11
+  - py-pytest
+
+  repos:
+    scorec:
+      git: https://github.com/SCOREC/scorec-spack-packages.git
+      commit: 9fec8d0c615d62747452e5a4b8b8b34086b4499e
+      # Spack does not check out a new commit into an existing clone, so the
+      # clone is named after the commit.
+      destination: $user_cache_path/package_repos/scorec-9fec8d0c615d
+    builtin:
+      git: https://github.com/spack/spack-packages.git
+      tag: v2026.10.1
+      destination: $user_cache_path/package_repos/spack-packages-v2026.10.1
+
+  packages:
+    # The SCOREC modules the workflow loads.
+    gcc:
+      buildable: false
+      externals:
+      - spec: gcc@12.3.0 languages:='c,c++,fortran'
+        prefix: /opt/scorec/spack/rhel9/v0201_4/install/linux-rhel9-x86_64/gcc-7.4.0/gcc-12.3.0-iil3lnovyknyxf7pec36wljem3fntjd5
+        extra_attributes:
+          compilers:
+            c: /opt/scorec/spack/rhel9/v0201_4/install/linux-rhel9-x86_64/gcc-7.4.0/gcc-12.3.0-iil3lnovyknyxf7pec36wljem3fntjd5/bin/gcc
+            cxx: /opt/scorec/spack/rhel9/v0201_4/install/linux-rhel9-x86_64/gcc-7.4.0/gcc-12.3.0-iil3lnovyknyxf7pec36wljem3fntjd5/bin/g++
+            fortran: /opt/scorec/spack/rhel9/v0201_4/install/linux-rhel9-x86_64/gcc-7.4.0/gcc-12.3.0-iil3lnovyknyxf7pec36wljem3fntjd5/bin/gfortran
+    mpich:
+      buildable: false
+      externals:
+      - spec: mpich@4.1.1
+        prefix: /opt/scorec/spack/rhel9/v0201_4/install/linux-rhel9-x86_64/gcc-12.3.0/mpich-4.1.1-xpoyz4tqgfxtrm6m7qq67q4ccp5pnlre
+    # ADIOS2's SST engine must use the same libfabric as the external MPICH.
+    libfabric:
+      buildable: false
+      externals:
+      - spec: libfabric@1.18.0
+        prefix: /opt/scorec/spack/rhel9/v0201_4/install/linux-rhel9-x86_64/gcc-12.3.0/libfabric-1.18.0-ovfpyk3f7duib3rs2z5ie3tkqmqxbrsp
+    cuda:
+      buildable: false
+      externals:
+      - spec: cuda@12.1.1
+        prefix: /opt/scorec/spack/rhel9/v0201_4/install/linux-rhel9-x86_64/gcc-12.3.0/cuda-12.1.1-zxa4mskqvbkiefzkvnuatlq7skxjnzt6
+    c:
+      require: gcc@12.3.0
+    cxx:
+      require: gcc@12.3.0
+    fortran:
+      require: gcc@12.3.0
+    mpi:
+      require: mpich
+
+  concretizer:
+    # One Kokkos, MPI and Omega_h for PCMS, its Python bindings and the tools.
+    unify: true
+    # The concretization depends only on the files, not on what is installed.
+    reuse: false
+
+  view: true

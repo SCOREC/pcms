@@ -1,0 +1,5 @@
+# The maintainer's Spack install tree on asics. The CI's own Spack instance
+# reuses what it holds, read-only, and builds only the hashes it lacks.
+upstreams:
+  mersoj2:
+    install_tree: /users/mersoj2/spack/spack/opt/spack

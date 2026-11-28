@@ -7,6 +7,14 @@ on:
   # Manual trigger
   workflow_dispatch:
 
+env:
+  # The runner's own Spack instance and install tree, created on first use on
+  # local scratch (under /users, Spack's chmod of its own files failed with
+  # EPERM). spack/ci/asics-upstreams.yaml adds the maintainer's install tree
+  # as a read-only upstream, so this tree holds only what the upstream lacks.
+  PCMS_CI_SPACK_ROOT: /space/d_zxg05646/pcms-ci-spack
+  PCMS_CI_SPACK_VERSION: v1.2.2
+
 jobs:
   build_and_test:
     # The asics environment is only for launching on self-hosted runners.
@@ -42,16 +50,46 @@ jobs:
           source /etc/profile #provides module command
           module purge
           module use /opt/scorec/spack/rhel9/v0201_4/lmod/linux-rhel9-x86_64/Core/
+          # the externals of the spack/ci environments
           module load gcc/12.3.0-iil3lno mpich/4.1.1-xpoyz4t cuda/12.1.1-zxa4msk
-          module load fftw/3.3.10-qqvl57a
-          module load cmake/3.26.3-xxgzxlv
-          #module load openblas/0.3.23-wqm7iud
-          module load netlib-lapack/3.11.0-b22mgwg #netlib-lapack includes blas
-          module load netlib-scalapack/2.2.0-fzd4jvl
-          module load python py-pytest py-numpy
           set -e
-          export PCMS_CCACHE=/users/mersoj2/spack/spack/opt/spack/linux-zen/ccache-4.12.1-lan5ek5oqyxrkf5wmihlrxi463ph7lps/bin/ccache
-          export CCACHE_DIR=/space/mersoj2/pcms-ci/ccache
+          export SPACK_DISABLE_LOCAL_CONFIG=1
+          export SPACK_USER_CACHE_PATH=$PCMS_CI_SPACK_ROOT/cache
+          if [[ ! -d $PCMS_CI_SPACK_ROOT/spack ]]; then
+            git clone --depth=2 -b $PCMS_CI_SPACK_VERSION https://github.com/spack/spack.git $PCMS_CI_SPACK_ROOT/spack
+          fi
+          cp ${{github.workspace}}/pcms_${{ github.event.id }}/spack/ci/asics-upstreams.yaml \
+            $PCMS_CI_SPACK_ROOT/spack/etc/spack/upstreams.yaml
+          . $PCMS_CI_SPACK_ROOT/spack/share/spack/setup-env.sh
+          # pcms_spack_env <spack/ci directory>: installs the dependencies locked
+          # in the PR's spack/ci/<directory>/spack.lock into the runner's install
+          # tree (a no-op for what is already built) and activates the environment
+          pcms_spack_env() {
+            local env=${{github.workspace}}/pcms_${{ github.event.id }}/spack/ci/$1
+            if [[ ! -f $env/spack.lock ]]; then
+              echo "::error::spack/ci/$1/spack.lock is missing: concretize spack/ci/$1 on asics and commit its lock"
+              return 1
+            fi
+            # the lock must have been concretized from this spack.yaml's roots
+            spack -e "$env" python -c 'import spack.environment as ev; e = ev.active_environment(); raise SystemExit(sorted(map(str, e.user_specs)) != sorted(str(x.root) for x in e.concretized_roots))' || {
+              echo "::error::spack/ci/$1/spack.lock is out of date with spack.yaml: run spack -e spack/ci/$1 concretize -f on asics and commit the lock"
+              return 1
+            }
+            # the roots other than pcms: tools the CI uses
+            local tools
+            tools=$(spack -e "$env" python -c 'import spack.environment as ev; print(*(s.name
+              for s in ev.active_environment().concrete_roots() if s.name != "pcms"))')
+            [[ -n $tools ]] || { echo "::error::no tools in spack/ci/$1"; return 1; }
+            # The tools first: --only dependencies skips every root, and the
+            # unified environment's cmake root is also the build dependency of
+            # the other packages. With a build cache configured, Spack skips
+            # build-only dependencies: ask for them explicitly.
+            spack -e "$env" install --only-concrete --fail-fast $tools
+            spack -e "$env" install --only-concrete --fail-fast --only dependencies --include-build-deps
+            spack env activate "$env"
+            export PCMS_CCACHE=$(command -v ccache)
+          }
+          export CCACHE_DIR=/space/d_zxg05646/pcms-ci-ccache
           export CCACHE_BASEDIR=$GITHUB_WORKSPACE
           export CCACHE_COMPILERCHECK=content
           export CCACHE_MAXSIZE=20G
@@ -63,25 +101,18 @@ jobs:
         run: |
           workDir=$PCMS_WORK_DIR
           source $workDir/envGcc13.sh
+          pcms_spack_env asics-cuda
           bdir=${workDir}/build-pcms
 
           export PETSC_OPTIONS='-use_gpu_aware_mpi 0'
 
           git clone https://github.com/jacobmerson/pcms_testcases.git ${workDir}/pcms_testcases
-          # PCMS dependencies are built with https://github.com/LACES-LAB/software-dependencies/blob/main/build-deps-rhel9.sh
-          # Built artifacts are located in the $DEPENDENCY_DIR
-          DEPENDENCY_DIR=/users/mersoj2/laces-software/build/
-          DEVICE_ARCH=AMPERE80
-          # debug output, check if this directory is readable
-          ls $DEPENDENCY_DIR/${DEVICE_ARCH}
-          ls $DEPENDENCY_DIR/${DEVICE_ARCH}/redev/install/lib64/cmake/redev/
-          echo $DEPENDENCY_DIR/${DEVICE_ARCH}/redev/install/lib64/cmake/redev/
-          # mpicxx calls nvcc_wrapper, so ccache can wrap mpicxx
-          export MPICH_CXX=$DEPENDENCY_DIR/${DEVICE_ARCH}/kokkos/install/bin/nvcc_wrapper
+          # mpicxx calls Kokkos's nvcc_wrapper, so ccache can wrap mpicxx
+          export MPICH_CXX=`which nvcc_wrapper`
           export NVCC_WRAPPER_DEFAULT_COMPILER=`which g++`
 
-          # Build PCMS without PETSc
-          cmake -S ${{github.workspace}}/pcms_${{ github.event.id }} -B $bdir \
+          # Build PCMS without PETSc and Python
+          cmake -S ${{github.workspace}}/pcms_${{ github.event.id }} --preset full -B $bdir \
             -DCMAKE_CXX_COMPILER=`which mpicxx` \
             -DCMAKE_C_COMPILER_LAUNCHER=$PCMS_CCACHE \
             -DCMAKE_CXX_COMPILER_LAUNCHER=$PCMS_CCACHE \
@@ -89,27 +120,10 @@ jobs:
             -DCMAKE_Fortran_COMPILER=`which mpifort`\
             -DPCMS_TIMEOUT=20 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCatch2_DIR=$DEPENDENCY_DIR/Catch2/install/lib64/cmake/Catch2/ \
-            -Dmeshfields_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/meshFields/install/lib64/cmake/meshfields \
-            -DOmega_h_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/omega_h/install/lib64/cmake/Omega_h/ \
-            -Dredev_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/redev/install/lib64/cmake/redev/ \
             -DPCMS_TEST_DATA_DIR=${workDir}/pcms_testcases/ \
             -DMPIEXEC_EXECUTABLE=`which mpirun` \
-            -DADIOS2_DIR=$DEPENDENCY_DIR/adios2/install/lib64/cmake/adios2/ \
-            -DKokkos_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/kokkos/install/lib64/cmake/Kokkos/ \
-            -DKokkosKernels_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/kokkos-kernels/install/lib64/cmake/KokkosKernels/ \
-            -DBUILD_TESTING=ON \
-            -DPCMS_ENABLE_OMEGA_H=ON \
-            -DPCMS_ENABLE_OMEGA_H_MESHFIELDS=ON \
-            -DPCMS_ENABLE_POLYNOMIAL_RECONSTRUCTION=ON \
-            -DPCMS_ENABLE_XGC=ON \
-            -DPCMS_ENABLE_COUPLER=ON \
-            -DPCMS_ENABLE_C=ON \
-            -DPCMS_ENABLE_FORTRAN=ON \
-            -DPCMS_ENABLE_EXAMPLES=ON \
             -DPCMS_ENABLE_CONSERVATIVE_PROJECTION=OFF \
-            -DPETSC_ARCH="" \
-            -DPETSC_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/petsc/install \
+            -DPCMS_ENABLE_PYTHON=OFF \
             -DPCMS_ENABLE_SPDLOG=OFF
 
           cmake --build $bdir -j 4
@@ -117,9 +131,7 @@ jobs:
           ctest --test-dir $bdir --output-on-failure
 
           # Build pcms with PETSc and python enabled: the full preset, in Debug.
-          # The runner's modules provide no Ninja, so the presets use Makefiles
-          # here (as the configuration above of this build directory).
-          cmake -S ${{github.workspace}}/pcms_${{ github.event.id }} --preset full -G "Unix Makefiles" -B $bdir \
+          cmake -S ${{github.workspace}}/pcms_${{ github.event.id }} --preset full -B $bdir \
             -DCMAKE_CXX_COMPILER=`which mpicxx` \
             -DCMAKE_C_COMPILER_LAUNCHER=$PCMS_CCACHE \
             -DCMAKE_CXX_COMPILER_LAUNCHER=$PCMS_CCACHE \
@@ -127,32 +139,24 @@ jobs:
             -DCMAKE_Fortran_COMPILER=`which mpifort`\
             -DPCMS_TIMEOUT=20 \
             -DCMAKE_BUILD_TYPE=DEBUG \
-            -DCatch2_DIR=$DEPENDENCY_DIR/Catch2/install/lib64/cmake/Catch2/ \
-            -Dmeshfields_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/meshFields/install/lib64/cmake/meshfields \
-            -DOmega_h_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/omega_h/install/lib64/cmake/Omega_h/ \
-            -Dredev_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/redev/install/lib64/cmake/redev/ \
             -DPCMS_TEST_DATA_DIR=${workDir}/pcms_testcases/ \
             -DMPIEXEC_EXECUTABLE=`which mpirun` \
-            -DADIOS2_DIR=$DEPENDENCY_DIR/adios2/install/lib64/cmake/adios2/ \
-            -DKokkos_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/kokkos/install/lib64/cmake/Kokkos/ \
-            -DKokkosKernels_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/kokkos-kernels/install/lib64/cmake/KokkosKernels/ \
-            -DPETSC_ARCH="" \
-            -DPETSC_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/petsc/install \
-            -Dpybind11_ROOT=$DEPENDENCY_DIR/pybind11/install \
+            -DPython_EXECUTABLE=`which python3` \
             -DPCMS_ENABLE_SPDLOG=OFF
 
           cmake --build $bdir -j 4
           $PCMS_CCACHE -s
           ctest --test-dir $bdir --output-on-failure
 
-          export PYTHONPATH=$DEPENDENCY_DIR/${DEVICE_ARCH}/omega_h/install/lib64/python./site-packages:$bdir/src/pcms/pythonapi:$PYTHONPATH
-          export LD_LIBRARY_PATH=$DEPENDENCY_DIR/${DEVICE_ARCH}/omega_h/install/lib64:$LD_LIBRARY_PATH
+          # PyOmega_h comes from the Spack environment
+          export PYTHONPATH=$bdir/src/pcms/pythonapi${PYTHONPATH:+:$PYTHONPATH}
+          python3 -c 'import PyOmega_h; print(PyOmega_h.__file__)'
           # The examples need Exodus data, which is stored with Git LFS
           # and is not fetched by the clone above, so use the copy shared with
           # the dependencies. We can resolve this when git-lfs installed on SCOREC asics
           export PCMS_TEST_DATA_DIR=/users/mersoj2/laces-software/sources/pcms_testcases
           export PCMS_REQUIRE_EXAMPLES=1
-          pytest -v -p no:cacheprovider ${{github.workspace}}/pcms_${{ github.event.id }}/test/python
+          python3 -m pytest -s -v -p no:cacheprovider ${{github.workspace}}/pcms_${{ github.event.id }}/test/python
 
       - name: build pcms (Kokkos OpenMP)
         id: build_pcms_kokkos_openmp
@@ -160,17 +164,15 @@ jobs:
         run: |
           workDir=$PCMS_WORK_DIR
           source $workDir/envGcc13.sh
+          pcms_spack_env asics-openmp
           bdir=${workDir}/build-pcms-openmp
 
-          # The NATIVE dependencies use the Kokkos OpenMP (host) backend.
-          DEPENDENCY_DIR=/users/mersoj2/laces-software/build/
-          DEVICE_ARCH=NATIVE
           # Use more than one thread so threading bugs can show up.
           export OMP_NUM_THREADS=2
           export OMP_PROC_BIND=false
 
-          # the full preset (Makefiles: see above)
-          cmake -S ${{github.workspace}}/pcms_${{ github.event.id }} --preset full -G "Unix Makefiles" -B $bdir \
+          # the full preset
+          cmake -S ${{github.workspace}}/pcms_${{ github.event.id }} --preset full -B $bdir \
             -DCMAKE_CXX_COMPILER=`which mpicxx` \
             -DCMAKE_C_COMPILER_LAUNCHER=$PCMS_CCACHE \
             -DCMAKE_CXX_COMPILER_LAUNCHER=$PCMS_CCACHE \
@@ -178,27 +180,19 @@ jobs:
             -DCMAKE_Fortran_COMPILER=`which mpifort`\
             -DPCMS_TIMEOUT=20 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCatch2_DIR=$DEPENDENCY_DIR/Catch2/install/lib64/cmake/Catch2/ \
-            -Dmeshfields_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/meshFields/install/lib64/cmake/meshfields \
-            -DOmega_h_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/omega_h/install/lib64/cmake/Omega_h/ \
-            -Dredev_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/redev/install/lib64/cmake/redev/ \
             -DPCMS_TEST_DATA_DIR=${workDir}/pcms_testcases/ \
             -DMPIEXEC_EXECUTABLE=`which mpirun` \
-            -DADIOS2_DIR=$DEPENDENCY_DIR/adios2/install/lib64/cmake/adios2/ \
-            -DKokkos_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/kokkos/install/lib64/cmake/Kokkos/ \
-            -DKokkosKernels_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/kokkos-kernels/install/lib64/cmake/KokkosKernels/ \
-            -DPETSC_ARCH="" \
-            -DPETSC_DIR=$DEPENDENCY_DIR/${DEVICE_ARCH}/petsc/install \
-            -Dpybind11_ROOT=$DEPENDENCY_DIR/pybind11/install \
+            -DPython_EXECUTABLE=`which python3` \
             -DPCMS_ENABLE_SPDLOG=OFF
 
           cmake --build $bdir -j 4
           $PCMS_CCACHE -s
           ctest --test-dir $bdir --output-on-failure
 
-          export PYTHONPATH=$DEPENDENCY_DIR/${DEVICE_ARCH}/omega_h/install/lib64/python./site-packages:$bdir/src/pcms/pythonapi:$PYTHONPATH
-          export LD_LIBRARY_PATH=$DEPENDENCY_DIR/${DEVICE_ARCH}/omega_h/install/lib64:$LD_LIBRARY_PATH
-          pytest -v -p no:cacheprovider ${{github.workspace}}/pcms_${{ github.event.id }}/test/python
+          # PyOmega_h comes from the Spack environment
+          export PYTHONPATH=$bdir/src/pcms/pythonapi${PYTHONPATH:+:$PYTHONPATH}
+          python3 -c 'import PyOmega_h; print(PyOmega_h.__file__)'
+          python3 -m pytest -s -v -p no:cacheprovider ${{github.workspace}}/pcms_${{ github.event.id }}/test/python
 
 
       - name: Save Result Link

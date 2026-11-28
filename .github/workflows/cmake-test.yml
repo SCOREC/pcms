@@ -91,6 +91,7 @@ jobs:
             petsc: true
             coupler: true
             python: true
+            cmake_args: -DPCMS_VERIFY_PUBLIC_HEADERS=ON
           - preset: full
             kokkos: openmp
             omega_h: true
@@ -320,7 +321,6 @@ jobs:
     - name: Build and install pcms
       run: cmake --build ${{ runner.temp }}/build-pcms -j8 --target install
 
-    # includes public_headers_self_contained and public_header_includes
     - name: Run CTest
       run: ctest --test-dir ${{ runner.temp }}/build-pcms --output-on-failure
 

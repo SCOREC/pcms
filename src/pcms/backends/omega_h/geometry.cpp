@@ -4,6 +4,7 @@
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/omega_h_array_utils.hpp"
 #include "pcms/utility/detail/profile.hpp"
+#include <Omega_h_bbox.hpp>
 #include <Omega_h_comm.hpp>
 #include "pcms/utility/types.hpp"
 #include "pcms/utility/uniform_grid.hpp"
@@ -201,6 +202,19 @@ OmegaHGeometry::OmegaHGeometry(Omega_h::Mesh& mesh,
     throw pcms_error("OmegaHGeometry: the owned mask must have one entry per "
                      "mesh vertex");
   }
+  if (!system_->PeriodicAxes().empty()) {
+    const auto start = [&]<int Dim>() {
+      const auto lower = Omega_h::find_bounding_box<Dim>(mesh_.coords()).min;
+      for (int d = 0; d < Dim; ++d) {
+        domain_start_[d] = mesh_.comm()->allreduce(lower[d], OMEGA_H_MIN);
+      }
+    };
+    if (mesh_.dim() == 2) {
+      start.template operator()<2>();
+    } else {
+      start.template operator()<3>();
+    }
+  }
 }
 
 namespace
@@ -333,6 +347,11 @@ SupportResults OmegaHGeometry::Neighbourhood(
                          options.radius * options.radius, options.min_supports,
                          3 * options.min_supports, options.adapt_radius,
                          OwnedSiteNumbering(*this, site_dim));
+}
+
+Real OmegaHGeometry::DomainStart(int axis) const
+{
+  return domain_start_[axis];
 }
 
 void OmegaHGeometry::SumOverRanks(std::span<Real> values) const

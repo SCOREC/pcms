@@ -70,11 +70,9 @@ void CheckPointCloudSystem(const CoordinateSystem& system)
                      "the identity, or none; got '" +
                      std::string(system.Kind()) + "'");
   }
-  for (int d = 0; d < dim; ++d) {
-    if (system.Period(d).has_value()) {
-      throw pcms_error("point cloud: periodic axes are not supported; got '" +
-                       std::string(system.Kind()) + "'");
-    }
+  if (!system.PeriodicAxes().empty()) {
+    throw pcms_error("point cloud: periodic axes are not supported; got '" +
+                     std::string(system.Kind()) + "'");
   }
 }
 

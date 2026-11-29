@@ -11,6 +11,7 @@
 #include <Kokkos_Core.hpp>
 #include <Omega_h_mesh.hpp>
 #include <Omega_h_shape.hpp>
+#include <array>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -297,6 +298,7 @@ class OmegaHGeometry final : public Geometry
 public:
   /// Own it by std::shared_ptr, as CreateGeometry
   /// (pcms/backends/omega_h/omega_h.hpp) does: Bind uses shared_from_this().
+  /// Collective over the mesh's ranks if `system` has periodic axes.
   /// @throws pcms_error if the options' owned mask is not empty and does not
   ///         have one entry per mesh vertex
   OmegaHGeometry(Omega_h::Mesh& mesh,
@@ -369,6 +371,9 @@ protected:
   [[nodiscard]] Quadrature CreateQuadrature(
     const pcms::detail::QuadratureRule& rule) const override;
 
+  /// @return the minimum of the mesh's vertices along `axis` over all ranks
+  [[nodiscard]] Real DomainStart(int axis) const override;
+
   /// @brief The sum over the mesh's ranks. Collective.
   void SumOverRanks(std::span<Real> values) const override;
 
@@ -387,6 +392,9 @@ private:
   Omega_h::Read<Omega_h::I8> owned_mask_;
   std::shared_ptr<const CoordinateSystem> system_;
   SearchOptions search_options_;
+  // along each axis, the minimum of the vertices over all ranks; computed at
+  // creation if the system has periodic axes
+  std::array<Real, 3> domain_start_{};
   // The search is built once, lazily; the geometry is const and shared, hence
   // the once_flag. These are the mutable members and they are a cache.
   mutable std::once_flag search_once_;

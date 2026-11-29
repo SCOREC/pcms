@@ -247,7 +247,8 @@ std::shared_ptr<const FunctionSpace> CreateUniformGridLagrangeSpace(
                      "support Lagrange orders 0 and 1");
   }
   auto ug_layout = std::make_shared<UniformGridFieldLayout<Dim>>(
-    geometry, num_components, order, options.layout_name);
+    geometry, num_components, order, options.layout_name,
+    options.identify_seams);
   auto eval_factory = uniform_grid::CreateLagrangeEvaluatorFactory<Dim>(
     std::move(geometry), ug_layout);
   return std::make_shared<LagrangeFunctionSpace>(

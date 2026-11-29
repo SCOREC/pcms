@@ -74,11 +74,7 @@ inline std::vector<std::vector<Real>> EvaluateAt(
     policy);
   const auto evaluator = space.CreatePointEvaluator<Real>(bound, op);
   const auto basis = evaluator->OutputBasis(field.GetData().GetValueBasis());
-  const auto columns =
-    space.GetLayout()->GetNumComponents() *
-    (op == DifferentialOperator::Value
-       ? 1
-       : space.GetGeometry()->GetCoordinateSystem()->Dimension());
+  const auto columns = evaluator->NumOutputComponents(field);
   Kokkos::View<Real**, DeviceMemorySpace> out("out", points.size(), columns);
   evaluator->Evaluate(
     field, ValueView<Real, DeviceMemorySpace>(basis, MakeRank2View(out)));

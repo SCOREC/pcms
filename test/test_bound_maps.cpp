@@ -7,12 +7,14 @@
 #include <pcms/field/coordinate_map.hpp>
 #include <pcms/utility/coordinate_systems/cartesian.hpp>
 #include <pcms/utility/coordinate_systems/cylindrical.hpp>
+#include <pcms/utility/coordinate_systems/parameter.hpp>
 #include <pcms/backends/omega_h/omega_h_geometry.hpp>
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/field/function_spaces.hpp>
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/transfer/interpolator.hpp>
 #include "field_test_utils.hpp"
+#include "pcms/field/point_rows.hpp"
 #include <cmath>
 #include <stdexcept>
 #include <vector>
@@ -37,7 +39,6 @@ using pcms::OutOfBoundsPolicy;
 using pcms::Real;
 using pcms::ValueBasis;
 using pcms::ValueView;
-using pcms::detail::SameValueBasis;
 namespace values = pcms::values;
 
 namespace
@@ -84,13 +85,65 @@ std::shared_ptr<const CoordinateMap> CartToCyl()
 
 /// Binds the DOF holders of `target` on the geometry of `source` through
 /// `map`, as an Interpolator across coordinate systems needs.
-std::shared_ptr<const pcms::BoundPoints> BindTargetSites(
-  const pcms::FunctionSpace& source, const pcms::FunctionSpace& target,
-  std::shared_ptr<const CoordinateMap> map, OutOfBoundsPolicy policy = {})
+// Rotation by `alpha` about z, a map between Cartesian frames.
+struct Rotation
 {
-  const auto layout = target.GetLayout();
-  return source.GetGeometry()->Bind(layout->GetDOFHolderCoordinates(), policy,
-                                    std::move(map));
+  Real alpha;
+
+  KOKKOS_FUNCTION void operator()(const Kokkos::Array<Real, 3>& x,
+                                  Kokkos::Array<Real, 3>& out,
+                                  Kokkos::Array<Real, 9>& jacobian) const
+  {
+    const Real c = Kokkos::cos(alpha);
+    const Real s = Kokkos::sin(alpha);
+    out[0] = c * x[0] - s * x[1];
+    out[1] = s * x[0] + c * x[1];
+    out[2] = x[2];
+    jacobian = {c, -s, 0, s, c, 0, 0, 0, 1};
+  }
+};
+
+// From a frame u rotated by alpha about z (x = R(alpha) u) to (R, theta, Z).
+struct RotatedToCylindrical
+{
+  Real alpha;
+
+  KOKKOS_FUNCTION void operator()(const Kokkos::Array<Real, 3>& u,
+                                  Kokkos::Array<Real, 3>& out,
+                                  Kokkos::Array<Real, 9>& jacobian) const
+  {
+    const Real r = Kokkos::sqrt(u[0] * u[0] + u[1] * u[1]);
+    out[0] = r;
+    out[1] = Kokkos::atan2(u[1], u[0]) + alpha;
+    out[2] = u[2];
+    jacobian = {u[0] / r, u[1] / r, 0, -u[1] / (r * r), u[0] / (r * r), 0,
+                0,        0,        1};
+  }
+};
+
+// Sets the DOFs of `f` to `value(holder coordinates)`.
+template <typename F>
+void SetFromHolders(pcms::Field<Real>& f, F value)
+{
+  const auto holders = pcms::test::CopyCoordinatesToHost(
+    f.GetLayout().GetDOFHolderCoordinates().GetValues());
+  Kokkos::View<Real**, HostMemorySpace> dofs("dofs", holders.extent(0), 3);
+  for (std::size_t i = 0; i < holders.extent(0); ++i) {
+    value(&holders(i, 0), &dofs(i, 0));
+  }
+  f.SetDOFHolderDataHost(ValueView<const Real, HostMemorySpace>(
+    f.GetData().GetValueBasis(), pcms::MakeConstRank2View(dofs)));
+}
+
+// Binds `coords` on the geometry of `space` seen through `map`.
+std::shared_ptr<const pcms::BoundPoints> BindThrough(
+  std::shared_ptr<const FunctionSpace> space,
+  std::shared_ptr<const CoordinateMap> map,
+  pcms::CoordinateView<DeviceMemorySpace> coords, OutOfBoundsPolicy policy = {})
+{
+  return pcms::CreateMappedSpace(std::move(space), std::move(map))
+    ->GetGeometry()
+    ->Bind(std::move(coords), policy);
 }
 
 } // namespace
@@ -109,20 +162,19 @@ TEST_CASE("Bind with a map: scalar evaluation maps the query points")
 
   const auto pts = tgt->GetLayout()->GetDOFHolderCoordinates();
   const int n = static_cast<int>(pts.GetValues().extent(0));
-  const auto bound =
-    src->GetGeometry()->Bind(pts, OutOfBoundsPolicy{}, CartToCyl());
-  // the BoundPoints keeps the mapped points, which the evaluators read
-  REQUIRE(bound->GetBoundMap() != nullptr);
+  const auto bound = BindThrough(src, CartToCyl(), pts, OutOfBoundsPolicy{});
+  REQUIRE(&pcms::detail::LeafGeometry(*bound) == src->GetGeometry().get());
+  REQUIRE(pcms::detail::Levels(*bound).size() == 1);
   REQUIRE(pcms::detail::SameCoordinateSystem(bound->GetCoordinateSystem(),
                                              tgt->GetCoordinateSystem()));
-  REQUIRE(static_cast<int>(bound->LocatedPoints().GetValues().extent(0)) == n);
+  REQUIRE(bound->NumPoints() == n);
+  REQUIRE_THROWS_AS(bound->LocatedPoints(), pcms::pcms_error);
   auto evaluator = src->CreatePointEvaluator<Real>(bound);
-  REQUIRE(pcms::detail::SameValueBasis(evaluator->OutputBasis(ValueBasis{}),
-                                       ValueBasis{}));
+  REQUIRE(evaluator->OutputBasis(ValueBasis{}) == ValueBasis{});
 
   const auto coords = pcms::test::CopyCoordinatesToHost(pts.GetValues());
-  const auto located =
-    pcms::test::CopyCoordinatesToHost(bound->LocatedPoints().GetValues());
+  const auto located = pcms::test::CopyCoordinatesToHost(
+    CartToCyl()->Bind(pts)->MappedPoints().GetValues());
   const auto result =
     pcms::test::EvaluateToHost(*evaluator, f, ValueBasis{}, 1);
   for (int i = 0; i < n; ++i) {
@@ -155,16 +207,21 @@ TEST_CASE("Bind with a map: vector evaluation rotates into the target basis")
   const auto pts = tgt->GetLayout()->GetDOFHolderCoordinates();
   const int n = static_cast<int>(pts.GetValues().extent(0));
   auto evaluator = src->CreatePointEvaluator<Real>(
-    src->GetGeometry()->Bind(pts, OutOfBoundsPolicy{}, CartToCyl()));
-  REQUIRE(pcms::detail::SameValueBasis(
-    evaluator->OutputBasis(CylindricalVector()), CartesianVector()));
-  REQUIRE(pcms::detail::SameValueBasis(
-    evaluator->OutputBasis(CartesianVector()), CartesianVector()));
+    BindThrough(src, CartToCyl(), pts, OutOfBoundsPolicy{}));
+  REQUIRE(evaluator->OutputBasis(CylindricalVector()) == CartesianVector());
+  REQUIRE(evaluator->OutputBasis(CartesianVector()) == CartesianVector());
   const ValueBasis natural_cylindrical{pcms::csys::CreateCylindricalRThetaZ(),
                                        ComponentScaling::Natural,
                                        values::Vector};
-  REQUIRE_THROWS_WITH(evaluator->OutputBasis(natural_cylindrical),
-                      ContainsSubstring("cannot re-express"));
+  // natural components are re-expressed too (the map's Jacobian), keeping
+  // their scaling
+  REQUIRE(evaluator->OutputBasis(natural_cylindrical) ==
+          ValueBasis{pcms::csys::CreateCartesian(3), ComponentScaling::Natural,
+                     values::Vector});
+  // a basis of another system passes through
+  const ValueBasis rz{pcms::csys::CreateCylindricalRZ(),
+                      ComponentScaling::Physical, values::Vector};
+  REQUIRE(evaluator->OutputBasis(rz) == rz);
 
   const auto coords = pcms::test::CopyCoordinatesToHost(pts.GetValues());
   const auto result =
@@ -181,11 +238,15 @@ TEST_CASE("Bind with a map: vector evaluation rotates into the target basis")
     auto natural =
       src->CreateFunction<Real>("c", values::Vector, ComponentScaling::Natural);
     Kokkos::View<Real**, DeviceMemorySpace> out("out", n, 3);
-    REQUIRE_THROWS_WITH(
-      evaluator->Evaluate(
-        natural, ValueView<Real, DeviceMemorySpace>(CartesianVector(),
-                                                    pcms::MakeRank2View(out))),
-      ContainsSubstring("cannot re-express"));
+    // natural components pass through the map's Jacobian, and stay natural
+    REQUIRE_NOTHROW(evaluator->Evaluate(
+      natural, ValueView<Real, DeviceMemorySpace>(
+                 ValueBasis{pcms::csys::CreateCartesian(3),
+                            ComponentScaling::Natural, values::Vector},
+                 pcms::MakeRank2View(out))));
+    REQUIRE_NOTHROW(evaluator->EvaluateInBasis(
+      natural, ValueView<Real, DeviceMemorySpace>(CartesianVector(),
+                                                  pcms::MakeRank2View(out))));
     REQUIRE_THROWS_WITH(
       evaluator->Evaluate(b, ValueView<Real, DeviceMemorySpace>(
                                CylindricalVector(), pcms::MakeRank2View(out))),
@@ -220,8 +281,8 @@ TEST_CASE("Bind with a map: FILL rows survive the rotation untouched")
   const Real fill = -7.0;
   const auto pts = tgt->GetLayout()->GetDOFHolderCoordinates();
   const int n = static_cast<int>(pts.GetValues().extent(0));
-  auto evaluator = src->CreatePointEvaluator<Real>(src->GetGeometry()->Bind(
-    pts, OutOfBoundsPolicy{OutOfBoundsMode::FILL, fill}, CartToCyl()));
+  auto evaluator = src->CreatePointEvaluator<Real>(BindThrough(
+    src, CartToCyl(), pts, OutOfBoundsPolicy{OutOfBoundsMode::FILL, fill}));
 
   const auto coords = pcms::test::CopyCoordinatesToHost(pts.GetValues());
   const auto result =
@@ -263,8 +324,8 @@ TEST_CASE("Bind with a map: in-bounds values equal to the fill value are "
 
   const auto pts = tgt->GetLayout()->GetDOFHolderCoordinates();
   const int n = static_cast<int>(pts.GetValues().extent(0));
-  auto evaluator = src->CreatePointEvaluator<Real>(src->GetGeometry()->Bind(
-    pts, OutOfBoundsPolicy{OutOfBoundsMode::FILL, fill}, CartToCyl()));
+  auto evaluator = src->CreatePointEvaluator<Real>(BindThrough(
+    src, CartToCyl(), pts, OutOfBoundsPolicy{OutOfBoundsMode::FILL, fill}));
 
   const auto coords = pcms::test::CopyCoordinatesToHost(pts.GetValues());
   const auto result =
@@ -290,8 +351,8 @@ TEST_CASE("Bind with a map: in-bounds values equal to the fill value are "
   REQUIRE(num_rotated > 0);
 }
 
-TEST_CASE("Bind with a map: the map must take the query system to the "
-          "geometry's")
+TEST_CASE("Bind with a map: the query points must be in the geometry's "
+          "system")
 {
   auto lib = Omega_h::Library{};
   Omega_h::Mesh src_mesh(&lib);
@@ -303,58 +364,49 @@ TEST_CASE("Bind with a map: the map must take the query system to the "
     pts, pcms::csys::CreateCylindricalRThetaZ(), 3);
   const auto& geometry = *src->GetGeometry();
 
-  // a map ending in another system than the geometry's
   REQUIRE_THROWS_WITH(
-    geometry.Bind(cart_query.coordinate_view, OutOfBoundsPolicy{},
-                  pcms::CreateCylindricalToCartesian()),
-    ContainsSubstring("it must take the query coordinate system to the "
-                      "geometry's 'cylindrical_rthetaz'"));
-  // query points in another system than the map's source
-  REQUIRE_THROWS_WITH(
-    geometry.Bind(cyl_query.coordinate_view, OutOfBoundsPolicy{}, CartToCyl()),
-    ContainsSubstring("the query points are in 'cylindrical_rthetaz'"));
-  // no map: the query points must be in the geometry's system
+    BindThrough(src, CartToCyl(), cyl_query.coordinate_view),
+    ContainsSubstring("query coordinate system 'cylindrical_rthetaz' is not "
+                      "the geometry's coordinate system 'cartesian'"));
   REQUIRE_THROWS_WITH(geometry.Bind(cart_query.coordinate_view),
-                      ContainsSubstring("as Bind's map argument"));
-  // a null map is no map
+                      ContainsSubstring("CreateMappedSpace"));
   REQUIRE(
-    geometry.Bind(cyl_query.coordinate_view, OutOfBoundsPolicy{}, nullptr)
-      ->GetBoundMap() == nullptr);
+    pcms::detail::Levels(*geometry.Bind(cyl_query.coordinate_view)).empty());
 }
 
-TEST_CASE("Bind with a map: a rebind binds anew with the map")
+TEST_CASE("Bind with a map: a rebind reuses the bind in place")
 {
   auto lib = Omega_h::Library{};
   Omega_h::Mesh src_mesh(&lib);
   auto src = BuildCylindricalSource(lib, src_mesh, 1);
-  const auto& geometry = *src->GetGeometry();
-  const auto map = CartToCyl();
+  const auto mapped = pcms::CreateMappedSpace(src, CartToCyl());
+  const auto& geometry = *mapped->GetGeometry();
   auto first = pcms::test::CreateDeviceCoordinateView(
-    {0.5, 0.5, 0.5, 0.2, 0.9, 0.1}, pcms::csys::CreateCartesian(3), 3);
-  auto second = pcms::test::CreateDeviceCoordinateView(
-    {0.9, 0.3, 0.4, 0.3, 0.4, 0.8, 0.6, 0.6, 0.2},
+    {0.5, 0.5, 0.5, 0.2, 0.9, 0.1, 0.6, 0.6, 0.2},
     pcms::csys::CreateCartesian(3), 3);
-  auto bound = geometry.Bind(first.coordinate_view, OutOfBoundsPolicy{}, map);
-  const std::weak_ptr<const pcms::BoundPoints> previous = bound;
-  src.reset();
-  REQUIRE(bound->GetGeometry().use_count() == 1);
-  bound =
-    bound->GetGeometry()->Rebind(std::move(bound), second.coordinate_view);
-  REQUIRE(previous.expired());
-  REQUIRE(bound->GetGeometry().get() == &geometry);
-  REQUIRE(bound->GetCoordinateMap() == map);
-  const auto fresh =
-    geometry.Bind(second.coordinate_view, OutOfBoundsPolicy{}, map);
-  const auto located =
-    pcms::test::CopyCoordinatesToHost(bound->LocatedPoints().GetValues());
-  const auto expected =
-    pcms::test::CopyCoordinatesToHost(fresh->LocatedPoints().GetValues());
-  REQUIRE(located.extent(0) == 3);
-  for (size_t i = 0; i < 3; ++i) {
-    for (size_t d = 0; d < 3; ++d) {
-      REQUIRE(located(i, d) == expected(i, d));
-    }
+  auto second = pcms::test::CreateDeviceCoordinateView(
+    {0.9, 0.3, 0.4, 0.3, 0.4, 0.8}, pcms::csys::CreateCartesian(3), 3);
+  auto f = src->CreateFunction<Real>("f");
+  pcms::test::SetField(
+    f, OMEGA_H_LAMBDA(Real r, Real theta, Real z) { return r + theta - z; });
+  auto bound = geometry.Bind(first.coordinate_view);
+  const auto* previous = bound.get();
+  bound = geometry.Rebind(std::move(bound), second.coordinate_view);
+  REQUIRE(bound.get() == previous);
+  REQUIRE(bound->GetGeometry() == mapped->GetGeometry());
+  REQUIRE(bound->NumPoints() == 2);
+  const auto fresh = geometry.Bind(second.coordinate_view);
+  const auto got = pcms::test::EvaluateToHost(
+    *mapped->CreatePointEvaluator<Real>(bound), f, ValueBasis{}, 1);
+  const auto want = pcms::test::EvaluateToHost(
+    *mapped->CreatePointEvaluator<Real>(fresh), f, ValueBasis{}, 1);
+  for (size_t i = 0; i < 2; ++i) {
+    REQUIRE(got(i, 0) == want(i, 0));
   }
+  // held elsewhere, the bind is not reused
+  const auto held = bound;
+  bound = geometry.Rebind(bound, first.coordinate_view);
+  REQUIRE(bound.get() != held.get());
 }
 
 TEST_CASE("Bind with a map: evaluator creation errors")
@@ -367,11 +419,11 @@ TEST_CASE("Bind with a map: evaluator creation errors")
     cart_pts, pcms::csys::CreateCartesian(3), 3);
 
   // No in-tree backend evaluates integer fields at points, so a mapped bind
-  // surfaces the backend's refusal; the T != Real guard in
-  // TransformedPointEvaluator::Evaluate is defensive.
+  // surfaces the backend's refusal; the T != Real guard of the conversion in
+  // PointEvaluator::Evaluate is defensive.
   REQUIRE_THROWS_WITH(
-    src->CreatePointEvaluator<GO>(src->GetGeometry()->Bind(
-      query.coordinate_view, OutOfBoundsPolicy{}, CartToCyl())),
+    src->CreatePointEvaluator<GO>(BindThrough(
+      src, CartToCyl(), query.coordinate_view, OutOfBoundsPolicy{})),
     ContainsSubstring("only supports fields of its own value type"));
 }
 
@@ -394,8 +446,7 @@ TEST_CASE("Bind with a map: NEAREST_BOUNDARY follows the geometry")
       CreateLagrangeSpace(pcms::uniform_grid::CreateGeometry(
                             grid, pcms::csys::CreateCylindricalRThetaZ()),
                           1, 1);
-    auto bound =
-      src->GetGeometry()->Bind(query.coordinate_view, nearest, cart_to_cyl);
+    auto bound = BindThrough(src, cart_to_cyl, query.coordinate_view, nearest);
     REQUIRE(bound->MissingPoints().extent(0) == 0);
   }
 
@@ -405,7 +456,7 @@ TEST_CASE("Bind with a map: NEAREST_BOUNDARY follows the geometry")
     Omega_h::Mesh src_mesh(&lib);
     auto src = BuildCylindricalSource(lib, src_mesh, 1);
     REQUIRE_THROWS_WITH(
-      src->GetGeometry()->Bind(query.coordinate_view, nearest, cart_to_cyl),
+      BindThrough(src, cart_to_cyl, query.coordinate_view, nearest),
       ContainsSubstring("NEAREST_BOUNDARY"));
   }
 }
@@ -432,13 +483,12 @@ TEST_CASE("Bind with a map: one map serves many fields, spaces and targets")
     out[2] = -z;
   });
 
-  // One map object for every target; one bind per target serves every field
-  // on the source space.
+  // One mapped space for every target; one bind per target serves every
+  // field on the source space.
   const auto map = CartToCyl();
-  const auto to_a = pcms::CreateInterpolator<Real>(
-    src, tgt_a, BindTargetSites(*src, *tgt_a, map));
-  const auto to_b = pcms::CreateInterpolator<Real>(
-    src, tgt_b, BindTargetSites(*src, *tgt_b, map));
+  const auto mapped = pcms::CreateMappedSpace(src, map);
+  const auto to_a = pcms::CreateInterpolator<Real>(mapped, tgt_a);
+  const auto to_b = pcms::CreateInterpolator<Real>(mapped, tgt_b);
 
   auto b_a = tgt_a->CreateFunction<Real>("b", values::Vector);
   auto e_a = tgt_a->CreateFunction<Real>("e", values::Vector);
@@ -466,7 +516,8 @@ TEST_CASE("Bind with a map: one map serves many fields, spaces and targets")
     auto f = scalars->CreateFunction<Real>("f");
     pcms::test::SetField(
       f, OMEGA_H_LAMBDA(Real r, Real, Real z) { return r + z; });
-    const auto bound = BindTargetSites(*src, *tgt_a, map);
+    const auto bound =
+      BindThrough(src, map, tgt_a->GetLayout()->GetDOFHolderCoordinates());
     const auto vectors = pcms::test::EvaluateToHost(
       *src->CreatePointEvaluator<Real>(bound), b, CartesianVector(), 3);
     const auto sums = pcms::test::EvaluateToHost(
@@ -481,12 +532,8 @@ TEST_CASE("Bind with a map: one map serves many fields, spaces and targets")
   }
 }
 
-TEST_CASE("Bind with a map: maps compose as separate binds")
+TEST_CASE("Mapped spaces nest: a chain carries vectors through each map")
 {
-  // Formerly a nested view (cylindrical -> Cartesian -> cylindrical): the
-  // cylindrical query points are mapped to Cartesian ones by one bind, those
-  // are bound on the source geometry through the second map, and the first
-  // bound map takes the Cartesian values back to cylindrical components.
   auto lib = Omega_h::Library{};
   Omega_h::Mesh src_mesh(&lib);
   auto src = BuildCylindricalSource(lib, src_mesh, 3);
@@ -497,35 +544,168 @@ TEST_CASE("Bind with a map: maps compose as separate binds")
     out[1] = 0.0;
     out[2] = z;
   });
-
-  const std::vector<Real> cyl_pts = {0.7, 0.3, 0.4, 1.0, 0.9,
-                                     0.9, 1.5, 1.2, 0.2};
+  // query points x' of a frame rotated by alpha about z: x = R(alpha) x'
+  const Real alpha = 0.4;
+  const auto rotation =
+    pcms::CreateCoordinateMap(pcms::csys::CreateCartesian(3),
+                              pcms::csys::CreateCartesian(3), Rotation{alpha});
+  const auto middle = pcms::CreateMappedSpace(src, CartToCyl());
+  const auto chain = pcms::CreateMappedSpace(middle, rotation);
+  // their images x are in the source's theta range [0, 1.6]
+  const std::vector<Real> pts = {0.7, 0.3, 0.4, 0.5, 0.6, 0.9, 0.5, 0.5, 0.2};
   auto query = pcms::test::CreateDeviceCoordinateView(
-    cyl_pts, pcms::csys::CreateCylindricalRThetaZ(), 3);
+    pts, pcms::csys::CreateCartesian(3), 3);
+  const auto bound = chain->GetGeometry()->Bind(query.coordinate_view);
+  const auto evaluator = chain->CreatePointEvaluator<Real>(bound);
+  REQUIRE(evaluator->OutputBasis(CylindricalVector()) == CartesianVector());
+  REQUIRE(src->CreatePointEvaluator<Real>(bound)->OutputBasis(
+            CylindricalVector()) == CartesianVector());
   const int n = 3;
-  const auto to_cartesian =
-    pcms::CreateCylindricalToCartesian()->Bind(query.coordinate_view);
-  auto evaluator = src->CreatePointEvaluator<Real>(src->GetGeometry()->Bind(
-    to_cartesian->MappedPoints(), OutOfBoundsPolicy{}, CartToCyl()));
+  // b is the position: in the rotated frame, the query point itself
+  const auto rotated =
+    pcms::test::EvaluateToHost(*evaluator, b, CartesianVector(), 3);
+  // in the source's basis: (r, 0, z) at the source point
   Kokkos::View<Real**, DeviceMemorySpace> out("out", n, 3);
-  evaluator->Evaluate(b, ValueView<Real, DeviceMemorySpace>(
-                           CartesianVector(), pcms::MakeRank2View(out)));
+  evaluator->EvaluateInBasis(
+    b, ValueView<Real, DeviceMemorySpace>(CylindricalVector(),
+                                          pcms::MakeRank2View(out)));
   const auto cylindrical =
-    to_cartesian->TransformValues(ValueView<Real, DeviceMemorySpace>(
-      CartesianVector(), pcms::MakeRank2View(out)));
-  REQUIRE(
-    pcms::detail::SameValueBasis(cylindrical.GetBasis(), CylindricalVector()));
-  auto result = Kokkos::create_mirror_view_and_copy(HostMemorySpace{}, out);
+    Kokkos::create_mirror_view_and_copy(HostMemorySpace{}, out);
   for (int i = 0; i < n; ++i) {
     CAPTURE(i);
     const auto k = 3 * static_cast<size_t>(i);
-    REQUIRE_THAT(result(i, 0), WithinAbs(cyl_pts[k], pcms::test::EvalTol));
-    REQUIRE_THAT(result(i, 1), WithinAbs(0.0, pcms::test::EvalTol));
-    REQUIRE_THAT(result(i, 2), WithinAbs(cyl_pts[k + 2], pcms::test::EvalTol));
+    for (int d = 0; d < 3; ++d) {
+      REQUIRE_THAT(rotated(i, d), WithinAbs(pts[k + d], pcms::test::EvalTol));
+    }
+    REQUIRE_THAT(cylindrical(i, 0), WithinAbs(std::hypot(pts[k], pts[k + 1]),
+                                              pcms::test::EvalTol));
+    REQUIRE_THAT(cylindrical(i, 1), WithinAbs(0.0, pcms::test::EvalTol));
+    REQUIRE_THAT(cylindrical(i, 2), WithinAbs(pts[k + 2], pcms::test::EvalTol));
+  }
+
+  SECTION("the transpose runs the chain backwards")
+  {
+    auto functional = src->CreateFunction<Real>("l", values::Vector,
+                                                ComponentScaling::Physical);
+    auto direct = src->CreateFunction<Real>("d", values::Vector,
+                                            ComponentScaling::Physical);
+    Kokkos::View<Real**, DeviceMemorySpace> loads("loads", n, 3);
+    Kokkos::deep_copy(loads, 1.0);
+    evaluator->EvaluateTranspose(
+      ValueView<const Real, DeviceMemorySpace>(CartesianVector(),
+                                               pcms::MakeConstRank2View(loads)),
+      functional);
+    // the same loads, rotated into the middle frame by hand: R(alpha) 1
+    const Real c = std::cos(alpha), s = std::sin(alpha);
+    auto host = Kokkos::create_mirror_view(loads);
+    for (int i = 0; i < n; ++i) {
+      host(i, 0) = c - s;
+      host(i, 1) = s + c;
+      host(i, 2) = 1.0;
+    }
+    Kokkos::deep_copy(loads, host);
+    std::vector<Real> rotated(pts.size());
+    for (std::size_t i = 0; i < pts.size(); i += 3) {
+      rotated[i] = c * pts[i] - s * pts[i + 1];
+      rotated[i + 1] = s * pts[i] + c * pts[i + 1];
+      rotated[i + 2] = pts[i + 2];
+    }
+    auto middle_points = pcms::test::CreateDeviceCoordinateView(
+      rotated, pcms::csys::CreateCartesian(3), 3);
+    middle
+      ->CreatePointEvaluator<Real>(
+        middle->GetGeometry()->Bind(middle_points.coordinate_view))
+      ->EvaluateTranspose(ValueView<const Real, DeviceMemorySpace>(
+                            CartesianVector(), pcms::MakeConstRank2View(loads)),
+                          direct);
+    const auto got = functional.GetDOFHolderDataHost().GetValues();
+    const auto want = direct.GetDOFHolderDataHost().GetValues();
+    for (size_t i = 0; i < got.extent(0); ++i) {
+      for (size_t d = 0; d < 3; ++d) {
+        REQUIRE_THAT(got(i, d), WithinAbs(want(i, d), 1e-12));
+      }
+    }
   }
 }
 
-TEST_CASE("Interpolator over a mapped bind transfers across systems")
+TEST_CASE("Mapped spaces nest: a request converts at the level of its system")
+{
+  // leaf: a Cartesian grid; middle: seen from (R, theta, Z); outer: from u
+  pcms::UniformGrid<3> grid;
+  grid.bot_left = {-2.0, -2.0, -1.0};
+  grid.edge_length = {4.0, 4.0, 2.0};
+  grid.divisions = {4, 4, 2};
+  const auto cart = pcms::csys::CreateCartesian(3);
+  const auto u = pcms::csys::CreateParameterSystem("u", 3);
+  const auto leaf = pcms::CreateLagrangeSpace(
+    pcms::uniform_grid::CreateGeometry(grid, cart), 1, 3);
+  const Real alpha = 0.4;
+  const auto outer = pcms::CreateMappedSpace(
+    pcms::CreateMappedSpace(leaf, pcms::CreateCylindricalToCartesian()),
+    pcms::CreateCoordinateMap(u, pcms::csys::CreateCylindricalRThetaZ(),
+                              RotatedToCylindrical{alpha}));
+  const ValueBasis u_vector{u, ComponentScaling::Physical, values::Vector};
+  auto x = leaf->CreateFunction<Real>("x", CartesianVector());
+  SetFromHolders(x, [](const Real* p, Real* out) {
+    for (int d = 0; d < 3; ++d) {
+      out[d] = p[d];
+    }
+  });
+  auto e_r = leaf->CreateFunction<Real>("e_r", CylindricalVector());
+  SetFromHolders(e_r, [](const Real*, Real* out) {
+    out[0] = 1;
+    out[1] = 0;
+    out[2] = 0;
+  });
+  const std::vector<Real> pts = {0.7, 0.3, 0.4, 0.5, 0.6, 0.9};
+  const int n = 2;
+  auto query = pcms::test::CreateDeviceCoordinateView(pts, u, 3);
+  const auto evaluator = outer->CreatePointEvaluator<Real>(
+    outer->GetGeometry()->Bind(query.coordinate_view));
+  REQUIRE(evaluator->OutputBasis(CartesianVector()) == u_vector);
+  const auto at = [&](const pcms::Function<Real>& f, const ValueBasis& basis) {
+    Kokkos::View<Real**, DeviceMemorySpace> out("out", n, 3);
+    evaluator->EvaluateInBasis(
+      f, ValueView<Real, DeviceMemorySpace>(basis, pcms::MakeRank2View(out)));
+    return Kokkos::create_mirror_view_and_copy(HostMemorySpace{}, out);
+  };
+  const auto in_u = at(x, u_vector);
+  const auto in_cyl = at(x, CylindricalVector());
+  const auto in_cart = at(x, CartesianVector());
+  const auto e_r_cyl = at(e_r, CylindricalVector());
+  const auto e_r_u = at(e_r, u_vector);
+  const Real c = std::cos(alpha), s = std::sin(alpha);
+  for (int i = 0; i < n; ++i) {
+    CAPTURE(i);
+    const Real* p = &pts[3 * static_cast<std::size_t>(i)];
+    const Real r = std::hypot(p[0], p[1]);
+    // two conversions: the position in u is the point
+    // one (in the middle system): (R, 0, Z); none (in the leaf's): R(alpha) u
+    const Real want[5][3] = {{p[0], p[1], p[2]},
+                             {r, 0, p[2]},
+                             {c * p[0] - s * p[1], s * p[0] + c * p[1], p[2]},
+                             {1, 0, 0},
+                             {p[0] / r, p[1] / r, 0}};
+    const decltype(in_u)* got[5] = {&in_u, &in_cyl, &in_cart, &e_r_cyl, &e_r_u};
+    for (int k = 0; k < 5; ++k) {
+      for (int d = 0; d < 3; ++d) {
+        CAPTURE(k, d);
+        REQUIRE_THAT((*got[k])(i, d), WithinAbs(want[k][d], 1e-12));
+      }
+    }
+  }
+  // a system not on the chain
+  Kokkos::View<Real**, DeviceMemorySpace> out("out", n, 3);
+  REQUIRE_THROWS_AS(
+    evaluator->EvaluateInBasis(
+      x, ValueView<Real, DeviceMemorySpace>(
+           ValueBasis{pcms::csys::CreateParameterSystem("v", 3),
+                      ComponentScaling::Natural, values::Vector},
+           pcms::MakeRank2View(out))),
+    pcms::pcms_error);
+}
+
+TEST_CASE("Interpolator from a mapped space transfers across systems")
 {
   auto lib = Omega_h::Library{};
   Omega_h::Mesh src_mesh(&lib), tgt_mesh(&lib);
@@ -541,7 +721,7 @@ TEST_CASE("Interpolator over a mapped bind transfers across systems")
   });
 
   const auto op = pcms::CreateInterpolator<Real>(
-    src, tgt, BindTargetSites(*src, *tgt, CartToCyl()));
+    pcms::CreateMappedSpace(src, CartToCyl()), tgt);
   op->Apply(b_src, b_tgt);
 
   const auto coords = pcms::test::CopyCoordinatesToHost(
@@ -555,25 +735,47 @@ TEST_CASE("Interpolator over a mapped bind transfers across systems")
     REQUIRE_THAT(result(i, 2), WithinAbs(coords(i, 2), pcms::test::EvalTol));
   }
 
-  SECTION("the target must declare the basis the evaluator writes")
+  SECTION("the target's declared basis is written")
   {
-    auto wrong = tgt->CreateFunction<Real>(
-      "w", values::Vector, pcms::csys::CreateCylindricalRThetaZ(),
+    auto cylindrical = tgt->CreateFunction<Real>(
+      "c", values::Vector, pcms::csys::CreateCylindricalRThetaZ(),
       ComponentScaling::Physical);
-    REQUIRE_THROWS_WITH(op->Apply(b_src, wrong),
-                        ContainsSubstring("target's declared basis"));
+    op->Apply(b_src, cylindrical);
+    const auto c = cylindrical.GetDOFHolderDataHost().GetValues();
+    for (int i = 0; i < n; ++i) {
+      CAPTURE(i);
+      REQUIRE_THAT(c(i, 0), WithinAbs(std::hypot(coords(i, 0), coords(i, 1)),
+                                      pcms::test::EvalTol));
+      REQUIRE_THAT(c(i, 1), WithinAbs(0.0, pcms::test::EvalTol));
+      REQUIRE_THAT(c(i, 2), WithinAbs(coords(i, 2), pcms::test::EvalTol));
+    }
+    auto scalar = tgt->CreateFunction<Real>("s");
+    REQUIRE_THROWS_WITH(op->Apply(b_src, scalar),
+                        ContainsSubstring("cannot be re-expressed"));
   }
 
-  SECTION("the BoundPoints must be of the target's DOF holders")
+  SECTION("a mapped space checks its map and creates no fields")
   {
-    // as many DOF holders as the target, at other coordinates
-    Omega_h::Mesh other_mesh(&lib);
-    auto other = BuildCartesianTarget(lib, other_mesh, 3, 0.9);
-    REQUIRE(other->GetLayout()->GetNumDofHolder() ==
-            tgt->GetLayout()->GetNumDofHolder());
-    REQUIRE_THROWS_WITH(pcms::CreateInterpolator<Real>(
-                          src, other, BindTargetSites(*src, *tgt, CartToCyl())),
-                        ContainsSubstring("target's DOF-holder sites"));
+    REQUIRE_THROWS_WITH(
+      pcms::CreateMappedSpace(src, pcms::CreateCylindricalToCartesian()),
+      ContainsSubstring("not to the space's coordinate system"));
+    REQUIRE_THROWS_WITH(pcms::CreateMappedSpace(src, nullptr),
+                        ContainsSubstring("must not be null"));
+    const auto mapped = pcms::CreateMappedSpace(src, CartToCyl());
+    REQUIRE(pcms::detail::SameCoordinateSystem(mapped->GetCoordinateSystem(),
+                                               tgt->GetCoordinateSystem()));
+    REQUIRE_THROWS_WITH(mapped->CreateFunction<Real>("f", values::Vector),
+                        ContainsSubstring("inner space"));
+    // a rebind locates the points again on the inner geometry
+    const auto sites = tgt->GetLayout()->GetDOFHolderCoordinates();
+    auto bound = mapped->GetGeometry()->Bind(sites);
+    bound = mapped->GetGeometry()->Rebind(std::move(bound), sites);
+    const auto rebound = pcms::test::EvaluateToHost(
+      *mapped->CreatePointEvaluator<Real>(bound), b_src, CartesianVector(), 3);
+    for (int i = 0; i < n; ++i) {
+      CAPTURE(i);
+      REQUIRE_THAT(rebound(i, 1), WithinAbs(coords(i, 1), pcms::test::EvalTol));
+    }
   }
 
   SECTION("a plain Interpolator refuses to bridge coordinate systems")
@@ -583,7 +785,7 @@ TEST_CASE("Interpolator over a mapped bind transfers across systems")
   }
 }
 
-TEST_CASE("Interpolator over a mapped bind passes through values already in "
+TEST_CASE("Interpolator from a mapped space passes through values already in "
           "the target basis")
 {
   auto lib = Omega_h::Library{};
@@ -603,7 +805,7 @@ TEST_CASE("Interpolator over a mapped bind passes through values already in "
                                  });
 
   const auto op = pcms::CreateInterpolator<Real>(
-    src, tgt, BindTargetSites(*src, *tgt, CartToCyl()));
+    pcms::CreateMappedSpace(src, CartToCyl()), tgt);
   op->Apply(b_src, b_tgt);
 
   const auto coords = pcms::test::CopyCoordinatesToHost(
@@ -618,4 +820,27 @@ TEST_CASE("Interpolator over a mapped bind passes through values already in "
                  WithinAbs(std::atan2(y, x), pcms::test::EvalTol));
     REQUIRE_THAT(result(i, 2), WithinAbs(coords(i, 2), pcms::test::EvalTol));
   }
+}
+
+TEST_CASE("Bind with a map: an evaluator whose values are re-expressed has no "
+          "evaluation rows")
+{
+  auto lib = Omega_h::Library{};
+  Omega_h::Mesh scalar_mesh(&lib), vector_mesh(&lib);
+  auto scalar = BuildCylindricalSource(lib, scalar_mesh, 1);
+  auto vector = BuildCylindricalSource(lib, vector_mesh, 3);
+  auto query = pcms::test::CreateDeviceCoordinateView(
+    {0.5, 0.5, 0.5, 0.2, 0.9, 0.1}, pcms::csys::CreateCartesian(3), 3);
+  const auto has_rows = [&](const std::shared_ptr<const FunctionSpace>& space) {
+    const auto evaluator = space->CreatePointEvaluator<Real>(
+      BindThrough(space, CartToCyl(), query.coordinate_view));
+    return pcms::detail::AsRowsSource(*evaluator) != nullptr;
+  };
+  CHECK(has_rows(scalar));
+  CHECK_FALSE(has_rows(vector));
+  // without a map the vector evaluator's values are not re-expressed
+  auto own = pcms::test::CreateDeviceCoordinateView(
+    {0.5, 0.5, 0.5}, pcms::csys::CreateCylindricalRThetaZ(), 3);
+  CHECK(pcms::detail::AsRowsSource(*vector->CreatePointEvaluator<Real>(
+          vector->GetGeometry()->Bind(own.coordinate_view))) != nullptr);
 }

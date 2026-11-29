@@ -129,7 +129,7 @@ Real MaxDifference(const pcms::Function<Real>& x, const pcms::Function<Real>& y)
   return pcms::detail::MaxNorm(difference);
 }
 
-// DotProd, Apply and Norm2 of the coefficients reduce over the ranks.
+// DotProd, Apply and EuclideanNorm of the coefficients reduce over the ranks.
 void CheckVectorOps(const pcms::Function<Real>& v,
                     const pcms::Function<Real>& w, const std::string& name)
 {
@@ -140,8 +140,9 @@ void CheckVectorOps(const pcms::Function<Real>& v,
   CheckClose(pcms::detail::Apply(w, v), vw, tolerance,
              name + ": Apply over the ranks");
   const Real vv = GlobalDot(v, v);
-  CheckClose(pcms::detail::Norm2(v), std::sqrt(vv), 1e-12 * std::max(1.0, vv),
-             name + ": Norm2 over the ranks");
+  CheckClose(pcms::detail::EuclideanNorm(v), std::sqrt(vv),
+             1e-12 * std::max(1.0, vv),
+             name + ": EuclideanNorm over the ranks");
 }
 
 Space Lagrange(const std::shared_ptr<const pcms::Geometry>& geometry, int order,

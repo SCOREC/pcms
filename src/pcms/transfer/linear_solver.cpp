@@ -24,18 +24,11 @@ bool AllPositive(const Field<Real>& values)
          RowSumTolerance * pcms::detail::MaxNorm(values);
 }
 
-Function<Real> CreateInBasis(const FunctionSpace& space,
-                             const ValueBasis& basis)
-{
-  return space.CreateFunction<Real>("", basis.variance, basis.system,
-                                    basis.scaling);
-}
-
 // lumped = B 1 in `basis`; whether it is positive
 bool Lump(const BilinearForm& form, const ValueBasis& basis,
           Function<Real>& lumped)
 {
-  auto ones = CreateInBasis(*form.TestSpace(), basis);
+  auto ones = form.TestSpace()->CreateFunction<Real>("", basis);
   pcms::detail::Const(Real(1), ones);
   form.Apply(ones, lumped);
   return AllPositive(lumped);
@@ -62,7 +55,7 @@ private:
   const Function<Real>& InBasis(const ValueBasis& basis) const
   {
     if (!lumped_ || lumped_->GetData().GetValueBasis() != basis) {
-      lumped_.emplace(CreateInBasis(*form_.TestSpace(), basis));
+      lumped_.emplace(form_.TestSpace()->CreateFunction<Real>("", basis));
       if (!Lump(form_, basis, *lumped_)) {
         lumped_.reset();
         throw pcms_error("LinearSolver: a row sum of the lumped form is not "
@@ -115,10 +108,13 @@ CgSolver::Scratch& CgSolver::InBasis(const ValueBasis& basis) const
   if (scratch_ == nullptr ||
       scratch_->residual.GetData().GetValueBasis() != basis) {
     const auto& space = *form_.TestSpace();
-    scratch_ = std::make_unique<Scratch>(Scratch{
-      CreateInBasis(space, basis), CreateInBasis(space, basis),
-      CreateInBasis(space, basis), CreateInBasis(space, basis), std::nullopt});
-    auto& lumped = scratch_->lumped.emplace(CreateInBasis(space, basis));
+    scratch_ = std::make_unique<Scratch>(
+      Scratch{space.CreateFunction<Real>("", basis),
+              space.CreateFunction<Real>("", basis),
+              space.CreateFunction<Real>("", basis),
+              space.CreateFunction<Real>("", basis), std::nullopt});
+    auto& lumped =
+      scratch_->lumped.emplace(space.CreateFunction<Real>("", basis));
     if (!Lump(form_, basis, lumped)) {
       scratch_->lumped.reset();
     }

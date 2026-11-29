@@ -94,6 +94,18 @@ class TestCoordinateSystem:
             with pytest.raises(Exception):
                 pcms.csys.create_parameter_system("phase", bad)
 
+    def test_periodic_lagrange_identifies_seams(self):
+        theta = pcms.csys.create_parameter_system("theta", 1, [(0, 2.0)])
+        grid = pcms.UniformGrid1D()
+        grid.bot_left = [-1.0]
+        grid.edge_length = [2.0]
+        grid.divisions = [4]
+        geometry = pcms.uniform_grid.create_geometry(grid, theta)
+        for identify_seams, nodes in ((True, 4), (False, 5)):
+            space = pcms.create_lagrange_space(
+                geometry, 1, 1, identify_seams=identify_seams)
+            assert space.get_layout().get_num_dof_holder() == nodes
+
     def test_properties(self):
         cyl = pcms.csys.create_cylindrical_r_theta_z()
         assert cyl.kind() == "cylindrical_rthetaz"
@@ -310,11 +322,11 @@ class TestCoordinateMap:
 
 
 def _cylindrical_grid_space():
-    """A P1 vector space on one cylindrical grid cell, [-10, 10] along every
-    axis."""
+    """A P1 vector space on one cylindrical grid cell, [-10, 10] along R and
+    Z and one period along theta."""
     grid = pcms.UniformGrid3D()
-    grid.bot_left = [-10.0, -10.0, -10.0]
-    grid.edge_length = [20.0, 20.0, 20.0]
+    grid.bot_left = [-10.0, -np.pi, -10.0]
+    grid.edge_length = [20.0, 2 * np.pi, 20.0]
     grid.divisions = [1, 1, 1]
     return pcms.create_lagrange_space(
         pcms.uniform_grid.create_geometry(

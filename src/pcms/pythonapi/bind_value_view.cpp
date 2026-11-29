@@ -46,6 +46,11 @@ std::string Repr(const VarianceSignature& v)
 
 std::string Repr(const ValueBasis& b)
 {
+  if (b.kind == ValueKind::Coordinates) {
+    return "<pcms.ValueBasis coordinates " +
+           (b.system ? std::string(b.system->Kind()) : std::string("None")) +
+           ">";
+  }
   if (b.Rank() == 0) {
     return "<pcms.ValueBasis scalar>";
   }
@@ -73,6 +78,10 @@ void bind_value_view_module(py::module& m)
            "Components on the unit basis; all have the same units")
     .value("Natural", ComponentScaling::Natural,
            "Components on the unscaled coordinate basis");
+
+  py::enum_<ValueKind>(m, "ValueKind", "What the components of a value are")
+    .value("Tensor", ValueKind::Tensor)
+    .value("Coordinates", ValueKind::Coordinates);
 
   py::enum_<FieldValueType>(m, "FieldValueType")
     .value("Scalar", FieldValueType::Scalar)
@@ -119,12 +128,17 @@ void bind_value_view_module(py::module& m)
     "The basis a value's components are expressed in. The default is the "
     "scalar basis.")
     .def(py::init([](const std::optional<Immutable<CoordinateSystem>>& system,
-                     ComponentScaling scaling, VarianceSignature variance) {
-           return ValueBasis{system ? system->ptr : nullptr, scaling, variance};
+                     ComponentScaling scaling, VarianceSignature variance,
+                     ValueKind kind) {
+           return ValueBasis{.system = system ? system->ptr : nullptr,
+                             .scaling = scaling,
+                             .variance = variance,
+                             .kind = kind};
          }),
          py::arg("system") = py::none(),
          py::arg("scaling") = ComponentScaling::Physical,
-         py::arg("variance") = VarianceSignature{})
+         py::arg("variance") = VarianceSignature{},
+         py::arg("kind") = ValueKind::Tensor)
     .def_property(
       "system", [](const ValueBasis& self) { return ToPython(self.system); },
       [](ValueBasis& self,
@@ -133,6 +147,7 @@ void bind_value_view_module(py::module& m)
       })
     .def_readwrite("scaling", &ValueBasis::scaling)
     .def_readwrite("variance", &ValueBasis::variance)
+    .def_readwrite("kind", &ValueBasis::kind)
     .def("rank", &ValueBasis::Rank)
     .def(
       "__eq__", [](const ValueBasis& a, const ValueBasis& b) { return a == b; },

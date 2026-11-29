@@ -57,6 +57,12 @@ void ConvertValuesTranspose(const BoundPoints& bound,
                             ValueView<const Real, DeviceMemorySpace> out_side,
                             ValueView<Real, DeviceMemorySpace> in_side);
 
+/// @brief Moves coordinate `axis` of the finite points outside
+///        [start, start + length] by whole lengths into [start, start +
+///        length).
+void ReduceAxis(Rank2View<Real, DeviceMemorySpace> points, int axis, Real start,
+                Real length);
+
 /// @brief Makes `storage` hold at least `rows` entries, reallocating it,
 ///        uninitialized, when it does not; the first `rows` are then the ones
 ///        in use.

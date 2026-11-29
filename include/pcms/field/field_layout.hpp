@@ -87,6 +87,9 @@ public:
     return system_;
   }
 
+  /// @return the DOF holders' coordinates in the layout's geometry
+  ///         (FunctionSpace::GetDOFHolderCoordinates gives them in the
+  ///         space's)
   virtual CoordinateView<DeviceMemorySpace> GetDOFHolderCoordinates() const = 0;
 
   virtual int GetDimension() const = 0;

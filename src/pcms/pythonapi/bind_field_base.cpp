@@ -166,10 +166,10 @@ void bind_create_field_module(py::module& m)
     .def(
       "set_dof_holder_data",
       [](Field<Real>& self, const NumpyInput<Real>& data) {
-        RequireScalarForPlainArray("set_dof_holder_data",
-                                   self.GetData().GetValueBasis());
+        const ValueBasis& basis = self.GetData().GetValueBasis();
+        RequireScalarForPlainArray("set_dof_holder_data", basis);
         self.SetDOFHolderDataHost(ValueView<const Real, HostMemorySpace>(
-          ValueBasis{},
+          basis,
           NumpyToHostComponentView<Real>(data, PerEntityComponents(data))));
       },
       py::arg("data"),

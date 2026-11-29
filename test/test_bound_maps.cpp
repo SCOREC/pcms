@@ -546,9 +546,9 @@ TEST_CASE("Mapped spaces nest: a chain carries vectors through each map")
   });
   // query points x' of a frame rotated by alpha about z: x = R(alpha) x'
   const Real alpha = 0.4;
-  const auto rotation =
-    pcms::CreateCoordinateMap(pcms::csys::CreateCartesian(3),
-                              pcms::csys::CreateCartesian(3), Rotation{alpha});
+  const auto rotation = pcms::CreateCoordinateMap<3, 3>(
+    pcms::csys::CreateCartesian(3), pcms::csys::CreateCartesian(3),
+    Rotation{alpha});
   const auto middle = pcms::CreateMappedSpace(src, CartToCyl());
   const auto chain = pcms::CreateMappedSpace(middle, rotation);
   // their images x are in the source's theta range [0, 1.6]
@@ -642,8 +642,8 @@ TEST_CASE("Mapped spaces nest: a request converts at the level of its system")
   const Real alpha = 0.4;
   const auto outer = pcms::CreateMappedSpace(
     pcms::CreateMappedSpace(leaf, pcms::CreateCylindricalToCartesian()),
-    pcms::CreateCoordinateMap(u, pcms::csys::CreateCylindricalRThetaZ(),
-                              RotatedToCylindrical{alpha}));
+    pcms::CreateCoordinateMap<3, 3>(u, pcms::csys::CreateCylindricalRThetaZ(),
+                                    RotatedToCylindrical{alpha}));
   const ValueBasis u_vector{u, ComponentScaling::Physical, values::Vector};
   auto x = leaf->CreateFunction<Real>("x", CartesianVector());
   SetFromHolders(x, [](const Real* p, Real* out) {

@@ -318,7 +318,7 @@ TEST_CASE("a point cloud on a periodic axis is refused")
     pcms::point_cloud::CreateGeometry(
       pcms::CoordinateView<HostMemorySpace>(
         pcms::csys::CreateParameterSystem("theta_x", 2,
-                                          {6.283185307179586, std::nullopt}),
+                                          {{0, 6.283185307179586}}),
         pcms::Rank2View<Real, HostMemorySpace>(sites.data(), 2, 2)),
       pcms::NeighbourhoodOptions{}),
     pcms::pcms_error);

@@ -16,6 +16,7 @@
 #include "field_test_utils.hpp"
 #include "pcms/field/point_rows.hpp"
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -366,8 +367,9 @@ TEST_CASE("Bind with a map: the query points must be in the geometry's "
 
   REQUIRE_THROWS_WITH(
     BindThrough(src, CartToCyl(), cyl_query.coordinate_view),
-    ContainsSubstring("query coordinate system 'cylindrical_rthetaz' is not "
-                      "the geometry's coordinate system 'cartesian'"));
+    ContainsSubstring("query coordinate system 'cylindrical_rthetaz', period "
+                      "6.283185307 along axis 1 is not the geometry's "
+                      "coordinate system 'cartesian'"));
   REQUIRE_THROWS_WITH(geometry.Bind(cart_query.coordinate_view),
                       ContainsSubstring("CreateMappedSpace"));
   REQUIRE(
@@ -439,8 +441,8 @@ TEST_CASE("Bind with a map: NEAREST_BOUNDARY follows the geometry")
   SECTION("a uniform grid extrapolates")
   {
     pcms::UniformGrid<3> grid;
-    grid.bot_left = {0.1, -3.2, 0.0};
-    grid.edge_length = {1.5, 6.4, 1.0};
+    grid.bot_left = {0.1, -std::numbers::pi, 0.0};
+    grid.edge_length = {1.5, 2 * std::numbers::pi, 1.0};
     grid.divisions = {6, 16, 4};
     auto src =
       CreateLagrangeSpace(pcms::uniform_grid::CreateGeometry(

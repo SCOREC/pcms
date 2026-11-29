@@ -293,15 +293,14 @@ snake_case form of the C++ method (`GetDOFHolderData` is
 - `gradient(source)`, `divergence(source)`, `curl(source)` - A source whose evaluators write the gradient (divergence, curl) of the field they are given
 - `evaluator.evaluate(field, output)` - Evaluate into a `ValueView` tagged `evaluator.output_basis(field.get_data().get_value_basis())` (a plain array for scalar fields, of shape `(num_points,)` when the output has one component); the output array must be writeable, C-contiguous float64
 - `create_interpolator(source, target_space)` - Create an interpolator from a `PointEvaluatorFactory` (cached localization)
-- `create_interpolator(source, target_space, bound)` - Create an interpolator that reuses a BoundPoints, e.g. to interpolate a field and `gradient(source)` over one localization
 - `operator.apply(source_field, target_field)` - Apply any `TransferOperator` (interpolators, copies, projections)
 - `create_copy(source_space, target_space)` - Create a copy operator for compatible FunctionSpaces
 
 ### Coordinate Transformations
 - `create_cartesian_to_cylindrical()`, `create_cylindrical_to_cartesian()` - `CoordinateMap`s; points map source to target, values are re-expressed the other way
 - `bound = coordinate_map.bind(coordinate_view)` - per-point work for points in the map's source system
-- `bound.mapped_points()`, `bound.output_basis(basis)`, `bound.transform_values(value_view)` - mapped points, and in-place re-expression of values
-- `geometry.bind(coordinate_view, policy, map)` / `geometry.bind(space, policy, map)` - bind points given in another coordinate system: `map` takes them to `geometry.get_coordinate_system()`, the points are located at their images, and evaluators created from the result re-express their values through the bound map; pass the result to `create_interpolator(source, target_space, bound)` to transfer across coordinate systems
+- `bound.mapped_points()` - the mapped points
+- `create_mapped_space(space, to_source)` - the fields of `space` seen from the source system of `to_source`: the source of a transfer across coordinate systems; `mapped.get_geometry().bind(coordinate_view)` binds points given in that system, located at their images on `space`'s geometry, and `space.create_point_evaluator(bound)` re-expresses its values through the map
 
 ### Out-of-Bounds Modes
 - `OutOfBoundsMode.ERROR` - Raise error when points are outside mesh

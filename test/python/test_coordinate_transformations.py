@@ -97,10 +97,9 @@ class TestCoordinateSystem:
     def test_properties(self):
         cyl = pcms.csys.create_cylindrical_r_theta_z()
         assert cyl.kind() == "cylindrical_rthetaz"
-        assert cyl.is_orthogonal()
-        assert not cyl.is_normalized()
+        assert not cyl.is_orthonormal()
         cart = pcms.csys.create_cartesian(3)
-        assert cart.is_orthogonal() and cart.is_normalized()
+        assert cart.is_orthonormal()
 
     def test_equality_is_by_value(self):
         a = pcms.csys.create_cartesian(3)
@@ -264,16 +263,21 @@ class TestCoordinateMap:
         np.testing.assert_allclose(rtz[:, 0], [1.0, 2.0, np.sqrt(2.0)])
         np.testing.assert_allclose(rtz[:, 1], [0.0, np.pi / 2, np.pi / 4])
 
-        assert bound.output_basis(_cylindrical_vector()) == \
-            _cartesian_vector()
-        e_theta = np.tile([0.0, 1.0, 0.0], (3, 1))
-        out = bound.transform_values(
-            pcms.ValueView(_cylindrical_vector(), e_theta))
-        assert out.get_basis() == _cartesian_vector()
-        assert out.get_values() is e_theta  # transformed in place
+        # e_theta, evaluated at the Cartesian points in Cartesian components
+        inner = _cylindrical_grid_space()
+        space = pcms.create_mapped_space(inner, m)
+        e_theta = inner.create_function(
+            "e", pcms.values.Vector, scaling=pcms.ComponentScaling.Physical)
+        n = len(_coordinates(e_theta))
+        e_theta.set_dof_holder_data(
+            pcms.ValueView(_cylindrical_vector(),
+                           np.tile([0.0, 1.0, 0.0], (n, 1))))
+        out = np.zeros((3, 3))
+        space.create_point_evaluator(space.get_geometry().bind(cart)).evaluate(
+            e_theta, pcms.ValueView(_cartesian_vector(), out))
         np.testing.assert_allclose(
-            e_theta, np.stack([-np.sin(rtz[:, 1]), np.cos(rtz[:, 1]),
-                               np.zeros(3)], axis=1), atol=1e-15)
+            out, np.stack([-np.sin(rtz[:, 1]), np.cos(rtz[:, 1]),
+                           np.zeros(3)], axis=1), atol=1e-14)
 
     def test_round_trip(self):
         rtz = pcms.CoordinateView(pcms.csys.create_cylindrical_r_theta_z(),
@@ -288,16 +292,6 @@ class TestCoordinateMap:
         with pytest.raises(RuntimeError):
             pcms.create_cartesian_to_cylindrical().bind(rtz)
 
-    def test_transform_values_requires_a_writeable_buffer(self):
-        cart = pcms.CoordinateView(pcms.csys.create_cartesian(3),
-                                   np.ones((2, 3)))
-        bound = pcms.create_cartesian_to_cylindrical().bind(cart)
-        values = np.zeros((2, 3))
-        values.flags.writeable = False
-        with pytest.raises(ValueError, match="writeable"):
-            bound.transform_values(
-                pcms.ValueView(_cylindrical_vector(), values))
-
     def test_mapped_points_outlive_the_bound_map(self):
         cart = pcms.CoordinateView(pcms.csys.create_cartesian(3),
                                    [[0.0, 3.0, 1.0]])
@@ -307,13 +301,33 @@ class TestCoordinateMap:
                                    [[3.0, np.pi / 2, 1.0]])
 
 
+def _cylindrical_grid_space():
+    """A P1 vector space on one cylindrical grid cell, [-10, 10] along every
+    axis."""
+    grid = pcms.UniformGrid3D()
+    grid.bot_left = [-10.0, -10.0, -10.0]
+    grid.edge_length = [20.0, 20.0, 20.0]
+    grid.divisions = [1, 1, 1]
+    return pcms.create_lagrange_space(
+        pcms.uniform_grid.create_geometry(
+            grid, pcms.csys.create_cylindrical_r_theta_z()), 1, 3)
+
+
 def _bind_through_map(cylindrical_space, target, policy=None):
     """Bind `target` (a space or a CoordinateView in Cartesian coordinates)
-    on the cylindrical space's geometry through CartesianToCylindrical."""
+    on the cylindrical space's geometry seen through CartesianToCylindrical."""
     if policy is None:
         policy = pcms.OutOfBoundsPolicy()
-    return cylindrical_space.get_geometry().bind(
-        target, policy, pcms.create_cartesian_to_cylindrical())
+    return pcms.create_mapped_space(
+        cylindrical_space,
+        pcms.create_cartesian_to_cylindrical()).get_geometry().bind(target,
+                                                                     policy)
+
+
+def _mapped(cylindrical_space):
+    """The cylindrical space seen from Cartesian points."""
+    return pcms.create_mapped_space(cylindrical_space,
+                                    pcms.create_cartesian_to_cylindrical())
 
 
 class TestBindWithMap:
@@ -335,6 +349,13 @@ class TestBindWithMap:
         np.testing.assert_allclose(out, _coordinates_of(cartesian_space),
                                    atol=1e-12)
         assert len(evaluator.filled_points()) == 0
+        # in another basis: the cylindrical components (r, 0, z)
+        evaluator.evaluate_in_basis(b, pcms.ValueView(_cylindrical_vector(),
+                                                      out))
+        x = _coordinates_of(cartesian_space)
+        np.testing.assert_allclose(out[:, 0], np.hypot(x[:, 0], x[:, 1]),
+                                   atol=1e-12)
+        np.testing.assert_allclose(out[:, 1], 0.0, atol=1e-12)
 
     def test_evaluate_checks_its_output(self, cylindrical_space,
                                         cartesian_space):
@@ -354,16 +375,14 @@ class TestBindWithMap:
                                                          cylindrical_space):
         coords = pcms.CoordinateView(pcms.csys.create_cartesian(3),
                                      np.full((2, 3), 0.5))
-        with pytest.raises(RuntimeError, match="as Bind's map argument"):
+        with pytest.raises(RuntimeError, match="create_mapped|CreateMapped"):
             cylindrical_space.get_geometry().bind(coords)
 
     def test_the_map_must_end_in_the_geometry_system(self, cylindrical_space):
-        coords = pcms.CoordinateView(pcms.csys.create_cartesian(3),
-                                     np.full((2, 3), 0.5))
         with pytest.raises(RuntimeError,
-                           match="must take the query coordinate system"):
-            cylindrical_space.get_geometry().bind(
-                coords, map=pcms.create_cylindrical_to_cartesian())
+                           match="not to the space's coordinate system"):
+            pcms.create_mapped_space(cylindrical_space,
+                                     pcms.create_cylindrical_to_cartesian())
 
     def test_filled_points(self, cylindrical_space):
         # The second point has theta = pi, outside the source's [0, 1.6].
@@ -388,31 +407,41 @@ class TestBindWithMap:
                                                    cartesian_space):
         b_src = _radial_field(cylindrical_space)
         b_tgt = cartesian_space.create_function("b", pcms.values.Vector)
-        op = pcms.create_interpolator(
-            cylindrical_space, cartesian_space,
-            _bind_through_map(cylindrical_space, cartesian_space))
+        op = pcms.create_interpolator(_mapped(cylindrical_space),
+                                      cartesian_space)
         assert isinstance(op, pcms.TransferOperator)
         op.apply(b_src, b_tgt)
         np.testing.assert_allclose(b_tgt.get_dof_holder_data().get_values(),
                                    _coordinates(b_tgt), atol=1e-12)
 
-    def test_interpolator_checks_the_target_basis(self, cylindrical_space,
+    def test_interpolator_writes_the_target_basis(self, cylindrical_space,
                                                   cartesian_space):
         b_src = _radial_field(cylindrical_space)
-        wrong = cartesian_space.create_function(
+        cylindrical = cartesian_space.create_function(
             "b", pcms.values.Vector,
             system=pcms.csys.create_cylindrical_r_theta_z(),
             scaling=pcms.ComponentScaling.Physical)
-        op = pcms.create_interpolator(
-            cylindrical_space, cartesian_space,
-            _bind_through_map(cylindrical_space, cartesian_space))
-        with pytest.raises(RuntimeError, match="target's declared basis"):
-            op.apply(b_src, wrong)
+        op = pcms.create_interpolator(_mapped(cylindrical_space),
+                                      cartesian_space)
+        op.apply(b_src, cylindrical)
+        x = _coordinates(cylindrical)
+        np.testing.assert_allclose(
+            cylindrical.get_dof_holder_data().get_values(),
+            np.stack([np.hypot(x[:, 0], x[:, 1]), np.zeros(len(x)), x[:, 2]],
+                     axis=1), atol=1e-12)
+        scalar = cartesian_space.create_function("b")
+        with pytest.raises(RuntimeError, match="cannot be re-expressed"):
+            op.apply(b_src, scalar)
 
     def test_plain_interpolator_refuses_to_bridge_systems(
             self, cylindrical_space, cartesian_space):
-        with pytest.raises(RuntimeError, match="as Bind's map argument"):
+        with pytest.raises(RuntimeError, match="CreateMappedSpace"):
             pcms.create_interpolator(cylindrical_space, cartesian_space)
+
+    def test_mapped_space_checks_its_map(self, cylindrical_space):
+        with pytest.raises(RuntimeError, match="not to the space's"):
+            pcms.create_mapped_space(cylindrical_space,
+                                     pcms.create_cylindrical_to_cartesian())
 
 
 class TestLifetimes:
@@ -437,13 +466,12 @@ class TestLifetimes:
                                                 cartesian_space):
         b_src = _radial_field(cylindrical_space)
         b_tgt = cartesian_space.create_function("b", pcms.values.Vector)
-        op = pcms.create_interpolator(
-            cylindrical_space, cartesian_space,
-            _bind_through_map(cylindrical_space, cartesian_space))
+        op = pcms.create_interpolator(_mapped(cylindrical_space),
+                                      cartesian_space)
         # the BoundPoints owns its bound map; the map object may go
         cart_to_cyl = pcms.create_cartesian_to_cylindrical()
-        bound = cylindrical_space.get_geometry().bind(
-            cartesian_space, map=cart_to_cyl)
+        bound = pcms.create_mapped_space(
+            cylindrical_space, cart_to_cyl).get_geometry().bind(cartesian_space)
         evaluator = cylindrical_space.create_point_evaluator(bound)
         del cart_to_cyl, bound
         gc.collect()

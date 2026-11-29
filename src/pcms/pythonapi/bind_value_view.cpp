@@ -135,12 +135,8 @@ void bind_value_view_module(py::module& m)
     .def_readwrite("variance", &ValueBasis::variance)
     .def("rank", &ValueBasis::Rank)
     .def(
-      "__eq__",
-      [](const ValueBasis& a, const ValueBasis& b) {
-        return pcms::detail::SameValueBasis(a, b);
-      },
-      py::is_operator(),
-      "Whether the two bases describe the same components (SameValueBasis)")
+      "__eq__", [](const ValueBasis& a, const ValueBasis& b) { return a == b; },
+      py::is_operator(), "Whether the two bases describe the same components")
     .def("__repr__", [](const ValueBasis& self) { return Repr(self); });
 
   py::class_<PyValueView>(m, "ValueView",

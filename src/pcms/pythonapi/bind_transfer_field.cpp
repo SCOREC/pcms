@@ -61,6 +61,19 @@ void bind_transfer_field_module(py::module& m)
       "Evaluate a scalar field into a writeable C-contiguous float64 array "
       "(num_points × num_components). A 1D array (num_points,) is accepted "
       "when the output has one component.")
+    .def(
+      "evaluate_in_basis",
+      [](const PointEvaluator<Real>& self, const Field<Real>& field,
+         PyValueView output) {
+        WithDeviceOutput(output.values, [&](auto out) {
+          self.EvaluateInBasis(
+            field, ValueView<Real, DeviceMemorySpace>(output.basis, out));
+        });
+      },
+      py::arg("field"), py::arg("output"),
+      "Evaluate the field into `output`, a ValueView over a writeable "
+      "C-contiguous float64 array (num_points × num_components), in the "
+      "basis `output` declares")
     .def("num_points", &PointEvaluator<Real>::NumPoints)
     .def("output_basis", &PointEvaluator<Real>::OutputBasis, py::arg("stored"),
          "The basis this evaluator writes for a field stored in `stored`")
@@ -88,21 +101,8 @@ void bind_transfer_field_module(py::module& m)
     "Create an interpolator from any PointEvaluatorFactory (a FunctionSpace or "
     "an operator source such as gradient()) to the target space's DOF "
     "holders. Localization is performed here and cached; call apply() "
-    "repeatedly. To transfer across coordinate systems, bind with a map "
-    "(source.get_geometry().bind(target_space, policy, map)) and pass the "
-    "BoundPoints.");
-  m.def(
-    "create_interpolator",
-    [](const Immutable<PointEvaluatorFactory>& source,
-       const Immutable<FunctionSpace>& target_space,
-       const Immutable<BoundPoints>& bound) {
-      return CreateInterpolator<Real>(source.ptr, target_space.ptr, bound.ptr);
-    },
-    py::arg("source"), py::arg("target_space"), py::arg("bound"),
-    "Create an interpolator that reuses `bound`, a binding of the target "
-    "space's DOF holders by `source`'s geometry "
-    "(source.get_geometry().bind(target_space)), so a field and its gradient "
-    "can share one localization.");
+    "repeatedly. To transfer across coordinate systems, wrap the source "
+    "(create_mapped_space).");
 
   m.def(
     "create_copy",

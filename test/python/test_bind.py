@@ -125,17 +125,6 @@ def test_derivatives_need_a_source_that_has_them(space):
         pcms.gradient(space)
 
 
-def test_interpolator_reuses_a_bound_points(geometry, space, field):
-    target = pcms.create_lagrange_space(
-        geometry, 1, 1, backend=pcms.LagrangeBackend.OmegaH)
-    bound = geometry.bind(target)
-    out = target.create_function()
-    pcms.create_interpolator(space, target, bound).apply(field, out)
-    np.testing.assert_allclose(out.get_dof_holder_data().get_values(),
-                               field.get_dof_holder_data().get_values(),
-                               atol=1e-12)
-
-
 def test_get_geometry_outlives_the_original_wrappers(world):
     mesh = omega_h.build_box(
         world, omega_h.Family.SIMPLEX, 1.0, 1.0, 0.0, 4, 4, 0, False)

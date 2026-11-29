@@ -151,8 +151,8 @@ TEST_CASE("Interpolating a field and its gradient")
     pcms::uniform_grid::CreateGeometry(grid, source->GetCoordinateSystem()), 1,
     2);
   auto value = value_space->CreateFunction<Real>("f");
-  auto gradient =
-    gradient_space->CreateFunction<Real>("grad f", pcms::values::Covector);
+  auto gradient = gradient_space->CreateFunction<Real>(
+    "grad f", {.variance = pcms::values::Covector});
 
   const auto grad_source = pcms::Gradient(source);
   const auto values = pcms::CreateInterpolator<Real>(source, value_space);

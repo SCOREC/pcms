@@ -40,6 +40,11 @@ inline void CheckWrittenValueBasis(const char* context,
 
 inline void ValidateValueBasis(const ValueBasis& basis)
 {
+  if (basis.kind == ValueKind::Coordinates &&
+      (basis.Rank() != 0 || basis.system == nullptr)) {
+    throw pcms_error("ValidateValueBasis: coordinates are points of a "
+                     "coordinate system, with no variance");
+  }
   if (basis.Rank() == 0) {
     return;
   }
@@ -56,30 +61,28 @@ inline void ValidateValueBasis(const ValueBasis& basis)
   }
 }
 
-/// @param blocks whether the values may hold several blocks of the basis's
-///        components per point (values at points, e.g. the gradient of a
-///        field with several scalar components) rather than exactly one (a
-///        field's data)
-inline void ValidateValueSemantics(const ValueBasis& basis, int num_components,
-                                   bool blocks = false)
+/// @brief Checks that `num_components` holds blocks of the components of a
+///        value in `basis`; coordinates take one block.
+inline void ValidateValueSemantics(const ValueBasis& basis, int num_components)
 {
   ValidateValueBasis(basis);
-  const int rank = basis.Rank();
-  if (rank == 0) {
-    return;
+  if (basis.kind == ValueKind::Coordinates &&
+      num_components != basis.system->Dimension()) {
+    throw pcms_error("ValidateValueSemantics: coordinates of '" +
+                     std::string(basis.system->Kind()) + "' require " +
+                     std::to_string(basis.system->Dimension()) +
+                     " components, got " + std::to_string(num_components));
   }
   const int expected = basis.ComponentsPerValue();
-  const bool valid = blocks
-                       ? num_components > 0 && num_components % expected == 0
-                       : num_components == expected;
-  if (!valid) {
-    throw pcms_error("ValidateValueSemantics: rank-" + std::to_string(rank) +
-                     " values on coordinate system '" +
-                     std::string(basis.system->Kind()) + "' (dimension " +
-                     std::to_string(basis.system->Dimension()) + ") require " +
-                     (blocks ? "a multiple of " : "") +
-                     std::to_string(expected) + " components, got " +
-                     std::to_string(num_components));
+  if (num_components % expected != 0) {
+    throw pcms_error(
+      "ValidateValueSemantics: rank-" + std::to_string(basis.Rank()) +
+      " values" +
+      (basis.Rank() > 0
+         ? " on coordinate system '" + std::string(basis.system->Kind()) + "'"
+         : std::string()) +
+      " require a multiple of " + std::to_string(expected) +
+      " components, got " + std::to_string(num_components));
   }
 }
 

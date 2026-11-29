@@ -106,17 +106,40 @@ enum class Parity
   Odd
 };
 
+/// What the components of a value are.
+enum class ValueKind : std::uint8_t
+{
+  /// components of a tensor of the variance's rank on the coordinates of
+  /// `system`; rank 0 is one component
+  Tensor,
+  /// a point of `system`, one scalar component per coordinate, never
+  /// converted
+  Coordinates
+};
+
 /// Basis the components of a value are expressed in: coordinate system,
-/// component scaling, index variance and parity. Curl produces Odd output;
-/// reflections negate Odd values.
+/// component scaling, index variance, parity and kind. Curl produces Odd
+/// output; reflections negate Odd values.
 struct ValueBasis
 {
   std::shared_ptr<const CoordinateSystem> system = nullptr;
   ComponentScaling scaling = ComponentScaling::Physical;
   VarianceSignature variance{};
   Parity parity = Parity::Even;
+  ValueKind kind = ValueKind::Tensor;
 
   [[nodiscard]] int Rank() const noexcept { return variance.Rank(); }
+
+  /// @brief The basis of values that are points of `system`.
+  ///
+  /// The Gradient of a Function in this basis is the Jacobian of the map it
+  /// describes: column j * (parameter dimension) + i is d x_j / d xi_i.
+  [[nodiscard]] static ValueBasis Coordinates(
+    std::shared_ptr<const CoordinateSystem> system)
+  {
+    return ValueBasis{.system = std::move(system),
+                      .kind = ValueKind::Coordinates};
+  }
 
   /// @return the components of one value: the system's dimension per index
   [[nodiscard]] int ComponentsPerValue() const noexcept
@@ -129,15 +152,18 @@ struct ValueBasis
   }
 
   /// @return whether `a` and `b` describe the same components: the same
-  ///         parity and, unless both are scalars, the same rank, system and
-  ///         scaling, and the same variance unless the components are physical
+  ///         parity and, for scalars, of one kind (coordinates of one
+  ///         system); otherwise the same rank, system and scaling, and the
+  ///         same variance unless the components are physical
   friend bool operator==(const ValueBasis& a, const ValueBasis& b) noexcept
   {
     if (a.parity != b.parity) {
       return false;
     }
     if (a.Rank() == 0 && b.Rank() == 0) {
-      return true;
+      return a.kind == b.kind &&
+             (a.kind == ValueKind::Tensor ||
+              detail::SameCoordinateSystem(a.system, b.system));
     }
     if (a.Rank() != b.Rank() ||
         !detail::SameCoordinateSystem(a.system, b.system) ||
@@ -180,8 +206,7 @@ public:
             Rank2View<ElementType, MemorySpace, LayoutPolicy> values)
     : basis_(std::move(basis)), values_(values)
   {
-    detail::ValidateValueSemantics(basis_, static_cast<int>(values_.extent(1)),
-                                   /*blocks=*/true);
+    detail::ValidateValueSemantics(basis_, static_cast<int>(values_.extent(1)));
   }
 
   template <typename OtherElement,

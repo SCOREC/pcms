@@ -103,8 +103,11 @@ protected:
   // the arrays are reassigned, not written, so the default UnsharedImpl holds
   void RebindImpl() override
   {
-    supports_ =
-      GetGeometry()->Neighbourhood(LocatedPoints(), site_dim_, options_);
+    supports_ = detail::LeafGeometry(*this).Neighbourhood(
+      CoordinateView<DeviceMemorySpace>(
+        detail::LeafGeometry(*this).GetCoordinateSystem(),
+        MakeConstRank2View(LocatedPointValues())),
+      site_dim_, options_);
     target_coords_ =
       detail::FlattenRows(LocatedPointValues(), "mls_target_coords");
     SetFoundFromSupports();

@@ -81,6 +81,7 @@ bool CanAssemble([[maybe_unused]] const BilinearForm& form)
 {
 #ifdef PCMS_ENABLE_PETSC
   return !form.TestSpace()->GetLayout()->IsDistributed() &&
+         !form.UsesMetric() &&
          pcms::detail::AsRowsSource(form.TestEvaluator()) != nullptr;
 #else
   return false;
@@ -142,8 +143,9 @@ void CgSolver::Solve(const Field<Real>& functional, Field<Real>& solution) const
   iterations_ = 0;
   pcms::detail::Const(Real(0), solution);
   pcms::detail::Scale(Real(1), functional, r);
-  const Real target = relative_tolerance_ * pcms::detail::Norm2(functional);
-  if (pcms::detail::Norm2(r) <= target) {
+  const Real target =
+    relative_tolerance_ * pcms::detail::EuclideanNorm(functional);
+  if (pcms::detail::EuclideanNorm(r) <= target) {
     return;
   }
   precondition();
@@ -162,7 +164,7 @@ void CgSolver::Solve(const Field<Real>& functional, Field<Real>& solution) const
     const Real alpha = rz / curvature;
     pcms::detail::LinearSum(alpha, p, Real(1), solution, solution);
     pcms::detail::LinearSum(-alpha, ap, Real(1), r, r);
-    if (pcms::detail::Norm2(r) <= target) {
+    if (pcms::detail::EuclideanNorm(r) <= target) {
       iterations_ = iteration;
       return;
     }

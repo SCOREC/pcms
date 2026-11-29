@@ -8,6 +8,7 @@
 #include "pcms/backends/point_cloud/mls_evaluator.hpp"
 #include "pcms/field/field_layout.hpp"
 #include "pcms/backends/point_cloud/layout.hpp"
+#include "pcms/field/coordinate_map.hpp"
 #include "pcms/geometry/geometry.hpp"
 #include "pcms/localization/mls_support_helpers.hpp"
 #include "pcms/utility/arrays.hpp"
@@ -117,7 +118,7 @@ protected:
 
     const int site_dim = site_layout_->GetDOFHolderEntityDim();
     SupportResults supports =
-      Neighbourhood(request.coords, site_dim, options_, request.owners);
+      Neighbourhood(request.query_coords, site_dim, options_, request.owners);
 
     return std::make_shared<pcms::detail::MLSBinding>(
       shared_from_this(), request, std::move(source_coords),

@@ -31,10 +31,9 @@ enum class Variance : std::uint8_t
   Covariant
 };
 
-// How the components are scaled relative to the coordinate-induced basis.
-//
-// each component physical coordinates all have the same units
-// the natural coordinates are the standard, unscaled coordinate bases
+/// @brief How the components are scaled: Natural on the coordinate basis,
+///        Physical on its unit vectors (natural times sqrt(g_ii) per
+///        contravariant index, times sqrt(g^ii) per covariant index)
 enum class ComponentScaling : std::uint8_t
 {
   Physical,
@@ -119,7 +118,34 @@ struct ValueBasis
 
   [[nodiscard]] int Rank() const noexcept { return variance.Rank(); }
 
-  friend bool operator==(const ValueBasis&, const ValueBasis&) = default;
+  /// @return the components of one value: the system's dimension per index
+  [[nodiscard]] int ComponentsPerValue() const noexcept
+  {
+    int n = 1;
+    for (int i = 0; i < Rank(); ++i) {
+      n *= system->Dimension();
+    }
+    return n;
+  }
+
+  /// @return whether `a` and `b` describe the same components: the same
+  ///         parity and, unless both are scalars, the same rank, system and
+  ///         scaling, and the same variance unless the components are physical
+  friend bool operator==(const ValueBasis& a, const ValueBasis& b) noexcept
+  {
+    if (a.parity != b.parity) {
+      return false;
+    }
+    if (a.Rank() == 0 && b.Rank() == 0) {
+      return true;
+    }
+    if (a.Rank() != b.Rank() ||
+        !detail::SameCoordinateSystem(a.system, b.system) ||
+        a.scaling != b.scaling) {
+      return false;
+    }
+    return a.scaling == ComponentScaling::Physical || a.variance == b.variance;
+  }
 };
 
 namespace values
@@ -154,7 +180,8 @@ public:
             Rank2View<ElementType, MemorySpace, LayoutPolicy> values)
     : basis_(std::move(basis)), values_(values)
   {
-    detail::ValidateValueSemantics(basis_, static_cast<int>(values_.extent(1)));
+    detail::ValidateValueSemantics(basis_, static_cast<int>(values_.extent(1)),
+                                   /*blocks=*/true);
   }
 
   template <typename OtherElement,

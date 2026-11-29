@@ -1,7 +1,6 @@
 #ifndef PCMS_TRANSFER_FORMS_HPP
 #define PCMS_TRANSFER_FORMS_HPP
 
-#include "pcms/field/coordinate_map.hpp"
 #include "pcms/field/field.hpp"
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/point_evaluator.hpp"
@@ -15,20 +14,22 @@
 namespace pcms::transfer::detail
 {
 
-/// @brief The quadrature of a BilinearForm and the map to its trial.
+/// @brief The quadrature and the pointwise operator G of a BilinearForm.
 struct FormOptions
 {
   /// the quadrature, on the test space's geometry; unset: the test space's
   /// GetQuadrature()
   std::optional<Quadrature> quadrature;
-  /// map from the test space's geometry to the trial's, or null
-  std::shared_ptr<const CoordinateMap> to_trial;
+  /// whether vectors and covectors pair through the metric of their
+  /// coordinate system
+  bool metric = false;
 };
 
-/// @brief B = E_test^T W E_trial: the trial evaluated at the points of a
-///        quadrature on the test space, weighted, then the transpose of the
-///        test evaluation. The evaluations return views of scratch the form
-///        owns, valid until the next evaluation of the same side.
+/// @brief B = E_test^T W G E_trial: the trial evaluated at the points of a
+///        quadrature on the test space, a pointwise operator G, the weights,
+///        then the transpose of the test evaluation. The evaluations return
+///        views of scratch the form owns, valid until the next evaluation of
+///        the same side.
 class BilinearForm
 {
 public:
@@ -44,8 +45,7 @@ public:
   explicit BilinearForm(std::shared_ptr<const FunctionSpace> space,
                         FormOptions options = {});
 
-  /// @return the form of `trial` on the same test points; the map to the
-  ///         trial is not kept
+  /// @return the form of `trial` on the same test points
   [[nodiscard]] BilinearForm WithTrial(
     std::shared_ptr<const PointEvaluatorFactory> trial) const;
 
@@ -84,11 +84,14 @@ public:
     return TrialEvaluator().OutputBasis(stored);
   }
 
-  /// @return whether the trial is the test space, without a map
+  /// @return whether the trial is the test space
   [[nodiscard]] bool IsSquare() const noexcept
   {
     return trial_evaluator_ == nullptr;
   }
+
+  /// @return whether G may differ from the identity
+  [[nodiscard]] bool UsesMetric() const noexcept { return options_.metric; }
 
   [[nodiscard]] const std::shared_ptr<const FunctionSpace>& TestSpace()
     const noexcept
@@ -127,14 +130,21 @@ private:
   [[nodiscard]] ValueView<const Real, DeviceMemorySpace> Weight(
     ValueView<const Real, DeviceMemorySpace> samples) const;
 
+  /// @return the basis G writes for trial values in `basis`: covectors for
+  ///        vectors and vectors for covectors when the form uses the metric
+  /// @throws pcms_error for values of rank above 1 when the form uses the
+  ///         metric
+  [[nodiscard]] ValueBasis DualBasis(const ValueBasis& basis) const;
+
   std::shared_ptr<const Test> test_;
   std::shared_ptr<const PointEvaluatorFactory> trial_;
   FormOptions options_;
-  // null when the trial is the test space without a map
+  // null when the trial is the test space
   std::unique_ptr<PointEvaluator<Real>> trial_evaluator_;
   mutable Kokkos::View<Real**, DeviceMemorySpace> test_values_;
   mutable Kokkos::View<Real**, DeviceMemorySpace> trial_values_;
   mutable Kokkos::View<Real**, DeviceMemorySpace> weighted_;
+  mutable Kokkos::View<Real**, DeviceMemorySpace> g_values_;
 };
 
 } // namespace pcms::transfer::detail

@@ -19,6 +19,8 @@
 namespace pcms
 {
 
+class CoordinateMap; // pcms/field/coordinate_map.hpp
+
 enum class LagrangeBackend
 {
   MeshFields,
@@ -67,6 +69,23 @@ struct LagrangeOptions
 CreatePolynomialReconstructionSpace(std::shared_ptr<const Geometry> geometry,
                                     MLSOptions options = {});
 #endif
+
+/// @brief `space` seen from the source system of `to_source`: its geometry
+///        binds points in that system at their images on the geometry of
+///        `space`, and its evaluators re-express the values of `space`
+///        through the map.
+///
+/// The source of a transfer across coordinate systems, e.g. a field on a
+/// cylindrical space to a Cartesian target:
+/// `CreateInterpolator<Real>(CreateMappedSpace(cyl,
+/// CreateCartesianToCylindrical()), cart)`. It serves every target in that
+/// system; mapped spaces nest. It creates no fields. Vectors do not pass a map
+/// whose Jacobian is not square.
+/// @throws pcms_error if an argument is null or the target system of
+///         `to_source` is not the coordinate system of `space`
+[[nodiscard]] std::shared_ptr<const FunctionSpace> CreateMappedSpace(
+  std::shared_ptr<const FunctionSpace> space,
+  std::shared_ptr<const CoordinateMap> to_source);
 
 /// Layout without degrees of freedom, for evaluation-only spaces that
 /// implement FunctionSpace outside PCMS (e.g. fields of an external code).

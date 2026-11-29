@@ -1,6 +1,7 @@
 // Coordinate transformations in PCMS.
 //
-//   (a) map points and re-express vector components with a CoordinateMap
+//   (a) evaluate a cylindrical vector field at Cartesian points, in Cartesian
+//       components, through a mapped space
 //   (b) transfer where the source points are cylindrical but both fields store
 //       Cartesian components: only the points are mapped
 //   (c) transfer where the source points and components are both cylindrical
@@ -15,6 +16,7 @@
 #include <pcms/utility/coordinate_systems/cylindrical.hpp>
 #include <pcms/backends/omega_h/geometry.hpp>
 #include <pcms/backends/omega_h/omega_h.hpp>
+#include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/field/function_spaces.hpp>
 #include <pcms/transfer/interpolator.hpp>
 #include <cmath>
@@ -49,12 +51,6 @@ HostView ToHost(Rank2View<const Real, DeviceMemorySpace> v)
   HostView host("host", v.extent(0), v.extent(1));
   DeepCopyMismatchLayouts(host, dev);
   return host;
-}
-
-ValueBasis CylindricalVector()
-{
-  return {csys::CreateCylindricalRThetaZ(), ComponentScaling::Physical,
-          values::Vector};
 }
 
 /// Sets a 3-component field from f(p0, p1, p2, out) at its DOF holders, where
@@ -105,27 +101,45 @@ void BuildSpaces(Omega_h::Library& lib, Omega_h::Mesh& src_mesh,
 void CaseA()
 {
   std::puts("(a) coordinate transformation");
-  auto xyz = ToDevice({1.0, 0.0, 0.5, 0.0, 2.0, -1.0, 1.0, 1.0, 0.0}, 3);
-  auto bound =
-    CreateCartesianToCylindrical()->Bind(CoordinateView<DeviceMemorySpace>(
-      csys::CreateCartesian(3), MakeConstRank2View(xyz)));
-  auto rtz = ToHost(bound->MappedPoints().GetValues());
+  // e_theta on a cylindrical grid around the points
+  UniformGrid<3> grid;
+  grid.bot_left = {0.0, -4.0, -2.0};
+  grid.edge_length = {3.0, 8.0, 4.0};
+  grid.divisions = {1, 1, 1};
+  auto space = CreateLagrangeSpace(
+    uniform_grid::CreateGeometry(grid, csys::CreateCylindricalRThetaZ()), 1, 3);
+  auto e_theta = space->CreateFunction<Real>("e_theta", values::Vector,
+                                             ComponentScaling::Physical);
+  FillField(e_theta, [](Real, Real, Real, Real* out) {
+    out[0] = 0.0;
+    out[1] = 1.0;
+    out[2] = 0.0;
+  });
 
-  // Values run opposite to points: this map re-expresses cylindrical
-  // components as Cartesian ones, in place. Here, e_theta at each point.
-  auto v = ToDevice({0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0}, 3);
-  auto v_cart = bound->TransformValues(
-    ValueView<Real, DeviceMemorySpace>(CylindricalVector(), MakeRank2View(v)));
+  // Values run opposite to points: the space seen from Cartesian points
+  // (mapped to cylindrical ones) writes Cartesian components.
+  auto mapped = CreateMappedSpace(space, CreateCartesianToCylindrical());
+  auto xyz = ToDevice({1.0, 0.0, 0.5, 0.0, 2.0, -1.0, 1.0, 1.0, 0.0}, 3);
+  auto evaluator = mapped->CreatePointEvaluator<Real>(
+    mapped->GetGeometry()->Bind(CoordinateView<DeviceMemorySpace>(
+      csys::CreateCartesian(3), MakeConstRank2View(xyz))));
+  DeviceView v("e_theta", 3, 3);
+  const ValueBasis cartesian{csys::CreateCartesian(3),
+                             ComponentScaling::Physical, values::Vector};
+  evaluator->Evaluate(
+    e_theta, ValueView<Real, DeviceMemorySpace>(cartesian, MakeRank2View(v)));
   auto vh = ToHost(MakeConstRank2View(v));
+  auto x = ToHost(MakeConstRank2View(xyz));
   Real err = 0.0;
   for (int i = 0; i < 3; ++i) {
-    err = std::fmax(err, std::fabs(vh(i, 0) + std::sin(rtz(i, 1))));
-    err = std::fmax(err, std::fabs(vh(i, 1) - std::cos(rtz(i, 1))));
-    std::printf("    (r,th,z)=(%.3f, %.3f, %.3f)  e_theta=(%.3f, %.3f, %.3f)\n",
-                rtz(i, 0), rtz(i, 1), rtz(i, 2), vh(i, 0), vh(i, 1), vh(i, 2));
+    const Real theta = std::atan2(x(i, 1), x(i, 0));
+    err = std::fmax(err, std::fabs(vh(i, 0) + std::sin(theta)));
+    err = std::fmax(err, std::fabs(vh(i, 1) - std::cos(theta)));
+    std::printf("    (x,y,z)=(%.3f, %.3f, %.3f)  e_theta=(%.3f, %.3f, %.3f)\n",
+                x(i, 0), x(i, 1), x(i, 2), vh(i, 0), vh(i, 1), vh(i, 2));
   }
   std::printf("    output basis '%s', max |e_theta - (-sin, cos, 0)| = %.2e\n",
-              std::string(v_cart.GetBasis().system->Kind()).c_str(), err);
+              std::string(cartesian.system->Kind()).c_str(), err);
 }
 
 void CaseB(Omega_h::Library& lib)
@@ -148,12 +162,8 @@ void CaseB(Omega_h::Library& lib)
 
   // The values are already in the target's basis, so the map passes them
   // through and only the points are mapped.
-  const auto layout = tgt->GetLayout();
   const auto op = CreateInterpolator<Real>(
-    src, tgt,
-    src->GetGeometry()->Bind(layout->GetDOFHolderCoordinates(),
-                             OutOfBoundsPolicy{},
-                             CreateCartesianToCylindrical()));
+    CreateMappedSpace(src, CreateCartesianToCylindrical()), tgt);
   op->Apply(b_src, b_tgt);
   // Not exact: B's Cartesian components are not linear in (r, theta, z), so
   // the P1 source field only approximates them.
@@ -180,15 +190,11 @@ void CaseC(Omega_h::Library& lib)
   });
   auto b_tgt = tgt->CreateFunction<Real>("b", values::Vector);
 
-  // The map given to the bind must end in the source's system: it carries
-  // the target's Cartesian points to (r, theta, z), and the source's
-  // cylindrical components back to Cartesian.
-  const auto layout = tgt->GetLayout();
+  // The map of the mapped space ends in the source's system: it carries the
+  // target's Cartesian points to (r, theta, z), and the source's cylindrical
+  // components back to Cartesian.
   const auto op = CreateInterpolator<Real>(
-    src, tgt,
-    src->GetGeometry()->Bind(layout->GetDOFHolderCoordinates(),
-                             OutOfBoundsPolicy{},
-                             CreateCartesianToCylindrical()));
+    CreateMappedSpace(src, CreateCartesianToCylindrical()), tgt);
   op->Apply(b_src, b_tgt);
   std::printf("    max |B - (x,y,z)| = %.2e\n", MaxErrorFromXYZ(b_tgt));
 }

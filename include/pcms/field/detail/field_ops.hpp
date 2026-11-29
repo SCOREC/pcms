@@ -32,8 +32,7 @@ template <typename T>
 void CheckOperands(const Field<T>& a, const Field<T>& b, const char* what)
 {
   CheckSameLayout(a, b, what);
-  if (!SameValueBasis(a.GetData().GetValueBasis(),
-                      b.GetData().GetValueBasis())) {
+  if (a.GetData().GetValueBasis() != b.GetData().GetValueBasis()) {
     throw pcms_error(std::string(what) + ": the fields' value bases differ");
   }
   if (typeid(a.GetData()) != typeid(b.GetData())) {
@@ -109,7 +108,7 @@ template <typename T>
 
 /// @return the Euclidean norm of the coefficients
 template <typename T>
-[[nodiscard]] T Norm2(const Field<T>& x)
+[[nodiscard]] T EuclideanNorm(const Field<T>& x)
 {
   return std::sqrt(DotProd(x, x));
 }

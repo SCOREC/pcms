@@ -1,5 +1,4 @@
 #include "pcms/geometry/geometry.hpp"
-#include "pcms/field/coordinate_map.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/detail/memory_spaces.hpp"
 #include <string>
@@ -12,31 +11,17 @@ namespace
 /// The checks Bind makes of the query coordinate system and the policy.
 void CheckBindArguments(const Geometry& geometry,
                         const CoordinateView<DeviceMemorySpace>& coords,
-                        const OutOfBoundsPolicy& policy,
-                        const CoordinateMap* map)
+                        const OutOfBoundsPolicy& policy)
 {
   const auto& query_system = coords.GetCoordinateSystem();
   const auto& system = geometry.GetCoordinateSystem();
-  if (map != nullptr) {
-    if (!pcms::detail::SameCoordinateSystem(query_system,
-                                            map->GetSourceCoordinateSystem()) ||
-        !pcms::detail::SameCoordinateSystem(map->GetTargetCoordinateSystem(),
-                                            system)) {
-      throw pcms_error(
-        "Geometry::Bind: the query points are in '" +
-        std::string(query_system->Kind()) + "' and the map takes '" +
-        std::string(map->GetSourceCoordinateSystem()->Kind()) + "' to '" +
-        std::string(map->GetTargetCoordinateSystem()->Kind()) +
-        "'; it must take the query coordinate system to the geometry's '" +
-        std::string(system->Kind()) + "'");
-    }
-  } else if (!pcms::detail::SameCoordinateSystem(query_system, system)) {
+  if (!pcms::detail::SameCoordinateSystem(query_system, system)) {
     throw pcms_error("Geometry::Bind: query coordinate system '" +
                      std::string(query_system->Kind()) +
                      "' is not the geometry's coordinate system '" +
                      std::string(system->Kind()) +
-                     "'; pass a CoordinateMap from one to the other as "
-                     "Bind's map argument");
+                     "'; bind the geometry of a mapped space "
+                     "(CreateMappedSpace) from one to the other");
   }
   if (policy.mode == OutOfBoundsMode::NEAREST_BOUNDARY &&
       !geometry.SupportsNearestBoundary()) {
@@ -48,33 +33,35 @@ void CheckBindArguments(const Geometry& geometry,
 } // namespace
 
 std::shared_ptr<const BoundPoints> Geometry::Bind(
-  CoordinateView<DeviceMemorySpace> coords, OutOfBoundsPolicy policy,
-  std::shared_ptr<const CoordinateMap> map) const
+  CoordinateView<DeviceMemorySpace> coords, OutOfBoundsPolicy policy) const
 {
-  return Bind(std::move(coords), OwnerHints{}, policy, std::move(map));
+  return Bind(std::move(coords), OwnerHints{}, policy);
 }
 
 std::shared_ptr<const BoundPoints> Geometry::Bind(
   CoordinateView<DeviceMemorySpace> coords, const OwnerHints& owners,
-  OutOfBoundsPolicy policy, std::shared_ptr<const CoordinateMap> map) const
+  OutOfBoundsPolicy policy) const
 {
-  CheckBindArguments(*this, coords, policy, map.get());
-  // a hint naming another geometry, or not one entity per point, is not one;
-  // nor is a hint given with a map, as it describes the unmapped points
+  // a hint naming another geometry, or not one entity per point, is not one
   const OwnerHints hint =
-    map == nullptr &&
-        TakesHints(owners, static_cast<LO>(coords.GetValues().extent(0)))
+    TakesHints(owners, static_cast<LO>(coords.GetValues().extent(0)))
       ? owners
       : OwnerHints{};
-  std::shared_ptr<BoundPoints> bound;
-  if (map != nullptr) {
-    std::shared_ptr<const BoundCoordinateMap> bound_map = map->Bind(coords);
-    const CoordinateView<DeviceMemorySpace> mapped = bound_map->MappedPoints();
-    bound = BindImpl(
-      BindRequest{mapped, policy, hint, std::move(bound_map), coords, map});
-  } else {
-    bound = BindImpl(BindRequest{coords, policy, hint, nullptr, coords});
+  return Forward(*this, BindRequest{std::move(coords), policy, hint});
+}
+
+std::shared_ptr<BoundPoints> Geometry::Forward(const Geometry& inner,
+                                               BindRequest request)
+{
+  CheckBindArguments(inner, request.query_coords, request.policy);
+  auto& previous = request.previous;
+  if (previous != nullptr && &detail::LeafGeometry(*previous) == &inner) {
+    // nothing else refers to `previous`, so writing it is not observable
+    auto reused = std::const_pointer_cast<BoundPoints>(std::move(previous));
+    reused->Rebind(RebindKey{}, request);
+    return reused;
   }
+  auto bound = inner.BindImpl(request);
   PCMS_ALWAYS_ASSERT(bound != nullptr);
   return bound;
 }
@@ -91,19 +78,13 @@ std::shared_ptr<const BoundPoints> Geometry::Rebind(
     throw pcms_error("Geometry::Rebind: the previous BoundPoints belongs to "
                      "another geometry");
   }
-  if (previous->GetCoordinateMap() != nullptr || previous.use_count() != 1 ||
-      !previous->Unshared()) {
-    const OutOfBoundsPolicy policy = previous->Policy();
-    std::shared_ptr<const CoordinateMap> map = previous->GetCoordinateMap();
-    previous = Bind(std::move(coords), policy, std::move(map));
-    return previous;
+  const OutOfBoundsPolicy policy = previous->Policy();
+  if (previous.use_count() != 1 || !previous->Unshared()) {
+    previous.reset();
   }
-  CheckBindArguments(*this, coords, previous->Policy(), nullptr);
-  // nothing else refers to `previous`, so writing it is not observable
-  auto reused = std::const_pointer_cast<BoundPoints>(std::move(previous));
-  reused->Rebind(RebindKey{},
-                 BindRequest{coords, reused->Policy(), {}, nullptr, coords});
-  return reused;
+  return Forward(
+    *this,
+    BindRequest{std::move(coords), policy, {}, {}, {}, std::move(previous)});
 }
 
 SupportResults Geometry::Neighbourhood(CoordinateView<DeviceMemorySpace>, int,

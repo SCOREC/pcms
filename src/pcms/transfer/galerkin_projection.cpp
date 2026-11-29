@@ -8,15 +8,6 @@ namespace pcms::transfer
 namespace
 {
 
-const Geometry& SourceGeometry(const PointEvaluatorFactory& source)
-{
-  const auto geometry = source.GetGeometry();
-  if (geometry == nullptr) {
-    throw pcms_error("GalerkinProjection: the source has no geometry");
-  }
-  return *geometry;
-}
-
 Quadrature MakeQuadrature(const FunctionSpace& target_space,
                           const pcms::detail::ProjectionOptions& options)
 {
@@ -35,10 +26,9 @@ GalerkinProjection::GalerkinProjection(
   std::shared_ptr<const FunctionSpace> target_space,
   pcms::detail::ProjectionOptions options)
   : target_space_(std::move(target_space)),
-    right_hand_side_(
-      target_space_, source,
-      detail::FormOptions{.quadrature = MakeQuadrature(*target_space_, options),
-                          .to_trial = options.to_source}),
+    right_hand_side_(target_space_, source,
+                     detail::FormOptions{
+                       .quadrature = MakeQuadrature(*target_space_, options)}),
     mass_(target_space_),
     functional_(target_space_->CreateFunction<Real>()),
     coefficients_(target_space_->CreateFunction<Real>()),
@@ -49,7 +39,6 @@ GalerkinProjection::GalerkinProjection(
     throw pcms_error("GalerkinProjection: the target space's evaluator does "
                      "not support the transpose");
   }
-  const Geometry& source_geometry = SourceGeometry(*source);
   const FunctionSpace& target = *target_space_;
   solver_ =
     detail::CreateLinearSolver(mass_, options.mass_matrix_type, options.solve);
@@ -57,9 +46,7 @@ GalerkinProjection::GalerkinProjection(
                                        0)) {
     if (target.HasNodalDOFs()) {
       interpolation_ = std::make_unique<pcms::detail::Interpolator<Real>>(
-        source, target_space_,
-        source_geometry.Bind(target.GetLayout()->GetDOFHolderCoordinates(),
-                             OutOfBoundsPolicy{}, options.to_source));
+        source, target_space_);
     } else {
       pcms::detail::ProjectionOptions inner = options;
       inner.quadrature = target.GetQuadrature();

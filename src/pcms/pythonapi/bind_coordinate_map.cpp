@@ -4,7 +4,6 @@
 #include <pybind11/pybind11.h>
 
 #include "pcms/field/coordinate_map.hpp"
-#include "pcms/field/value_view.hpp"
 #include "pcms/pythonapi/py_value_types.hpp"
 
 namespace py = pybind11;
@@ -23,25 +22,7 @@ void bind_coordinate_map_module(py::module& m)
           self.cast<const BoundCoordinateMap&>().MappedPoints(), self);
       },
       "The query points in the map's target coordinate system, read-only")
-    .def("num_points", &BoundCoordinateMap::NumPoints)
-    .def("output_basis", &BoundCoordinateMap::OutputBasis, py::arg("stored"),
-         "The basis values stored in `stored` are re-expressed in")
-    .def(
-      "transform_values",
-      [](const BoundCoordinateMap& self, PyValueView values) {
-        ValueBasis transformed;
-        WithDeviceOutput(values.values, [&](auto out) {
-          transformed = self
-                          .TransformValues(ValueView<Real, DeviceMemorySpace>(
-                            values.basis, out))
-                          .GetBasis();
-        });
-        return PyValueView{transformed, values.values};
-      },
-      py::arg("values"),
-      "Re-express `values` (one row per query point, over a writeable "
-      "C-contiguous float64 array) in place, and return a ValueView of the "
-      "same array tagged with the new basis");
+    .def("num_points", &BoundCoordinateMap::NumPoints);
 
   ImmutableClass<CoordinateMap>(
     m, "CoordinateMap",

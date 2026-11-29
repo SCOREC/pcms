@@ -59,8 +59,8 @@ def case_a():
     rtz = to_cylindrical.bind(xyz).mapped_points().get_values()
     # e_theta on a cylindrical grid around the points
     grid = pcms.UniformGrid3D()
-    grid.bot_left = [0.0, -4.0, -2.0]
-    grid.edge_length = [3.0, 8.0, 4.0]
+    grid.bot_left = [0.0, -np.pi, -2.0]
+    grid.edge_length = [3.0, 2 * np.pi, 4.0]
     grid.divisions = [1, 1, 1]
     space = pcms.create_lagrange_space(
         pcms.uniform_grid.create_geometry(

@@ -46,6 +46,15 @@ struct Quadrature
   const std::shared_ptr<const Geometry>& geometry, int samples_per_cell,
   std::uint64_t seed = DefaultQuadratureSeed);
 
+/// @brief `quadrature`, a rule on the parameter geometry of `geometry`, bound
+///        on `geometry` through its parameter map, with the weights times the
+///        volume factor at the points.
+/// @throws pcms_error if `geometry` has no parameter map or the quadrature's
+///         points are not in its source system
+[[nodiscard]] Quadrature MapQuadrature(
+  const std::shared_ptr<const Geometry>& geometry,
+  const Quadrature& quadrature);
+
 } // namespace pcms
 
 #include "pcms/geometry/detail/quadrature.hpp"

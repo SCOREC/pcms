@@ -110,9 +110,13 @@ private:
     if (geometry == nullptr) {
       throw pcms_error("Interpolator: the source has no geometry");
     }
-    const auto layout = target_space.GetLayout();
-    return geometry->Bind(layout->GetDOFHolderCoordinates(),
-                          DOFHolderOwners(*layout), policy);
+    const auto& layout = *target_space.GetLayout();
+    // a space on the source's geometry: its holders in the geometry's own
+    // parameters, without a search
+    return geometry->Bind(geometry == target_space.GetGeometry()
+                            ? layout.GetDOFHolderCoordinates()
+                            : target_space.GetDOFHolderCoordinates(),
+                          DOFHolderOwners(layout), policy);
   }
 
   std::shared_ptr<const PointEvaluatorFactory> source_;

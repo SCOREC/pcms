@@ -1,4 +1,5 @@
 #include "pcms/geometry/geometry.hpp"
+#include "pcms/field/coordinate_map.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/detail/memory_spaces.hpp"
 #include <string>
@@ -15,7 +16,11 @@ void CheckBindArguments(const Geometry& geometry,
 {
   const auto& query_system = coords.GetCoordinateSystem();
   const auto& system = geometry.GetCoordinateSystem();
-  if (!pcms::detail::SameChart(*query_system, *system)) {
+  const auto parameters = geometry.GetParameterMap();
+  if (!pcms::detail::SameChart(*query_system, *system) &&
+      (parameters == nullptr ||
+       !pcms::detail::SameCoordinateSystem(
+         query_system, parameters->GetSourceCoordinateSystem()))) {
     throw pcms_error("Geometry::Bind: the query coordinate system " +
                      pcms::detail::Label(*query_system) +
                      " is not the geometry's coordinate system " +
@@ -143,6 +148,26 @@ Quadrature CreateMonteCarloQuadrature(
   }
   return detail::CreateQuadrature(
     *geometry, detail::MonteCarloRule{samples_per_cell, seed});
+}
+
+Quadrature MapQuadrature(const std::shared_ptr<const Geometry>& geometry,
+                         const Quadrature& quadrature)
+{
+  auto map = geometry->GetParameterMap();
+  const auto points = quadrature.points->LocatedPoints();
+  if (map == nullptr ||
+      !pcms::detail::SameCoordinateSystem(points.GetCoordinateSystem(),
+                                          map->GetSourceCoordinateSystem())) {
+    throw pcms_error("MapQuadrature: the quadrature must be on the parameter "
+                     "geometry of a geometry with a parameter map");
+  }
+  Kokkos::View<Real*, DeviceMemorySpace> weights(
+    Kokkos::view_alloc(Kokkos::WithoutInitializing, "mapped_weights"),
+    quadrature.weights.extent(0));
+  Kokkos::deep_copy(weights, quadrature.weights);
+  auto bound = geometry->Bind(points);
+  detail::ScaleByVolumeFactor(weights, *bound);
+  return Quadrature{std::move(bound), weights, {}, quadrature.degree};
 }
 
 void detail::CheckNeighbourhoodArguments(

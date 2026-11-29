@@ -1,11 +1,33 @@
 #include "pcms/field/function_space.hpp"
 #include "pcms/configuration.hpp"
+#include "pcms/field/coordinate_map.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/detail/common.hpp"
 #include "pcms/field/detail/simple_field_data.hpp"
 
 namespace pcms
 {
+
+std::shared_ptr<const BoundPoints> FunctionSpace::BindDOFHolders() const
+{
+  auto map = geometry_->GetParameterMap();
+  if (map == nullptr || layout_ == nullptr) {
+    return nullptr;
+  }
+  auto holders = layout_->GetDOFHolderCoordinates();
+  if (!detail::SameCoordinateSystem(holders.GetCoordinateSystem(),
+                                    map->GetSourceCoordinateSystem())) {
+    return nullptr;
+  }
+  return geometry_->Bind(std::move(holders));
+}
+
+CoordinateView<DeviceMemorySpace> FunctionSpace::GetDOFHolderCoordinates() const
+{
+  std::call_once(holders_once_, [this] { holders_ = BindDOFHolders(); });
+  return holders_ != nullptr ? holders_->LocatedPoints()
+                             : layout_->GetDOFHolderCoordinates();
+}
 
 FieldDataVariant FunctionSpace::CreateFieldData(Type storage_type,
                                                 ValueBasis basis) const
@@ -35,6 +57,18 @@ void FunctionSpace::ValidateFieldData(const FieldDataVariant& data) const
       }
     },
     data);
+}
+
+const Quadrature& FunctionSpace::GetQuadrature() const
+{
+  if (!natural_) {
+    throw pcms_error("FunctionSpace::GetQuadrature: this space has no "
+                     "quadrature");
+  }
+  if (!quadrature_) {
+    quadrature_ = natural_(geometry_);
+  }
+  return *quadrature_;
 }
 
 bool FunctionSpace::Supports(DifferentialOperator op) const noexcept

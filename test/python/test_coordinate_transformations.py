@@ -169,6 +169,14 @@ class TestValueBasis:
         assert basis.scaling == pcms.ComponentScaling.Physical
         assert basis.variance == pcms.values.Vector
 
+    def test_scaling_defaults_to_unset(self):
+        assert pcms.ValueBasis().scaling is None
+        vector = pcms.ValueBasis(pcms.csys.create_cartesian(3),
+                                 variance=pcms.values.Vector)
+        assert vector.scaling is None
+        with pytest.raises(RuntimeError, match="state their scaling"):
+            pcms.ValueView(vector, np.zeros((4, 3)))
+
 
 class TestValueView:
     def test_checks_component_count(self):

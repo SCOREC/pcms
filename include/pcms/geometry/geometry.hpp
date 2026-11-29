@@ -82,7 +82,8 @@ public:
     return false;
   }
 
-  /// @brief Localizes physical query points.
+  /// @brief Localizes physical query points, reduced into the geometry's
+  ///        domain along the periodic axes of its coordinate system.
   /// @param coords query points, in GetCoordinateSystem(); may be released
   ///        after
   /// @param policy what to do with points outside the geometry
@@ -186,6 +187,12 @@ protected:
   [[nodiscard]] virtual Quadrature CreateQuadrature(
     const detail::QuadratureRule& rule) const;
 
+  /// @return the lower end of the geometry along `axis`: Bind moves points
+  ///         outside [start, start + length] along a periodic axis
+  ///         into [start, start + length)
+  /// @throws pcms_error unless the kind overrides it
+  [[nodiscard]] virtual Real DomainStart(int axis) const;
+
   /// @brief Replaces each value by its sum over the ranks the entities are
   ///        partitioned over. Collective; a single rank unless the kind
   ///        overrides it.
@@ -197,6 +204,7 @@ protected:
   virtual void MaxOverRanks(std::span<Real> /*values*/) const {}
 
 private:
+  friend class BoundPoints;
   friend Quadrature detail::CreateQuadrature(
     const Geometry& geometry, const detail::QuadratureRule& rule);
   friend void detail::SumOverRanks(const Geometry& geometry,

@@ -18,8 +18,7 @@
 namespace pcms
 {
 
-class CoordinateMap; // pcms/field/coordinate_map.hpp
-class FieldLayout;   // pcms/field/field_layout.hpp
+class FieldLayout; // pcms/field/field_layout.hpp
 
 /// @brief Options of the containing-cell search a geometry builds.
 struct SearchOptions
@@ -46,9 +45,9 @@ struct NeighbourhoodOptions
 ///
 /// A Geometry has a native coordinate system and the search that locates
 /// physical points among its entities; the geometric factors at located
-/// points (Jacobian, metric, volume factor) are the bound points'
-/// (BoundPoints::Jacobian). Function
-/// spaces are created on a geometry, and their layouts carry it
+/// points (metric, volume factor) are the bound points' (BoundPoints::Metric,
+/// BoundPoints::VolumeFactor). Function spaces are created on a geometry, and
+/// their layouts carry it
 /// (FieldLayout::GetGeometry); Bind produces BoundPoints every space on the
 /// geometry accepts.
 ///
@@ -84,22 +83,18 @@ public:
   }
 
   /// @brief Localizes physical query points.
-  /// @param coords query points, in GetCoordinateSystem() or, with `map`, in
-  ///        its source coordinate system; may be released after
+  /// @param coords query points, in GetCoordinateSystem(); may be released
+  ///        after
   /// @param policy what to do with points outside the geometry
-  /// @param map map from the query coordinate system to GetCoordinateSystem(),
-  ///        or null; the points are located at their images, and evaluators
-  ///        created from the result re-express their values through it
-  /// @return BoundPoints for the evaluator sources on this geometry; its
-  ///         LocatedPoints() are the query points (or their images)
+  /// @return BoundPoints for the evaluator sources on this geometry
   /// @throws pcms_error if the query coordinate system is not
-  ///         GetCoordinateSystem() (without a map) or the map does not take it
-  ///         to GetCoordinateSystem(), or the policy is NEAREST_BOUNDARY and
-  ///         SupportsNearestBoundary() is false, or the policy is ERROR and a
-  ///         point is outside
+  ///         GetCoordinateSystem() (points in another system are bound on a
+  ///         mapped space's geometry, CreateMappedSpace), or the policy is
+  ///         NEAREST_BOUNDARY and SupportsNearestBoundary() is false, or the
+  ///         policy is ERROR and a point is outside
   [[nodiscard]] std::shared_ptr<const BoundPoints> Bind(
-    CoordinateView<DeviceMemorySpace> coords, OutOfBoundsPolicy policy = {},
-    std::shared_ptr<const CoordinateMap> map = nullptr) const;
+    CoordinateView<DeviceMemorySpace> coords,
+    OutOfBoundsPolicy policy = {}) const;
 
   /// @brief Bind for points with claimed owners, e.g. points generated in the
   ///        elements of this geometry.
@@ -107,8 +102,7 @@ public:
   /// @param owners the claimed owner of each query point, to start from
   ///        instead of searching for it (a cell hint on a mesh; vertex and cell
   ///        hints for the supports of a reconstruction geometry); ignored if
-  ///        it names another geometry, is not one entity per point, or is
-  ///        given with a map (it describes the unmapped points). The kind
+  ///        it names another geometry or is not one entity per point. The kind
   ///        verifies the hint, see OwnerHints: a wrong one costs a search for
   ///        that point, and hinted points that lie outside the geometry are
   ///        missing, so the out-of-bounds policy applies to them as to any
@@ -116,12 +110,9 @@ public:
   /// @throws pcms_error as the coordinates overload, or if a used hint names
   ///         an entity the geometry does not have
   /// @param policy what to do with points outside the geometry
-  /// @param map map from the query coordinate system to GetCoordinateSystem(),
-  ///        or null, as for the coordinates overload
   [[nodiscard]] std::shared_ptr<const BoundPoints> Bind(
     CoordinateView<DeviceMemorySpace> coords, const OwnerHints& owners,
-    OutOfBoundsPolicy policy = {},
-    std::shared_ptr<const CoordinateMap> map = nullptr) const;
+    OutOfBoundsPolicy policy = {}) const;
 
   /// @return whether `owners` is a hint Bind uses for `num_points` points: one
   ///         entity per point, naming this geometry (OwnerHints::Names). A
@@ -134,16 +125,15 @@ public:
   }
 
   /// @brief Localizes new query points in place of `previous`, a BoundPoints
-  ///        of this geometry: same policy and coordinate map.
+  ///        of this geometry, with its policy.
   ///
   /// When nothing else holds `previous` (its shared_ptr and every Kokkos view
   /// it owns are uniquely held) its storage is reused, so a loop that
   /// releases its evaluators before each call reallocates none of the bound
   /// source's arrays in steady state when the point count does not grow (the
   /// kind's search may still allocate temporaries); otherwise this is an
-  /// ordinary Bind. Binds with a coordinate map are not recycled in this
-  /// version: they are bound anew with the map. An mdspan taken from a bound
-  /// source is valid while a reference to that source is held, as always.
+  /// ordinary Bind. An mdspan taken from a bound source is valid while a
+  /// reference to that source is held, as always.
   /// @param previous BoundPoints of this geometry; consumed
   /// @param coords query points, in the coordinate system Bind took them in
   /// @return the BoundPoints of `coords`: `previous`, reused, or a new one
@@ -177,11 +167,15 @@ protected:
   Geometry() = default;
 
   /// @param request points to locate, already checked to be in
-  ///        GetCoordinateSystem() (mapped there if the bind had a map), and the
-  ///        query points the BoundPoints keeps
-  /// @return the BoundPoints of the kind
+  ///        GetCoordinateSystem(), with the levels above
+  /// @return the BoundPoints of the kind, or of the geometry it forwards to
   [[nodiscard]] virtual std::shared_ptr<BoundPoints> BindImpl(
     const BindRequest& request) const = 0;
+
+  /// @brief Binds `request` on `inner`: a geometry over another forwards its
+  ///        mapped points there, with its level appended.
+  [[nodiscard]] static std::shared_ptr<BoundPoints> Forward(
+    const Geometry& inner, BindRequest request);
 
   /// @brief Quadrature over this geometry's cells by `rule`
   ///        (CreateGaussQuadrature, CreateMonteCarloQuadrature).

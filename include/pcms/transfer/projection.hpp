@@ -24,7 +24,10 @@ namespace pcms
 /// source at the points. The right-hand side uses a Gauss rule on the target
 /// space's geometry exact for its natural quadrature's degree (at least 2),
 /// the mass matrix the target space's natural quadrature. A field with several
-/// components is projected jointly (the components do not couple). The source
+/// components is projected jointly (the components do not couple): the
+/// components of a vector or covector are projected one by one in their
+/// coordinate system, without its metric, which is the L2 projection of
+/// L2Integral only where the metric is the identity. The source
 /// is evaluated at the target's points in the target's coordinate system: a
 /// source in another frame needs a target geometry embedded in that frame.
 /// The operator holds `source` and `target_space`.

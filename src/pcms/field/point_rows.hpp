@@ -92,7 +92,8 @@ void ApplyTranspose(const PointRows& rows, In in, Total total)
     });
 }
 
-/// @brief An evaluator whose evaluation is a PointRows.
+/// @brief An evaluator whose EvaluateImpl is a PointRows: the values in the
+///        evaluator's NativeBasis.
 class RowsSource
 {
 public:
@@ -107,10 +108,12 @@ protected:
 };
 
 /// @return `evaluator` as a RowsSource, or null if its evaluation has no rows
+///         or re-expresses the values of the rows
 [[nodiscard]] inline const RowsSource* AsRowsSource(
   const PointEvaluator<Real>& evaluator)
 {
-  return dynamic_cast<const RowsSource*>(&evaluator);
+  const auto* source = dynamic_cast<const RowsSource*>(&evaluator);
+  return source == nullptr || ConvertsValues(evaluator) ? nullptr : source;
 }
 
 /// @brief Evaluates fields through the PointRows of the bound points, with

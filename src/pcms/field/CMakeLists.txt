@@ -22,7 +22,9 @@ set(PCMS_FIELD_HEADERS
         ../../../include/pcms/field/query_points.hpp
         ../../../include/pcms/field/differential_operator.hpp
         ../../../include/pcms/field/gradient_source.hpp
-        ../../../include/pcms/field/detail/transformed_point_evaluator.hpp
+        ../../../include/pcms/field/detail/coordinate_map.hpp
+        ../../../include/pcms/field/detail/bound_coordinate_map.hpp
+        ../../../include/pcms/field/detail/value_transform.hpp
         ../../../include/pcms/field/detail/field_factory.hpp
         ../../../include/pcms/field/detail/field_layout.hpp
         ../../../include/pcms/field/detail/gradient_source.hpp
@@ -44,6 +46,7 @@ set(PCMS_FIELD_SOURCES
         layout/empty.cpp
         function_space/lagrange.cpp
         function_space/spline.cpp
+        function_space/mapped.cpp
 )
 list(APPEND PCMS_FIELD_HEADERS
 )

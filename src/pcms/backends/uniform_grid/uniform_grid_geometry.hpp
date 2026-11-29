@@ -58,6 +58,8 @@ public:
     Locate();
   }
 
+  using BoundPoints::LocatedPointValues;
+
   [[nodiscard]] Kokkos::View<const LO*, DeviceMemorySpace> CellIndices()
     const noexcept
   {

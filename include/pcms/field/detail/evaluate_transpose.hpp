@@ -7,14 +7,20 @@
 namespace pcms::detail
 {
 
-/// @brief functional = E^T values + beta functional, with the checks of
-///        PointEvaluator::EvaluateTranspose; beta == 0 does not read the
-///        functional (collective)
+/// @brief functional = E^T values + beta functional, for values in the basis
+///        they are tagged with, with the checks of
+///        PointEvaluator::EvaluateTransposeInBasis; beta == 0 does not read
+///        the functional (collective)
 template <typename T, typename LayoutPolicy>
 void EvaluateTranspose(
   const PointEvaluator<T, LayoutPolicy>& evaluator,
   ValueView<const T, DeviceMemorySpace, LayoutPolicy> values,
   Field<T>& functional, T beta);
+
+/// @return whether `evaluator` re-expresses the values EvaluateImpl writes
+///         for a scalar, vector, covector or tensor field of its layout
+template <typename T, typename LayoutPolicy>
+bool ConvertsValues(const PointEvaluator<T, LayoutPolicy>& evaluator);
 
 } // namespace pcms::detail
 

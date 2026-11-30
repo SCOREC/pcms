@@ -444,6 +444,67 @@ if(PCMS_ENABLE_OMEGA_H AND TARGET pcms::coupler)
       ignored)
   endif()
 endif()
+# functions added by a client and matched or rebuilt by the server in Setup
+if(TARGET pcms::coupler)
+  add_exe(test_coupler_setup)
+  target_link_libraries(test_coupler_setup pcms::transfer)
+  foreach(engine BP4 SST)
+    if(HOST_NPROC GREATER_EQUAL 2)
+      dual_mpi_test(
+        TESTNAME
+        test_coupler_setup_1to1_${engine}
+        TIMEOUT
+        60
+        NAME1
+        server
+        EXE1
+        test_coupler_setup
+        PROCS1
+        1
+        ARGS1
+        server
+        ${engine}
+        1to1
+        NAME2
+        client
+        EXE2
+        test_coupler_setup
+        PROCS2
+        1
+        ARGS2
+        client
+        ${engine}
+        1to1)
+    endif()
+  endforeach()
+  if(HOST_NPROC GREATER_EQUAL 3)
+    dual_mpi_test(
+      TESTNAME
+      test_coupler_setup_server2_BP4
+      TIMEOUT
+      60
+      NAME1
+      server
+      EXE1
+      test_coupler_setup
+      PROCS1
+      2
+      ARGS1
+      server
+      BP4
+      server2
+      NAME2
+      client
+      EXE2
+      test_coupler_setup
+      PROCS2
+      1
+      ARGS2
+      client
+      BP4
+      server2)
+  endif()
+endif()
 # unit tests
 find_package(Catch2 3)
 if(Catch2_FOUND)
@@ -480,7 +541,8 @@ if(Catch2_FOUND)
   endif()
   # unit tests that use the coupler
   if(TARGET pcms::coupler)
-    list(APPEND PCMS_UNIT_TEST_SOURCES test_field_serializer.cpp)
+    list(APPEND PCMS_UNIT_TEST_SOURCES test_field_serializer.cpp
+         test_coupler_description.cpp)
     if(PCMS_ENABLE_XGC)
       list(APPEND PCMS_UNIT_TEST_SOURCES test_xgc_field_data.cpp)
     endif()

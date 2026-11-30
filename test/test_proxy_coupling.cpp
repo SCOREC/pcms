@@ -15,6 +15,17 @@
 #include <thread>
 #include "pcms/utility/coordinate_systems/cartesian.hpp"
 
+namespace
+{
+// BP4 polls for each step every second by default
+adios2::Params FastPolling()
+{
+  return {{"Streaming", "On"},
+          {"OpenTimeoutSecs", "60"},
+          {"BeginStepPollingFrequencySecs", "0.05"}};
+}
+} // namespace
+
 namespace pcms
 {
 using omega_h::CreateGeometry;
@@ -94,8 +105,8 @@ void xgc_delta_f(MPI_Comm comm, Omega_h::Mesh& mesh)
   MPI_Comm_rank(comm, &rank);
 
   pcms::CouplerComm coupler("proxy_couple", comm, false, {});
-  pcms::ApplicationComm* app =
-    coupler.AddApplication("proxy_couple_xgc_delta_f");
+  pcms::ApplicationComm* app = coupler.AddApplication(
+    "proxy_couple_xgc_delta_f", "", redev::TransportType::BP4, FastPolling());
 
   auto geometry = pcms::CreateGeometry(mesh, pcms::detail::DeferredCartesian());
   auto factory = pcms::CreateLagrangeSpace(
@@ -109,6 +120,7 @@ void xgc_delta_f(MPI_Comm comm, Omega_h::Mesh& mesh)
 
   const auto* gids_ptr = &app->AddField(std::move(gids_field)).GetField();
   app->AddField(std::move(gids2_field));
+  app->Setup();
 
   do {
     for (int i = 0; i < COMM_ROUNDS; ++i) {
@@ -133,8 +145,8 @@ void xgc_total_f(MPI_Comm comm, Omega_h::Mesh& mesh)
   MPI_Comm_rank(comm, &rank);
 
   pcms::CouplerComm coupler("proxy_couple", comm, false, {});
-  pcms::ApplicationComm* app =
-    coupler.AddApplication("proxy_couple_xgc_total_f");
+  pcms::ApplicationComm* app = coupler.AddApplication(
+    "proxy_couple_xgc_total_f", "", redev::TransportType::BP4, FastPolling());
 
   auto geometry = pcms::CreateGeometry(mesh, pcms::detail::DeferredCartesian());
   auto factory = pcms::CreateLagrangeSpace(
@@ -145,6 +157,7 @@ void xgc_total_f(MPI_Comm comm, Omega_h::Mesh& mesh)
   initializeFieldWithGids(*factory->GetLayout(), gids_field, 10.0);
 
   const auto* gids_ptr = &app->AddField(std::move(gids_field)).GetField();
+  app->Setup();
 
   do {
     for (int i = 0; i < COMM_ROUNDS; ++i) {
@@ -175,8 +188,10 @@ void xgc_coupler(MPI_Comm comm, Omega_h::Mesh& mesh, std::string_view cpn_file)
     "proxy_couple", comm, true,
     redev::Partition{ts::setupServerPartition(mesh, cpn_file)});
   const auto partition = std::get<redev::ClassPtn>(cpl.GetPartition());
-  auto* total_f = cpl.AddApplication("proxy_couple_xgc_total_f");
-  auto* delta_f = cpl.AddApplication("proxy_couple_xgc_delta_f");
+  auto* total_f = cpl.AddApplication("proxy_couple_xgc_total_f", "",
+                                     redev::TransportType::BP4, FastPolling());
+  auto* delta_f = cpl.AddApplication("proxy_couple_xgc_delta_f", "",
+                                     redev::TransportType::BP4, FastPolling());
   auto geometry = pcms::CreateGeometry(mesh, pcms::detail::DeferredCartesian());
   auto factory_total = pcms::CreateLagrangeSpace(
     geometry, 1, 1, pcms::LagrangeOptions{.layout_name = "gids"});
@@ -193,6 +208,8 @@ void xgc_coupler(MPI_Comm comm, Omega_h::Mesh& mesh, std::string_view cpn_file)
   const auto* delta_gids_ptr =
     &delta_f->AddField(std::move(delta_gids_field)).GetField();
   delta_f->AddField(std::move(delta_gids2_field));
+  total_f->Setup();
+  delta_f->Setup();
 
   do {
     for (int i = 0; i < COMM_ROUNDS; ++i) {

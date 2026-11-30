@@ -76,6 +76,7 @@ void xgc_coupler_with_overlap(MPI_Comm comm, Omega_h::Mesh& mesh,
 
     fields.push_back(application->AddField(std::move(field)));
   }
+  application->Setup();
 
   do {
     application->ReceivePhase([&]() {
@@ -194,6 +195,7 @@ void omegah_coupler_with_overlap(MPI_Comm comm, Omega_h::Mesh& mesh,
 
     fields.push_back(application->AddField(std::move(field)));
   }
+  application->Setup();
 
   do {
     application->ReceivePhase([&]() {

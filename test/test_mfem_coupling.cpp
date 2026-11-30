@@ -95,6 +95,7 @@ int RunClient(MPI_Comm comm)
       static_cast<size_t>(layout->GetNumDofHolder()), overlap_view));
 
   auto handle = app->AddField(factory.CreateField<Real>(FieldName));
+  app->Setup();
 
   // Seed the field so each vertex holds (gid + 1).
   auto gids = layout->GetGidsHost();
@@ -125,6 +126,7 @@ int RunServer(MPI_Comm comm)
                                  pcms::detail::DeferredCartesian(), LayoutName);
   auto layout = factory.GetLayout();
   auto handle = app->AddField(factory.CreateField<Real>(FieldName));
+  app->Setup();
 
   FillField(handle.GetField(),
             std::vector<Real>(static_cast<size_t>(layout->GetNumDofHolder()),

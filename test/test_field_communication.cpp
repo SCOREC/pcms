@@ -89,8 +89,8 @@ static void test_shared_layout(Omega_h::Library& lib,
       pcms::CreateGeometry(mesh, pcms::detail::DeferredCartesian()), 1, 1,
       pcms::LagrangeOptions{.layout_name = "shared"});
     auto f1 = app->AddField(factory->CreateFunction<Real>("field_a"));
-    PCMS_ALWAYS_ASSERT(app->GetLayoutCommunicatorCount() == 1);
     auto f2 = app->AddField(factory->CreateFunction<Real>("field_b"));
+    app->Setup();
     PCMS_ALWAYS_ASSERT(app->GetLayoutCommunicatorCount() == 1); // shared layout
     app->ReceivePhase([&]() {
       f1.Receive();
@@ -109,6 +109,7 @@ static void test_shared_layout(Omega_h::Library& lib,
       pcms::LagrangeOptions{.layout_name = "shared"});
     auto f1 = app->AddField(factory->CreateFunction<Real>("field_a"));
     auto f2 = app->AddField(factory->CreateFunction<Real>("field_b"));
+    app->Setup();
     app->SendPhase([&]() {
       f1.Send();
       f2.Send();

@@ -287,6 +287,8 @@ void omegah_coupler(MPI_Comm comm, Omega_h::Mesh& mesh,
   edge_analysis.psi = AddField(edge, function_space, "psi", "edge/", -1);
   core_analysis.gids = AddField(core, function_space, "gid_debug", "core/", -1);
   edge_analysis.gids = AddField(edge, function_space, "gid_debug", "edge/", -1);
+  core->Setup();
+  edge->Setup();
   auto time3 = std::chrono::steady_clock::now();
   elapsed_seconds = time3 - time2;
   ts::timeMinMaxAvg(elapsed_seconds.count(), min, max, avg);

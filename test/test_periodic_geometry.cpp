@@ -509,3 +509,27 @@ TEST_CASE("Periodic geometry: a grid longer than the period is refused",
   grid.edge_length = {TwoPi};
   CHECK_NOTHROW(pcms::uniform_grid::CreateGeometry(grid, system));
 }
+
+TEST_CASE("The polynomial degree uniform-grid spaces reproduce",
+          "[periodic][degree]")
+{
+  const auto system = pcms::csys::CreateParameterSystem("index", 2, {{1, 4.0}});
+  pcms::UniformGrid<2> cells;
+  cells.bot_left = {0.0, 0.0};
+  cells.edge_length = {2.0, 4.0};
+  cells.divisions = {2, 4};
+  const auto grid = pcms::uniform_grid::CreateGeometry(cells, system);
+  CHECK(pcms::CreateLagrangeSpace(grid, 0, 1)->ReproducedPolynomialDegree() ==
+        0);
+  // the identified seam breaks the polynomials across it; the cover does not
+  CHECK(pcms::CreateLagrangeSpace(grid, 1, 1)->ReproducedPolynomialDegree() ==
+        -1);
+  CHECK(pcms::CreateLagrangeSpace(grid, 1, 1, {.identify_seams = false})
+          ->ReproducedPolynomialDegree() == 1);
+  cells.edge_length = {2.0, 3.0};
+  cells.divisions = {2, 3};
+  const auto open = pcms::uniform_grid::CreateGeometry(cells, system);
+  CHECK(pcms::CreateLagrangeSpace(open, 1, 1)->ReproducedPolynomialDegree() ==
+        1);
+  CHECK(pcms::CreateSplineSpace(open)->ReproducedPolynomialDegree() == -1);
+}

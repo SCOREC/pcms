@@ -632,6 +632,10 @@ TEST_CASE("A source on another geometry projects onto an embedded space",
       ->Apply(source, target);
     CheckLinearInRZ(f, target, 5e-3);
   }
+  // the default quadrature
+  auto target = f.space->CreateFunction<Real>("f");
+  pcms::CreateProjection(plane, f.space)->Apply(source, target);
+  CheckLinearInRZ(f, target, 5e-3);
 }
 
 TEST_CASE("The DOF holders of an embedded space are positioned in its "
@@ -699,10 +703,15 @@ TEST_CASE("Two spaces on one embedding transfer without a search, as through "
                                      pcms::CreateLagrangeSpace(f.grid, 0, 1));
   };
   const auto transfer =
-    [&](const std::shared_ptr<const pcms::FunctionSpace>& target_space) {
+    [&](const std::shared_ptr<const pcms::FunctionSpace>& target_space,
+        bool interpolate) {
       auto target = target_space->CreateFunction<Real>("g");
-      pcms::CreateInterpolator<Real>(f.space, target_space)
-        ->Apply(source, target);
+      if (interpolate) {
+        pcms::CreateInterpolator<Real>(f.space, target_space)
+          ->Apply(source, target);
+      } else {
+        pcms::CreateProjection(f.space, target_space)->Apply(source, target);
+      }
       const auto values = target.GetDOFHolderDataHost().GetValues();
       return std::vector<Real>(values.data_handle(),
                                values.data_handle() + values.extent(0));
@@ -711,10 +720,12 @@ TEST_CASE("Two spaces on one embedding transfer without a search, as through "
   Kokkos::Tools::Experimental::set_begin_parallel_reduce_callback(
     CountSearchRounds);
   const auto same = p0(f.embedded);
-  const auto interpolated = transfer(same);
+  const auto interpolated = transfer(same, true);
+  const auto projected = transfer(same, false);
   const int rounds = num_search_rounds;
   const auto other = p0(pcms::CreateEmbeddedGeometry(f.grid, f.position));
-  const auto searched_interpolated = transfer(other);
+  const auto searched_interpolated = transfer(other, true);
+  const auto searched_projected = transfer(other, false);
   Kokkos::Tools::Experimental::set_begin_parallel_reduce_callback(nullptr);
   CHECK(rounds == 0);
   CHECK(num_search_rounds > 0);
@@ -722,6 +733,7 @@ TEST_CASE("Two spaces on one embedding transfer without a search, as through "
   for (std::size_t i = 0; i < interpolated.size(); ++i) {
     CAPTURE(i);
     CHECK_THAT(interpolated[i], WithinAbs(searched_interpolated[i], 1e-9));
+    CHECK_THAT(projected[i], WithinAbs(searched_projected[i], 1e-9));
   }
 }
 
@@ -805,6 +817,16 @@ TEST_CASE("The quadrature of an embedded geometry integrates in the physical "
     pcms::CreateGaussQuadrature(f.embedded->GetParameterGeometry(), 2)));
   // the natural quadrature of an embedded space is its space's, mapped
   CHECK(f.space->GetQuadrature().points->GetGeometry() == f.embedded);
+  // the Gauss rule of an embedded geometry is the parameter rule, mapped
+  const auto gauss = pcms::CreateGaussQuadrature(f.embedded, 4);
+  CHECK(gauss.points->GetGeometry() == f.embedded);
+  CHECK(gauss.degree == 4);
+  const auto gauss_weights =
+    Kokkos::create_mirror_view_and_copy(pcms::HostMemorySpace(), gauss.weights);
+  REQUIRE(gauss_weights.extent(0) == weights.extent(0));
+  for (size_t i = 0; i < weights.extent(0); ++i) {
+    CHECK(gauss_weights(i) == weights(i));
+  }
 }
 
 TEST_CASE("An embedded geometry survives a singular point of the position",

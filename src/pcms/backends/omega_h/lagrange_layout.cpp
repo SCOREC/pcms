@@ -55,30 +55,6 @@ Omega_h::Write<Omega_h::GO> BuildGids(Omega_h::Mesh& mesh, int entity_dim,
   return gids;
 }
 
-Kokkos::View<bool*, DeviceMemorySpace> BuildOwned(Omega_h::Mesh& mesh,
-                                                  int entity_dim)
-{
-  int n = mesh.nents(entity_dim);
-  Kokkos::View<bool*, DeviceMemorySpace> owned("owned", n);
-  auto src = Omega_h::Read<Omega_h::I8>(mesh.owned(entity_dim));
-  Kokkos::parallel_for(
-    n, OMEGA_H_LAMBDA(int i) { owned(i) = static_cast<bool>(src[i]); });
-  return owned;
-}
-
-Kokkos::View<bool*, DeviceMemorySpace> BuildOwned(
-  Omega_h::Mesh& mesh, int entity_dim, Omega_h::Read<Omega_h::I8> mask)
-{
-  auto owned = BuildOwned(mesh, entity_dim);
-  auto mask_h = Omega_h::Read<Omega_h::I8>(mask);
-  PCMS_ALWAYS_ASSERT(static_cast<int>(mask_h.size()) == mesh.nents(entity_dim));
-  Kokkos::parallel_for(
-    mesh.nents(entity_dim), OMEGA_H_LAMBDA(int i) {
-      owned(i) = owned(i) && static_cast<bool>(mask_h[i]);
-    });
-  return owned;
-}
-
 Omega_h::Mesh& MeshOf(const std::shared_ptr<const OmegaHGeometry>& geometry)
 {
   if (geometry == nullptr) {
@@ -100,18 +76,13 @@ OmegaHLagrangeLayout::OmegaHLagrangeLayout(
   PCMS_FUNCTION_TIMER;
   SetCoordinateSystem(geometry->GetCoordinateSystem());
   int entity_dim = EntityDimForOrder(order_, mesh_.dim());
-
-  // the mask is per vertex: it applies to the DOF holders of an order-1
-  // layout only
-  const auto owned_mask = geometry->GetOwnedMask();
+  num_with_ghosts_ = mesh_.nents(entity_dim);
 
   EnsureClassification(mesh_);
   gids_ = BuildGids(mesh_, entity_dim, geometry->GetGlobalIdName());
   coords_ = get_entity_centroids(mesh_, entity_dim);
   coords_2d_ = ConvertCoordsTo2D(coords_, mesh_.nents(entity_dim), mesh_.dim());
-  owned_ = entity_dim == 0 && owned_mask.size() > 0
-             ? BuildOwned(mesh_, entity_dim, owned_mask)
-             : BuildOwned(mesh_, entity_dim);
+  owned_ = detail::OwnedEntityFlags(*geometry, entity_dim);
   owned_host_ =
     Kokkos::View<bool*, HostMemorySpace>("owned_host", owned_.size());
   Kokkos::deep_copy(owned_host_, owned_);
@@ -135,11 +106,6 @@ int OmegaHLagrangeLayout::GetNumComponents() const
   return num_components_;
 }
 
-LO OmegaHLagrangeLayout::GetNumDofHolderWithGhosts() const
-{
-  return mesh_.nents(EntityDimForOrder(order_, mesh_.dim()));
-}
-
 LO OmegaHLagrangeLayout::GetNumDofHolder() const
 {
   return num_owned_;
@@ -147,7 +113,7 @@ LO OmegaHLagrangeLayout::GetNumDofHolder() const
 
 bool OmegaHLagrangeLayout::HasGhosts() const
 {
-  return num_owned_ != GetNumDofHolderWithGhosts();
+  return num_owned_ != num_with_ghosts_;
 }
 
 GO OmegaHLagrangeLayout::GetNumGlobalDofHolder() const
@@ -181,18 +147,6 @@ OmegaHLagrangeLayout::GetDOFHolderCoordinates() const
     owned_coords_2d_.data(), num_owned_, mesh_.dim());
   return CoordinateView<DeviceMemorySpace, LayoutPolicy>{GetCoordinateSystem(),
                                                          coords_view};
-}
-
-Kokkos::View<const LO*, HostMemorySpace>
-OmegaHLagrangeLayout::GetOwnedIndicesHost() const
-{
-  return owned_indices_host_;
-}
-
-Kokkos::View<const LO*, DeviceMemorySpace>
-OmegaHLagrangeLayout::GetOwnedIndices() const
-{
-  return owned_indices_;
 }
 
 void OmegaHLagrangeLayout::BuildOwnedViews()

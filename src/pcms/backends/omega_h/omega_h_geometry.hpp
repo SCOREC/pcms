@@ -391,6 +391,22 @@ private:
 [[nodiscard]] GridPointSearchVariant MakeGridSearch(
   Omega_h::Mesh& mesh, const SearchOptions& options);
 
+namespace detail
+{
+
+/// Per entity of dimension `dim`, whether this rank owns it: the mesh's
+/// ownership, restricted for vertices by the geometry's owned mask when it has
+/// one.
+Kokkos::View<bool*, DeviceMemorySpace> OwnedEntityFlags(
+  const OmegaHGeometry& geometry, int dim);
+
+/// The entities of dimension `dim` this rank owns (OwnedEntityFlags),
+/// ascending.
+Kokkos::View<LO*, DeviceMemorySpace> OwnedEntities(
+  const OmegaHGeometry& geometry, int dim);
+
+} // namespace detail
+
 } // namespace pcms::omega_h
 
 #endif // PCMS_BACKENDS_OMEGA_H_OMEGA_H_GEOMETRY_HPP

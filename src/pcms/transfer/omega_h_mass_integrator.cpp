@@ -82,8 +82,10 @@ Mat BuildOmegaHMassMatrixImpl(Omega_h::Mesh& mesh,
                               MassMatrixType mass_type)
 {
   const auto global_to_local = target_layout.GetGlobalToLocalPermutation();
+  // one DOF per local entity of the DOF holders' dimension, ghosts included
+  PCMS_ALWAYS_ASSERT(target_layout.GetDOFHolderEntityDim() >= 0);
   const PetscInt num_dofs =
-    static_cast<PetscInt>(target_layout.GetNumDofHolderWithGhosts());
+    static_cast<PetscInt>(mesh.nents(target_layout.GetDOFHolderEntityDim()));
   const int nelems = mesh.nelems();
   Mat mat = nullptr;
 

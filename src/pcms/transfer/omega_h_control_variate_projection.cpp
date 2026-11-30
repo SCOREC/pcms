@@ -113,7 +113,9 @@ void OmegaHControlVariateProjection::Apply(const Field<Real>& source,
   const auto g_nodal = control_variate_.GetDOFHolderData().GetValues();
   const auto global_to_local = target_layout_->GetGlobalToLocalPermutation();
   const bool has_ghosts = target_layout_->HasGhosts();
-  const auto owned_indices = target_layout_->GetOwnedIndices();
+  const auto owned_indices = omega_h::detail::OwnedEntities(
+    static_cast<const omega_h::OmegaHGeometry&>(*target_layout_->GetGeometry()),
+    target_layout_->GetDOFHolderEntityDim());
 
   if (static_cast<int>(g_nodal.extent(0)) != num_dof_holders ||
       static_cast<int>(g_nodal.extent(1)) != num_components) {

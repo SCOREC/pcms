@@ -193,8 +193,10 @@ Data BuildDataImpl(const OmegaHLagrangeLayout& target_layout, int quad_order,
   d.node_gids = std::move(node_gids);
   d.coeffs = std::move(coeffs);
   d.ndof_per_elem = ndof;
-  d.num_target_dofs =
-    static_cast<PetscInt>(target_layout.GetNumDofHolderWithGhosts());
+  // one DOF per local entity of the DOF holders' dimension, ghosts included
+  PCMS_ALWAYS_ASSERT(target_layout.GetDOFHolderEntityDim() >= 0);
+  d.num_target_dofs = static_cast<PetscInt>(
+    target_mesh.nents(target_layout.GetDOFHolderEntityDim()));
   return d;
 }
 

@@ -87,6 +87,7 @@ public:
                        "mesh entity of a single dimension");
     }
     mesh_ = &oh->GetMesh();
+    owned_entities_ = detail::OwnedEntities(*oh, tag_dim_);
     tag_name_ = detail::NextOmegaHFieldDataTagName();
     const int nc = layout_->GetNumComponents();
     mesh_->add_tag<tag_value_type>(
@@ -127,8 +128,8 @@ public:
     pcms::detail::CopyDeviceRank2ViewToDeviceView(device_data_, values);
     mesh_->set_tag(tag_dim_, tag_name_,
                    detail::OwnedValuesAsTag<T, tag_value_type>(
-                     GetValues(), layout_->GetOwnedIndices(),
-                     mesh_->nents(tag_dim_), layout_->GetNumComponents()));
+                     GetValues(), owned_entities_, mesh_->nents(tag_dim_),
+                     layout_->GetNumComponents()));
   }
 
   // Fills the tag's ghost entries with their owners' values. Collective.
@@ -145,6 +146,7 @@ public:
 
 private:
   std::shared_ptr<const FieldLayout> layout_;
+  Kokkos::View<const LO*, DeviceMemorySpace> owned_entities_;
   ValueBasis basis_;
   Kokkos::View<T**, DeviceMemorySpace> device_data_;
   Omega_h::Mesh* mesh_ = nullptr;

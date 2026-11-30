@@ -214,6 +214,16 @@ Omega_h::Mesh& MeshOf(const std::shared_ptr<const OmegaHGeometry>& geometry)
   }
   return geometry->GetMesh();
 }
+
+// The number of DOF holders, owned and ghost: the nodes of every entity.
+LO NumWithGhosts(Omega_h::Mesh& mesh, const std::array<int, 4>& nodes_per_dim)
+{
+  LO count = 0;
+  for (int i = 0; i <= mesh.dim(); ++i) {
+    count += mesh.nents(i) * nodes_per_dim[i];
+  }
+  return count;
+}
 } // namespace
 
 MeshFieldsAdapterLayout::MeshFieldsAdapterLayout(
@@ -223,7 +233,8 @@ MeshFieldsAdapterLayout::MeshFieldsAdapterLayout(
     mesh_(MeshOf(geometry)),
     num_components_(num_components),
     nodes_per_dim_(nodes_per_dim),
-    dof_holder_coords_("", GetNumDofHolderWithGhosts(), mesh_.dim()),
+    num_with_ghosts_(NumWithGhosts(mesh_, nodes_per_dim_)),
+    dof_holder_coords_("", num_with_ghosts_, mesh_.dim()),
     class_ids_(GetNumEnts()),
     class_dims_(class_ids_.size()),
     owned_("", class_dims_.size()),
@@ -273,15 +284,6 @@ int MeshFieldsAdapterLayout::GetNumComponents() const
   return num_components_;
 }
 
-LO MeshFieldsAdapterLayout::GetNumDofHolderWithGhosts() const
-{
-  LO count = 0;
-  for (int i = 0; i <= mesh_.dim(); ++i) {
-    count += mesh_.nents(i) * nodes_per_dim_[i];
-  }
-  return count;
-}
-
 LO MeshFieldsAdapterLayout::GetNumDofHolder() const
 {
   return num_owned_;
@@ -289,7 +291,7 @@ LO MeshFieldsAdapterLayout::GetNumDofHolder() const
 
 bool MeshFieldsAdapterLayout::HasGhosts() const
 {
-  return num_owned_ != GetNumDofHolderWithGhosts();
+  return num_owned_ != num_with_ghosts_;
 }
 
 GO MeshFieldsAdapterLayout::GetNumGlobalDofHolder() const
@@ -324,18 +326,6 @@ MeshFieldsAdapterLayout::GetDOFHolderCoordinates() const
 {
   auto coords_view = MakeConstRank2View(owned_coords_2d_);
   return CoordinateView<DeviceMemorySpace>{GetCoordinateSystem(), coords_view};
-}
-
-Kokkos::View<const LO*, HostMemorySpace>
-MeshFieldsAdapterLayout::GetOwnedIndicesHost() const
-{
-  return owned_indices_host_;
-}
-
-Kokkos::View<const LO*, DeviceMemorySpace>
-MeshFieldsAdapterLayout::GetOwnedIndices() const
-{
-  return owned_indices_;
 }
 
 void MeshFieldsAdapterLayout::BuildOwnedViews()

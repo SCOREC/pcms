@@ -84,7 +84,7 @@ void CheckLayout(Omega_h::Mesh& mesh, const pcms::FunctionSpace& space,
 
   // owned indices: one entry per owned holder, increasing, owned only.
   const auto owned = layout.GetOwnedHost();
-  const auto owned_indices = layout.GetOwnedIndicesHost();
+  const auto owned_indices = distributed_test::OwnedIndicesHost(layout);
   require(static_cast<LO>(owned_indices.size()) == n_owned,
           label + ": owned->local map has the wrong size");
   LO n_owned_flags = 0;
@@ -98,13 +98,6 @@ void CheckLayout(Omega_h::Mesh& mesh, const pcms::FunctionSpace& space,
             label + ": owned->local maps to a non-owned holder");
     require(o == 0 || owned_indices(o - 1) < l,
             label + ": owned->local map is not increasing");
-  }
-  const auto owned_to_local_device = ToHost(layout.GetOwnedIndices());
-  require(static_cast<LO>(owned_to_local_device.size()) == n_owned,
-          label + ": device owned->local map has the wrong size");
-  for (LO o = 0; o < n_owned; ++o) {
-    require(owned_to_local_device(o) == owned_indices(o),
-            label + ": device and host owned->local maps differ");
   }
 
   // Owned GIDs, coordinates and classification are the mesh's per-vertex

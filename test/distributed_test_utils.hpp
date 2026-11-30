@@ -115,9 +115,13 @@ Kokkos::View<T**, pcms::HostMemorySpace> ValuesWithGhostsHost(
     auto& mesh = layout.GetMesh();
     const auto nodes_per_dim = layout.GetNodesPerDim();
     const auto nc = static_cast<size_t>(layout.GetNumComponents());
-    Kokkos::View<T**, pcms::HostMemorySpace> host(
-      "values_with_ghosts_host",
-      static_cast<size_t>(layout.GetNumDofHolderWithGhosts()), nc);
+    size_t num_rows = 0;
+    for (int dim = 0; dim <= mesh.dim(); ++dim) {
+      num_rows += static_cast<size_t>(mesh.nents(dim)) *
+                  static_cast<size_t>(nodes_per_dim[dim]);
+    }
+    Kokkos::View<T**, pcms::HostMemorySpace> host("values_with_ghosts_host",
+                                                  num_rows, nc);
     size_t row = 0;
     for (int dim = 0; dim <= mesh.dim(); ++dim) {
       if (!nodes_per_dim[dim]) {
@@ -142,6 +146,22 @@ Kokkos::View<T**, pcms::HostMemorySpace> ValuesWithGhostsHost(
   }
 #endif
   throw std::runtime_error("ValuesWithGhostsHost: unsupported field data type");
+}
+
+// The index of each owned DOF holder among the DOF holders with ghosts.
+inline Kokkos::View<LO*, pcms::HostMemorySpace> OwnedIndicesHost(
+  const pcms::FieldLayout& layout)
+{
+  const auto owned = layout.GetOwnedHost();
+  Kokkos::View<LO*, pcms::HostMemorySpace> indices("owned_indices",
+                                                   layout.GetNumDofHolder());
+  LO next = 0;
+  for (size_t i = 0; i < owned.size(); ++i) {
+    if (owned[i] && next < static_cast<LO>(indices.extent(0))) {
+      indices(next++) = static_cast<LO>(i);
+    }
+  }
+  return indices;
 }
 
 } // namespace distributed_test

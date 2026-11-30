@@ -120,6 +120,51 @@ Kokkos::View<const LO*, DeviceMemorySpace> ElementGuesses(
   return guesses;
 }
 
+Kokkos::View<bool*, DeviceMemorySpace> OwnedEntityFlags(
+  const OmegaHGeometry& geometry, int dim)
+{
+  auto& mesh = geometry.GetMesh();
+  const LO n = mesh.nents(dim);
+  const auto mesh_owned = mesh.owned(dim);
+  // the mask is per vertex: it applies to vertices only
+  const auto mask = geometry.GetOwnedMask();
+  const bool masked = dim == 0 && mask.size() > 0;
+  PCMS_ALWAYS_ASSERT(!masked || mask.size() == n);
+  Kokkos::View<bool*, DeviceMemorySpace> owned("owned", n);
+  Kokkos::parallel_for(
+    "pcms::OwnedEntityFlags",
+    Kokkos::RangePolicy<DeviceMemorySpace::execution_space>(0, n),
+    KOKKOS_LAMBDA(LO i) {
+      owned(i) = mesh_owned[i] != 0 && (!masked || mask[i] != 0);
+    });
+  return owned;
+}
+
+Kokkos::View<LO*, DeviceMemorySpace> OwnedEntities(
+  const OmegaHGeometry& geometry, int dim)
+{
+  const auto owned = OwnedEntityFlags(geometry, dim);
+  const LO n = static_cast<LO>(owned.extent(0));
+  LO num_owned = 0;
+  Kokkos::parallel_reduce(
+    "pcms::CountOwnedEntities",
+    Kokkos::RangePolicy<DeviceMemorySpace::execution_space>(0, n),
+    KOKKOS_LAMBDA(LO i, LO & count) { count += owned(i) ? 1 : 0; }, num_owned);
+  Kokkos::View<LO*, DeviceMemorySpace> entities("owned_entities", num_owned);
+  Kokkos::parallel_scan(
+    "pcms::OwnedEntities",
+    Kokkos::RangePolicy<DeviceMemorySpace::execution_space>(0, n),
+    KOKKOS_LAMBDA(LO i, LO & next, bool final) {
+      if (owned(i)) {
+        if (final) {
+          entities(next) = i;
+        }
+        ++next;
+      }
+    });
+  return entities;
+}
+
 } // namespace detail
 
 GridPointSearchVariant MakeGridSearch(Omega_h::Mesh& mesh,

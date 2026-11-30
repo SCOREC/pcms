@@ -77,22 +77,6 @@ public:
   // Per DOF holder, ghosts included: whether this rank owns it.
   virtual Rank1View<const bool, HostMemorySpace> GetOwnedHost() const = 0;
 
-  // Maps owned index (0..GetNumDofHolder()-1) to its index among the DOF
-  // holders with ghosts. An empty view means the identity map (no ghosts). A
-  // distributed layout on a rank that owns nothing also returns an empty view,
-  // so callers that need to know whether the layout has no ghosts must ask
-  // `!HasGhosts()`, not test for empty.
-  virtual Kokkos::View<const LO*, HostMemorySpace> GetOwnedIndicesHost() const
-  {
-    return {};
-  }
-
-  // Device analogue of GetOwnedIndicesHost().
-  virtual Kokkos::View<const LO*, DeviceMemorySpace> GetOwnedIndices() const
-  {
-    return {};
-  }
-
   virtual GlobalIDView<HostMemorySpace> GetGidsHost() const = 0;
 
   // Maps each local DOF holder to its contiguous active index, ordered by GID

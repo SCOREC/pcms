@@ -347,6 +347,13 @@ int pcms_reverse_classification_count_verts(PcmsReverseClassificationHandle rc)
                          });
 }
 
+void pcms_setup(PcmsClientHandle h)
+{
+  auto* app = reinterpret_cast<pcms::ApplicationComm*>(h.appPointer);
+  PCMS_ALWAYS_ASSERT(app != nullptr);
+  app->Setup();
+}
+
 void pcms_begin_send_phase(PcmsClientHandle h)
 {
   auto* app = reinterpret_cast<pcms::ApplicationComm*>(h.appPointer);

@@ -8,15 +8,21 @@ namespace pcms::transfer
 namespace
 {
 
-Quadrature MakeQuadrature(const FunctionSpace& target_space,
+Quadrature MakeQuadrature(const PointEvaluatorFactory& source,
+                          const FunctionSpace& target_space,
                           const pcms::detail::ProjectionOptions& options)
 {
   if (options.quadrature) {
     return *options.quadrature;
   }
-  return CreateGaussQuadrature(
-    target_space.GetGeometry(),
-    std::max(2, target_space.GetQuadrature().degree));
+  const int s = source.ReproducedPolynomialDegree();
+  const int t = target_space.ReproducedPolynomialDegree();
+  const int degree = s < 0 || t < 0 ? 2 : std::max(2, s + t);
+  const auto& natural = target_space.GetQuadrature();
+  if (natural.degree >= degree) {
+    return natural;
+  }
+  return CreateGaussQuadrature(target_space.GetGeometry(), degree);
 }
 
 } // namespace
@@ -27,8 +33,8 @@ GalerkinProjection::GalerkinProjection(
   pcms::detail::ProjectionOptions options)
   : target_space_(std::move(target_space)),
     right_hand_side_(target_space_, source,
-                     detail::FormOptions{
-                       .quadrature = MakeQuadrature(*target_space_, options)}),
+                     detail::FormOptions{.quadrature = MakeQuadrature(
+                                           *source, *target_space_, options)}),
     mass_(target_space_),
     functional_(target_space_->CreateFunction<Real>()),
     coefficients_(target_space_->CreateFunction<Real>()),

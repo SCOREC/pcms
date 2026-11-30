@@ -187,6 +187,9 @@ jobs:
 
     - name: Install fftw3
       run: sudo apt-get install -yq libfftw3-dev pkg-config
+
+    - name: Install nlohmann-json
+      run: sudo apt-get install -yq nlohmann-json3-dev
     
     - name: configure pcms
       run : |

@@ -892,6 +892,16 @@ SWIGEXPORT void _wrap_pcms_begin_receive_phase(SwigClassWrapper* farg1)
   pcms_begin_receive_phase(arg1);
 }
 
+SWIGEXPORT void _wrap_pcms_setup(SwigClassWrapper* farg1)
+{
+  PcmsClientHandle arg1;
+
+  SWIG_check_nonnull(farg1->cptr, "PcmsClientHandle", "PcmsClientHandle",
+                     "pcms_setup(PcmsClientHandle)", return);
+  arg1 = *((PcmsClientHandle*)(farg1->cptr));
+  pcms_setup(arg1);
+}
+
 SWIGEXPORT void _wrap_pcms_end_receive_phase(SwigClassWrapper* farg1)
 {
   PcmsClientHandle arg1;

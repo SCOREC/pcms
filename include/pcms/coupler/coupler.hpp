@@ -2,6 +2,7 @@
 #define PCMS_COUPLER_COUPLER_HPP
 
 #include "pcms/coupler/coupler_types.hpp"
+#include "pcms/field/detail/description.hpp"
 #include "pcms/field/field.hpp"
 #include "pcms/field/field_layout.hpp"
 #include "pcms/coupler/detail/field_layout_communicator.hpp"
@@ -12,8 +13,10 @@
 #include "pcms/utility/detail/common.hpp"
 #include "pcms/utility/detail/profile.hpp"
 #include "pcms/coupler/detail/global_data_interface.hpp"
+#include <functional>
 #include <memory>
 #include <map>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -84,6 +87,9 @@ public:
     return space_;
   }
 
+  /// @return the registered Function
+  [[nodiscard]] Function<T>& GetFunction() const;
+
 private:
   friend class ApplicationComm;
 
@@ -100,34 +106,63 @@ private:
 class ApplicationComm
 {
 public:
-  // Set the overlap mask for a field's layout by name. Must be set before the
-  // AddField/AddFunction that first creates that layout's communicator.
+  // Set the overlap mask for a field's layout by name, before Setup().
   void SetLayoutOverlapMask(const std::string& layout_name,
                             std::unique_ptr<OverlapMask> overlap_mask);
 
-  // Register a comm-only field, identified by its own name. The layout's
-  // communicator is created on first use and shared by any later
-  // field/function whose layout has the same name. The field's data must
-  // provide DOFAccess: values are exchanged through it, and receiving writes
-  // them back through it on every rank, including ranks that do not
-  // participate, so backends that keep replicas can synchronize them.
+  // Register a comm-only field, identified by its own name; Setup() creates
+  // its communicator. Fields and functions whose layouts have the same name
+  // share one. The field's data must provide DOFAccess: values are exchanged
+  // through it, and receiving writes them back through it on every rank,
+  // including ranks that do not participate, so backends that keep replicas
+  // can synchronize them.
+  /// @throws pcms_error after Setup(), or if the field or its layout has no
+  ///         name, the name is taken, or the data provides no DOFAccess
   template <typename T>
   FieldHandle<T> AddField(Field<T>&& field, bool participates = true);
-  // Registers a reference to user-owned data. The Application does not take
-  // ownership; it uses the registered reference for subsequent send and receive
-  // operations.
+  // Registers a reference to user-owned data, for Setup(). The Application
+  // does not take ownership; it uses the registered reference for subsequent
+  // send and receive operations.
+  /// @throws pcms_error after Setup() or if the name is taken
   template <typename T>
   DataHandle<T> AddData(std::string name, Rank1View<T, HostMemorySpace> data,
                         MPI_Comm mpi_comm);
   // Register a transferable field: like AddField but retains the function space
   // (via the stored Function) and returns a FunctionHandle usable in transfers.
+  // At Setup(), the client describes it to the server.
+  /// @throws pcms_error as AddField
   template <typename T>
   FunctionHandle<T> AddFunction(Function<T>&& function,
                                 bool participates = true);
 
+  /// @brief Creates the communicators of what was added. Collective over the
+  ///        client and the server: both call it once, after their Add* calls
+  ///        and before any exchange.
+  ///
+  /// The client describes its functions to the server. A function the server
+  /// also added must be the same: the same kinds, creation arguments, layout
+  /// name and basis (for a space no kind describes, the same layout name,
+  /// basis and sizes). One the server did not add is rebuilt there from the
+  /// description; it holds the values the client sends, and reductions on it
+  /// cover only those. A rebuilt function needs a client and a server of one
+  /// rank each.
+  /// @throws pcms_error if called twice or in a phase; on every rank of both
+  ///         sides if a function differs from the server's (naming the first
+  ///         key path that does), the server added a function the client did
+  ///         not or lacks one whose space no kind describes, or a function is
+  ///         rebuilt and a side has more than one rank
+  void Setup();
+
+  /// @return the handle of function `name`: added or, on the server after
+  ///         Setup(), rebuilt
+  /// @throws pcms_error if there is no function `name` of value type T
+  template <typename T>
+  [[nodiscard]] FunctionHandle<T> GetFunctionHandle(const std::string& name);
+
   void SendField(const std::string& name, Mode mode = Mode::Synchronous)
   {
     PCMS_FUNCTION_TIMER;
+    RequireSetUp();
     PCMS_ALWAYS_ASSERT(InSendPhase());
     detail::FieldCommunicator2Ptr& communicator =
       detail::find_or_error(name, field_communicators_);
@@ -138,6 +173,7 @@ public:
   void ReceiveField(const std::string& name, Mode mode = Mode::Synchronous)
   {
     PCMS_FUNCTION_TIMER;
+    RequireSetUp();
     PCMS_ALWAYS_ASSERT(InReceivePhase());
     std::visit(
       [mode](auto& field_communicator) { field_communicator->Receive(); },
@@ -146,6 +182,7 @@ public:
   void SendData(const std::string& name, Mode mode = Mode::Synchronous)
   {
     PCMS_FUNCTION_TIMER;
+    RequireSetUp();
     PCMS_ALWAYS_ASSERT(InSendPhase());
 
     std::visit([mode](auto& data_interface) { data_interface.Send(mode); },
@@ -155,6 +192,7 @@ public:
   void ReceiveData(const std::string& name, Mode mode = Mode::Synchronous)
   {
     PCMS_FUNCTION_TIMER;
+    RequireSetUp();
     PCMS_ALWAYS_ASSERT(InReceivePhase());
 
     std::visit([mode](auto& data_interface) { data_interface.Receive(mode); },
@@ -235,6 +273,17 @@ private:
   template <typename T>
   void RegisterFieldCommunicator(Field<T>& field_obj, bool participates);
 
+  // throws unless Setup() was called
+  void RequireSetUp() const;
+
+  // throws unless `field` can be exchanged
+  template <typename T>
+  void CheckExchangeable(const Field<T>& field) const;
+
+  // Setup()'s exchange of the description: the client's function names, in
+  // its order, and on the server the rebuilt functions
+  std::vector<std::string> DescribeFunctions();
+
   MPI_Comm mpi_comm_;
   redev::Redev& redev_;
   redev::Channel channel_;
@@ -250,6 +299,14 @@ private:
     field_layout_communicators_;
   std::map<std::string, std::unique_ptr<OverlapMask>> layout_overlap_masks_;
   std::map<std::string, detail::GlobalDataVariant> global_data_interfaces_;
+  bool set_up_ = false;
+  // the fields and functions added, with their participation, and the data,
+  // in the order added: Setup() registers them
+  std::vector<std::pair<std::string, bool>> added_fields_;
+  std::vector<std::pair<std::string, bool>> added_functions_;
+  std::map<std::string, std::function<void()>> added_data_;
+  // the functions rebuilt from the client's description (server)
+  std::set<std::string> mirrors_;
 };
 
 template <typename T>
@@ -258,12 +315,15 @@ DataHandle<T> ApplicationComm::AddData(std::string name,
                                        MPI_Comm mpi_comm)
 {
   PCMS_FUNCTION_TIMER;
-  auto [it, inserted] = global_data_interfaces_.try_emplace(
-    name, std::in_place_type<detail::GlobalDataInterface<T>>, name, data,
-    mpi_comm, channel_);
-  if (!inserted) {
-    throw pcms_error("Global data interface with this name already exists");
+  if (set_up_ || added_data_.contains(name)) {
+    throw pcms_error("Application::AddData: after Setup(), or global data '" +
+                     name + "' already exists");
   }
+  added_data_.emplace(name, [this, name, data, mpi_comm] {
+    global_data_interfaces_.try_emplace(
+      name, std::in_place_type<detail::GlobalDataInterface<T>>, name, data,
+      mpi_comm, channel_);
+  });
   return DataHandle<T>{this, std::move(name)};
 }
 
@@ -301,6 +361,7 @@ public:
       redev_(SetUpRedev(isServer, std::move(partition)))
   {
     PCMS_FUNCTION_TIMER;
+    detail::RegisterBuiltinKinds();
   }
   ApplicationComm* AddApplication(
     std::string name, std::string path = "",
@@ -359,6 +420,27 @@ pcms::Field<T>& pcms::FieldHandle<T>::GetField() const
 }
 
 template <typename T>
+pcms::Function<T>& pcms::FunctionHandle<T>::GetFunction() const
+{
+  // a FunctionHandle names a Function
+  return static_cast<Function<T>&>(this->GetField());
+}
+
+template <typename T>
+pcms::FunctionHandle<T> pcms::ApplicationComm::GetFunctionHandle(
+  const std::string& name)
+{
+  const auto it = functions_.find(name);
+  const auto* function =
+    it == functions_.end() ? nullptr : std::get_if<Function<T>>(&it->second);
+  if (function == nullptr) {
+    throw pcms_error("Application::GetFunctionHandle: no function '" + name +
+                     "' of this value type");
+  }
+  return FunctionHandle<T>{this, name, function->GetSpacePtr()};
+}
+
+template <typename T>
 pcms::Field<T>& pcms::ApplicationComm::GetField(const std::string& name)
 {
   auto field_it = fields_.find(name);
@@ -385,11 +467,6 @@ void pcms::ApplicationComm::RegisterFieldCommunicator(Field<T>& field_obj,
                                                       bool participates)
 {
   const std::string& name = field_obj.GetName();
-  if (field_obj.GetData().GetDOFAccess() == nullptr) {
-    throw pcms_error("Application: field '" + name +
-                     "' cannot be exchanged: its values are not accessible "
-                     "through PCMS (the field data provides no DOFAccess)");
-  }
   detail::FieldLayoutCommunicator& layout_communicator =
     GetOrCreateLayoutCommunicator(field_obj.GetLayout(), participates);
   detail::FieldCommunicator2Ptr field_communicator =
@@ -403,25 +480,36 @@ void pcms::ApplicationComm::RegisterFieldCommunicator(Field<T>& field_obj,
 }
 
 template <typename T>
+void pcms::ApplicationComm::CheckExchangeable(const Field<T>& field) const
+{
+  const std::string& name = field.GetName();
+  if (name.empty() || set_up_ || fields_.contains(name) ||
+      functions_.contains(name)) {
+    throw pcms_error("Application: field '" + name +
+                     "' has no name, is taken or is added after Setup()");
+  }
+  if (field.GetLayout().GetName().empty()) {
+    throw pcms_error(
+      "Application: the layout of field '" + name +
+      "' has no name; name it at construction (From*(..., layout_name)) "
+      "before registering it with a coupler");
+  }
+  if (field.GetData().GetDOFAccess() == nullptr) {
+    throw pcms_error("Application: field '" + name +
+                     "' cannot be exchanged: its values are not accessible "
+                     "through PCMS (the field data provides no DOFAccess)");
+  }
+}
+
+template <typename T>
 pcms::FieldHandle<T> pcms::ApplicationComm::AddField(Field<T>&& field,
                                                      bool participates)
 {
   PCMS_FUNCTION_TIMER;
+  CheckExchangeable(field);
   std::string name = field.GetName();
-  if (name.empty()) {
-    throw pcms_error("Application::AddField: field has no name");
-  }
-  auto [field_it, field_inserted] = fields_.emplace(name, std::move(field));
-  if (!field_inserted) {
-    throw pcms_error("Field with this name already exists");
-  }
-  try {
-    RegisterFieldCommunicator<T>(std::get<Field<T>>(field_it->second),
-                                 participates);
-  } catch (...) {
-    fields_.erase(field_it);
-    throw;
-  }
+  fields_.emplace(name, std::move(field));
+  added_fields_.emplace_back(name, participates);
   return FieldHandle<T>{this, std::move(name)};
 }
 
@@ -430,22 +518,11 @@ pcms::FunctionHandle<T> pcms::ApplicationComm::AddFunction(
   Function<T>&& function, bool participates)
 {
   PCMS_FUNCTION_TIMER;
+  CheckExchangeable(function);
   std::string name = function.GetName();
-  if (name.empty()) {
-    throw pcms_error("Application::AddFunction: function has no name");
-  }
   auto space = function.GetSpacePtr();
-  auto [fn_it, fn_inserted] = functions_.emplace(name, std::move(function));
-  if (!fn_inserted) {
-    throw pcms_error("Field with this name already exists");
-  }
-  try {
-    RegisterFieldCommunicator<T>(std::get<Function<T>>(fn_it->second),
-                                 participates);
-  } catch (...) {
-    functions_.erase(fn_it);
-    throw;
-  }
+  functions_.emplace(name, std::move(function));
+  added_functions_.emplace_back(name, participates);
   return FunctionHandle<T>{this, std::move(name), std::move(space)};
 }
 

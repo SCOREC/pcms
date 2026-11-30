@@ -21,9 +21,11 @@ namespace pcms
 /// Galerkin L2 projection of any evaluable source onto target_space: solves
 /// the mass system M x = b with b = E^T W f, where E evaluates the target
 /// space at the points of a quadrature, W holds its weights and f is the
-/// source at the points. The right-hand side uses a Gauss rule on the target
-/// space's geometry exact for its natural quadrature's degree (at least 2),
-/// the mass matrix the target space's natural quadrature. A field with several
+/// source at the points. The right-hand side uses the target space's natural
+/// quadrature if its degree is at least max(2, source degree + target degree)
+/// (ReproducedPolynomialDegree; 2 if either is unknown), otherwise a Gauss rule
+/// of that degree on the target space's geometry; the mass matrix uses the
+/// natural quadrature. A field with several
 /// components is projected jointly (the components do not couple): the
 /// components of a vector or covector are projected one by one in their
 /// coordinate system, without its metric, which is the L2 projection of

@@ -2,6 +2,7 @@
 #include "pcms/utility/coordinate_systems/cartesian.hpp"
 #include "pcms/utility/coordinate_systems/cylindrical.hpp"
 #include "pcms/utility/coordinate_systems/parameter.hpp"
+#include "pcms/field/detail/description.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/detail/arrays.hpp"
 #include "pcms/utility/detail/memory_spaces.hpp"
@@ -79,6 +80,41 @@ std::unique_ptr<BoundCoordinateSystem> BindCylindrical(
   return std::make_unique<BoundCoordinateSystem>(n, metric, volume);
 }
 
+/// The arguments of the coordinate systems: a parameter system's name, the
+/// dimension and the periodic axes (the period of (R, theta, Z) is axis 1's)
+struct SystemArguments
+{
+  std::string name;
+  int dimension = 0;
+  std::vector<PeriodicAxis> periodic_axes;
+};
+
+template <typename V>
+void Fields(V& v, SystemArguments& a, bool named)
+{
+  if (named) {
+    v("name", a.name);
+  }
+  v("dimension", a.dimension);
+  v("periodic_axes", a.periodic_axes);
+}
+
+void Describe(const CoordinateSystem& system, detail::DescriptionWriter& writer,
+              bool named = false)
+{
+  const auto axes = system.PeriodicAxes();
+  SystemArguments a{
+    std::string(system.Kind()), system.Dimension(), {axes.begin(), axes.end()}};
+  Fields(writer, a, named);
+}
+
+SystemArguments Read(detail::DescriptionReader& reader, bool named = false)
+{
+  SystemArguments a;
+  Fields(reader, a, named);
+  return a;
+}
+
 /// @throws pcms_error if a periodic axis has an axis outside `dimension` or
 ///         a length that is not positive
 std::vector<PeriodicAxis> CheckPeriodicAxes(
@@ -126,6 +162,16 @@ public:
            p->periodic_axes_ == periodic_axes_;
   }
 
+protected:
+  [[nodiscard]] detail::DescriptionKind DescribedKind() const override
+  {
+    return {"cartesian", 1};
+  }
+  void Describe(detail::DescriptionWriter& writer) const override
+  {
+    pcms::Describe(*this, writer);
+  }
+
 private:
   int dim_;
   std::vector<PeriodicAxis> periodic_axes_;
@@ -161,6 +207,16 @@ public:
     return p != nullptr && p->periodic_axes_ == periodic_axes_;
   }
 
+protected:
+  [[nodiscard]] detail::DescriptionKind DescribedKind() const override
+  {
+    return {"cylindrical_rthetaz", 1};
+  }
+  void Describe(detail::DescriptionWriter& writer) const override
+  {
+    pcms::Describe(*this, writer);
+  }
+
 private:
   std::vector<PeriodicAxis> periodic_axes_;
 };
@@ -186,6 +242,16 @@ public:
     const CoordinateSystem& other) const noexcept override
   {
     return dynamic_cast<const CylindricalRZ*>(&other) != nullptr;
+  }
+
+protected:
+  [[nodiscard]] detail::DescriptionKind DescribedKind() const override
+  {
+    return {"cylindrical_rz", 1};
+  }
+  void Describe(detail::DescriptionWriter& writer) const override
+  {
+    pcms::Describe(*this, writer);
   }
 };
 
@@ -225,6 +291,16 @@ public:
     return this == &other;
   }
 
+protected:
+  [[nodiscard]] detail::DescriptionKind DescribedKind() const override
+  {
+    return {"parameter", 1};
+  }
+  void Describe(detail::DescriptionWriter& writer) const override
+  {
+    pcms::Describe(*this, writer, true);
+  }
+
 private:
   std::string name_;
   int dimension_;
@@ -232,6 +308,17 @@ private:
 };
 
 } // namespace
+
+detail::DescriptionKind CoordinateSystem::DescribedKind() const
+{
+  throw pcms_error("Describe: the coordinate system '" + std::string(Kind()) +
+                   "' cannot be described");
+}
+
+void CoordinateSystem::Describe(detail::DescriptionWriter& /*writer*/) const
+{
+  (void)DescribedKind();
+}
 
 namespace csys
 {
@@ -281,6 +368,33 @@ std::shared_ptr<const CoordinateSystem> CreateCylindricalRZ()
 
 namespace detail
 {
+
+void RegisterSystemKinds()
+{
+  using System = std::shared_ptr<const CoordinateSystem>;
+  RegisterKind<CoordinateSystem>({"cartesian", 1}, [](DescriptionReader& r) {
+    auto a = Read(r);
+    return csys::CreateCartesian(a.dimension, std::move(a.periodic_axes));
+  });
+  RegisterKind<CoordinateSystem>(
+    {"cylindrical_rthetaz", 1}, [](DescriptionReader& r) {
+      const auto a = Read(r);
+      if (a.periodic_axes.size() != 1 || a.periodic_axes[0].axis != 1) {
+        throw pcms_error("cylindrical_rthetaz: periodic along theta only");
+      }
+      return csys::CreateCylindricalRThetaZ(a.periodic_axes[0].length);
+    });
+  RegisterKind<CoordinateSystem>({"cylindrical_rz", 1},
+                                 [](DescriptionReader& r) -> System {
+                                   (void)Read(r);
+                                   return csys::CreateCylindricalRZ();
+                                 });
+  RegisterKind<CoordinateSystem>({"parameter", 1}, [](DescriptionReader& r) {
+    auto a = Read(r, true);
+    return csys::CreateParameterSystem(std::move(a.name), a.dimension,
+                                       std::move(a.periodic_axes));
+  });
+}
 
 bool SameChart(const CoordinateSystem& query,
                const CoordinateSystem& system) noexcept

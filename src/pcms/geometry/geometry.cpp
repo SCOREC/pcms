@@ -3,6 +3,7 @@
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/detail/memory_spaces.hpp"
 #include <string>
+#include <typeinfo>
 
 namespace pcms
 {
@@ -105,6 +106,18 @@ Quadrature Geometry::CreateQuadrature(const detail::QuadratureRule&) const
 {
   throw pcms_error("CreateQuadrature: this geometry has no quadrature of "
                    "that rule");
+}
+
+detail::DescriptionKind Geometry::DescribedKind() const
+{
+  throw pcms_error(std::string("Describe: the geometry kind ") +
+                   typeid(*this).name() + " cannot be described");
+}
+
+void Geometry::Describe(detail::DescriptionWriter& /*writer*/) const
+{
+  throw pcms_error(std::string("Describe: the geometry kind ") +
+                   typeid(*this).name() + " cannot be described");
 }
 
 Real Geometry::DomainStart(int) const

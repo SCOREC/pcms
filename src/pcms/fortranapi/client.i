@@ -79,6 +79,9 @@ void pcms_destroy_field_adapter(PcmsFieldAdapterHandle);
 PcmsFieldHandle pcms_add_field(PcmsClientHandle client_handle, const char* name,
                                PcmsFieldAdapterHandle adapter_handle,
                                int participates);
+// creates the communicators of the added fields: once, after the
+// pcms_add_field calls and before any exchange
+void pcms_setup(PcmsClientHandle);
 void pcms_send_field_name(PcmsClientHandle, const char* name);
 void pcms_receive_field_name(PcmsClientHandle, const char* name);
 

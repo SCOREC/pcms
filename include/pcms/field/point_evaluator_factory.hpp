@@ -37,6 +37,13 @@ public:
   /// @return whether a DOF is the value of the function at its DOF holder
   [[nodiscard]] virtual bool HasNodalDOFs() const noexcept { return false; }
 
+  /// @return the highest total degree of the polynomials the basis
+  ///         reproduces, or -1 if unknown
+  [[nodiscard]] virtual int ReproducedPolynomialDegree() const noexcept
+  {
+    return -1;
+  }
+
   /// @brief Creates an evaluator at the points of a BoundPoints.
   ///
   /// The evaluator evaluates at the points located on this source's geometry

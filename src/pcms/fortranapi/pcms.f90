@@ -109,6 +109,7 @@ module pcms
  public :: pcms_end_send_phase
  public :: pcms_begin_receive_phase
  public :: pcms_end_receive_phase
+ public :: pcms_setup
  public :: pcms_kokkos_initialize_without_args
  public :: pcms_kokkos_finalize
  interface PcmsOmegaHMeshHandle
@@ -513,6 +514,13 @@ end subroutine
 
 subroutine swigc_pcms_end_receive_phase(farg1) &
 bind(C, name="_wrap_pcms_end_receive_phase")
+use, intrinsic :: ISO_C_BINDING
+import :: swigclasswrapper
+type(SwigClassWrapper), intent(in) :: farg1
+end subroutine
+
+subroutine swigc_pcms_setup(farg1) &
+bind(C, name="_wrap_pcms_setup")
 use, intrinsic :: ISO_C_BINDING
 import :: swigclasswrapper
 type(SwigClassWrapper), intent(in) :: farg1
@@ -1116,6 +1124,15 @@ type(SwigClassWrapper) :: farg1
 
 farg1 = arg0%swigdata
 call swigc_pcms_end_receive_phase(farg1)
+end subroutine
+
+subroutine pcms_setup(arg0)
+use, intrinsic :: ISO_C_BINDING
+type(PcmsClientHandle), intent(in) :: arg0
+type(SwigClassWrapper) :: farg1 
+
+farg1 = arg0%swigdata
+call swigc_pcms_setup(farg1)
 end subroutine
 
 subroutine pcms_kokkos_initialize_without_args()

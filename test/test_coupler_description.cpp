@@ -11,6 +11,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include "description.hpp"
+#include "pcms/configuration.hpp"
 #include "embedding_test_utils.hpp"
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/field/embedding.hpp>
@@ -304,6 +305,8 @@ TEST_CASE("Value bases and duality round trip", "[coupler_description]")
   functions.push_back(
     pcms::CreateLagrangeSpace(grid, 0, 1, {.layout_name = "b0"})
       ->CreateFunction<Real>({.name = "dual", .duality = pcms::Duality::Dual}));
+  functions.push_back(Lagrange(grid, "with_units", "b1", 1, 1, true,
+                               {.units = pcms::Units::Parse("m^-3")}));
   Functions pointers;
   for (const auto& f : functions) {
     pointers.push_back(&f);
@@ -323,6 +326,10 @@ TEST_CASE("Value bases and duality round trip", "[coupler_description]")
     REQUIRE(y.scaling == x.scaling);
     REQUIRE(y.variance == x.variance);
     REQUIRE(y.parity == x.parity);
+    REQUIRE(y.units.has_value() == x.units.has_value());
+    if (x.units && y.units) {
+      REQUIRE(y.units->ToString() == x.units->ToString());
+    }
     REQUIRE(pcms::detail::SameCoordinateSystem(y.system, x.system));
   }
 }
@@ -496,4 +503,37 @@ TEST_CASE("The server's functions must be the client's",
     REQUIRE(pcms::detail::Match(text, {}, true) ==
             std::vector<std::pair<std::string, bool>>{{"P", true}});
   }
+}
+
+TEST_CASE("The server's functions have the client's units",
+          "[coupler_description]")
+{
+  const auto make = [](const char* units) {
+    pcms::ValueBasis basis;
+    if (units != nullptr) {
+      basis.units = pcms::Units::Parse(units);
+    }
+    return Lagrange(Grid<1>({0.0}, {1.0}, {4}, pcms::csys::CreateCartesian(1)),
+                    "T", "t", 1, 1, true, basis);
+  };
+  const auto match = [&](const char* client_units, const char* server_units) {
+    auto client = make(client_units);
+    std::vector<FunctionVariant> own;
+    own.push_back(make(server_units));
+    return pcms::detail::Match(pcms::detail::Describe(Functions{&client}).text,
+                               Own(std::move(own)), true);
+  };
+  REQUIRE_NOTHROW(match("eV", "eV"));
+  REQUIRE_NOTHROW(match("eV", nullptr));
+  REQUIRE_NOTHROW(match(nullptr, "eV"));
+#ifdef PCMS_ENABLE_UNITS
+  REQUIRE_NOTHROW(match("T", "kg/(A*s^2)"));
+  REQUIRE_THROWS_WITH(match("eV", "J"),
+                      ContainsSubstring("at T.basis.units") &&
+                        ContainsSubstring("differ in scale or offset"));
+  REQUIRE_THROWS_WITH(match("eV", "m"),
+                      ContainsSubstring("different dimensions"));
+#else
+  REQUIRE_NOTHROW(match("eV", "m"));
+#endif
 }

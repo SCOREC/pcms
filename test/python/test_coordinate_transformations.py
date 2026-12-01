@@ -172,7 +172,7 @@ class TestValueBasis:
 
 class TestValueView:
     def test_checks_component_count(self):
-        with pytest.raises(RuntimeError, match="require 3 components"):
+        with pytest.raises(RuntimeError, match="a multiple of 3 components"):
             pcms.ValueView(_cylindrical_vector(), np.zeros((4, 2)))
 
     def test_rejects_non_2d(self):

@@ -1,6 +1,7 @@
 #ifndef PCMS_FIELD_VALUE_VIEW_HPP
 #define PCMS_FIELD_VALUE_VIEW_HPP
 
+#include "pcms/field/units.hpp"
 #include "pcms/utility/coordinate_system.hpp"
 #include "pcms/utility/coordinate_systems/cartesian.hpp"
 #include "pcms/utility/arrays.hpp"
@@ -118,8 +119,8 @@ enum class ValueKind : std::uint8_t
 };
 
 /// Basis the components of a value are expressed in: coordinate system,
-/// component scaling, index variance, parity and kind. Curl produces Odd
-/// output; reflections negate Odd values. Vectors and tensors state their
+/// component scaling, index variance, parity, kind and units. Curl produces
+/// Odd output; reflections negate Odd values. Vectors and tensors state their
 /// scaling; scalars have none. At creation an unset system is the space's and
 /// an unset scaling is Physical on an orthonormal system.
 struct ValueBasis
@@ -129,6 +130,8 @@ struct ValueBasis
   VarianceSignature variance{};
   Parity parity = Parity::Even;
   ValueKind kind = ValueKind::Tensor;
+  /// units of the physical components; unset matches any
+  std::optional<Units> units = std::nullopt;
 
   [[nodiscard]] int Rank() const noexcept { return variance.Rank(); }
 
@@ -154,11 +157,15 @@ struct ValueBasis
   }
 
   /// @return whether `a` and `b` describe the same components: the same
-  ///         parity and, for scalars, of one kind (coordinates of one
-  ///         system); otherwise the same rank, system and scaling, and the
-  ///         same variance unless the components are physical
+  ///         units where both are set, the same parity and, for scalars, of
+  ///         one kind (coordinates of one system); otherwise the same rank,
+  ///         system and scaling, and the same variance unless the components
+  ///         are physical
   friend bool operator==(const ValueBasis& a, const ValueBasis& b) noexcept
   {
+    if (a.units && b.units && !(*a.units == *b.units)) {
+      return false;
+    }
     if (a.parity != b.parity) {
       return false;
     }

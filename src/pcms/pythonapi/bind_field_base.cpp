@@ -217,36 +217,27 @@ void bind_create_field_module(py::module& m)
     .def(
       "bind",
       [](const Immutable<Geometry>& g, const PyCoordinateView& coords,
-         OutOfBoundsPolicy policy,
-         const std::optional<Immutable<CoordinateMap>>& map) {
+         OutOfBoundsPolicy policy) {
         // the BoundPoints copies the points
         auto device = CopyCoordinatesToDevice(coords);
-        return Immutable<BoundPoints>{
-          g.ptr->Bind(device.view, policy, map ? map->ptr : nullptr)};
+        return Immutable<BoundPoints>{g.ptr->Bind(device.view, policy)};
       },
       py::arg("coordinates"), py::arg("policy") = OutOfBoundsPolicy{},
-      py::arg("map") = py::none(),
-      "Localize the points of a CoordinateView (in get_coordinate_system(), "
-      "or in the source system of `map`, a CoordinateMap to "
-      "get_coordinate_system(): the points are then located at their images "
-      "and evaluated values re-expressed through it); the search is done "
-      "once here")
+      "Localize the points of a CoordinateView in get_coordinate_system() "
+      "(points in another system: bind the geometry of a mapped space, "
+      "create_mapped_space); the search is done once here")
     .def(
       "bind",
       [](const Immutable<Geometry>& g, const Immutable<FunctionSpace>& space,
-         OutOfBoundsPolicy policy,
-         const std::optional<Immutable<CoordinateMap>>& map) {
+         OutOfBoundsPolicy policy) {
         auto layout = space.ptr->GetLayout();
         return Immutable<BoundPoints>{g.ptr->Bind(
-          layout->GetDOFHolderCoordinates(), DOFHolderOwners(*layout), policy,
-          map ? map->ptr : nullptr)};
+          layout->GetDOFHolderCoordinates(), DOFHolderOwners(*layout), policy)};
       },
       py::arg("space"), py::arg("policy") = OutOfBoundsPolicy{},
-      py::arg("map") = py::none(),
-      "Bind the DOF-holder coordinates of `space`, through `map` if given; "
-      "without a map, a space whose DOF holders are entities of this geometry "
-      "binds them with owner hints, which are verified (with a map the hints "
-      "are ignored)");
+      "Bind the DOF-holder coordinates of `space`; a space whose DOF holders "
+      "are entities of this geometry binds them with owner hints, which are "
+      "verified");
 
   // one submodule per backend namespace (pcms::uniform_grid ->
   // pcms.uniform_grid); the others are in their own files
@@ -320,14 +311,11 @@ void bind_create_field_module(py::module& m)
     "Evaluation at points that move between calls: locate() binds the points "
     "and rebinds them in place after; evaluate() creates the evaluator of a "
     "function on first use after each locate()")
-    .def(
-      py::init([](const Immutable<Geometry>& geometry, OutOfBoundsPolicy policy,
-                  const std::optional<Immutable<CoordinateMap>>& map) {
-        return std::make_unique<QueryPoints>(geometry.ptr, policy,
-                                             map ? map->ptr : nullptr);
-      }),
-      py::arg("geometry"), py::arg("policy") = OutOfBoundsPolicy{},
-      py::arg("map") = py::none())
+    .def(py::init(
+           [](const Immutable<Geometry>& geometry, OutOfBoundsPolicy policy) {
+             return std::make_unique<QueryPoints>(geometry.ptr, policy);
+           }),
+         py::arg("geometry"), py::arg("policy") = OutOfBoundsPolicy{})
     .def(
       "locate",
       [](QueryPoints& self, const PyCoordinateView& coords) {
@@ -381,38 +369,35 @@ void bind_create_field_module(py::module& m)
   m.def(
     "evaluate",
     [](const Function<Real>& function, const PyCoordinateView& points,
-       PyValueView output, DifferentialOperator op, OutOfBoundsPolicy policy,
-       const std::optional<Immutable<CoordinateMap>>& map) {
+       PyValueView output, DifferentialOperator op, OutOfBoundsPolicy policy) {
       auto device = CopyCoordinatesToDevice(points);
       WithDeviceOutput(output.values, [&](auto out) {
         Evaluate(function, device.view,
                  ValueView<Real, DeviceMemorySpace>(output.basis, out), op,
-                 policy, map ? map->ptr : nullptr);
+                 policy);
       });
     },
     py::arg("function"), py::arg("points"), py::arg("output"),
     py::arg("op") = DifferentialOperator::Value,
-    py::arg("policy") = OutOfBoundsPolicy{}, py::arg("map") = py::none(),
+    py::arg("policy") = OutOfBoundsPolicy{},
     "Evaluate `op` of the function at the points of a CoordinateView into "
     "`output`, a ValueView; binds the points on every call (use QueryPoints "
     "for repeated evaluation)");
   m.def(
     "evaluate",
     [](const Function<Real>& function, const PyCoordinateView& points,
-       py::array output, DifferentialOperator op, OutOfBoundsPolicy policy,
-       const std::optional<Immutable<CoordinateMap>>& map) {
+       py::array output, DifferentialOperator op, OutOfBoundsPolicy policy) {
       const ValueBasis basis = function.GetData().GetValueBasis();
       RequireScalarForPlainArray("evaluate", basis);
       auto device = CopyCoordinatesToDevice(points);
       WithDeviceOutput(output, [&](auto out) {
         Evaluate(function, device.view,
-                 ValueView<Real, DeviceMemorySpace>(basis, out), op, policy,
-                 map ? map->ptr : nullptr);
+                 ValueView<Real, DeviceMemorySpace>(basis, out), op, policy);
       });
     },
     py::arg("function"), py::arg("points"), py::arg("output").noconvert(),
     py::arg("op") = DifferentialOperator::Value,
-    py::arg("policy") = OutOfBoundsPolicy{}, py::arg("map") = py::none(),
+    py::arg("policy") = OutOfBoundsPolicy{},
     "Evaluate the values of a scalar function at the points of a "
     "CoordinateView into a writeable C-contiguous float64 array; binds the "
     "points on every call (use QueryPoints for repeated evaluation)");
@@ -504,6 +489,18 @@ void bind_create_field_module(py::module& m)
     "(backend OmegaH: orders 0 and 1; MeshFields: orders 1 and 2) or a "
     "uniform-grid geometry (orders 0 and 1, `backend` ignored); spaces on one "
     "geometry accept each other's BoundPoints.");
+
+  m.def(
+    "create_mapped_space",
+    [](const Immutable<FunctionSpace>& space,
+       const Immutable<CoordinateMap>& to_source) {
+      return Immutable<FunctionSpace>{
+        CreateMappedSpace(space.ptr, to_source.ptr)};
+    },
+    py::arg("space"), py::arg("to_source"),
+    "The fields of `space` seen from the source system of `to_source`: its "
+    "geometry binds points in that system; use it as the source of a "
+    "transfer across coordinate systems");
 
   m.def(
     "create_spline_space",

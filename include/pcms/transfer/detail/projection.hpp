@@ -1,7 +1,6 @@
 #ifndef PCMS_TRANSFER_DETAIL_PROJECTION_HPP
 #define PCMS_TRANSFER_DETAIL_PROJECTION_HPP
 
-#include "pcms/field/coordinate_map.hpp"
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
 #include "pcms/geometry/quadrature.hpp"
@@ -61,9 +60,6 @@ struct ProjectionOptions
   /// Consistent: the mass matrix E^T W E; Lumped: its row sums, a diagonal
   MassMatrixType mass_matrix_type = MassMatrixType::Consistent;
   LinearSolveOptions solve;
-  /// map from the target's coordinate system to the source's, or null if they
-  /// are the same; the source is evaluated at the mapped points
-  std::shared_ptr<const CoordinateMap> to_source;
 };
 
 /// @brief pcms::CreateProjection with the choices of `options`.

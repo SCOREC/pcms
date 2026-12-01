@@ -531,15 +531,14 @@ inline DeviceCoordinates CreateDeviceCoordinateView(
 
 // Binds interleaved points, given in the geometry's coordinate system, on
 // `geometry`; the BoundPoints keeps what it needs, so the points may go.
-inline std::shared_ptr<const BoundPoints> Bind(
-  const Geometry& geometry, const std::vector<Real>& pts,
-  OutOfBoundsPolicy policy = {},
-  std::shared_ptr<const CoordinateMap> map = nullptr)
+inline std::shared_ptr<const BoundPoints> Bind(const Geometry& geometry,
+                                               const std::vector<Real>& pts,
+                                               OutOfBoundsPolicy policy = {})
 {
   const auto coords =
     CreateDeviceCoordinateView(pts, geometry.GetCoordinateSystem(),
                                geometry.GetCoordinateSystem()->Dimension());
-  return geometry.Bind(coords.coordinate_view, policy, std::move(map));
+  return geometry.Bind(coords.coordinate_view, policy);
 }
 
 // Evaluate field at explicit test points using a PointEvaluator and check

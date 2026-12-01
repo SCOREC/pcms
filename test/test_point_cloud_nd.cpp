@@ -285,13 +285,12 @@ TEST_CASE("a point cloud of more than 6 coordinates is refused")
 TEST_CASE("a phase-space point cloud is refused by the physical-space maps")
 {
   auto sites = Random(60, 3, 3);
-  auto geometry = pcms::point_cloud::CreateGeometry(HostCoords(sites, 3));
-  auto targets = Random(5, 3, 4);
-  auto coords = pcms::test::CreateDeviceCoordinateView(
-    targets, geometry->GetCoordinateSystem(), 3);
-  REQUIRE_THROWS_AS(geometry->Bind(coords.coordinate_view, {},
-                                   pcms::CreateCartesianToCylindrical()),
-                    pcms::pcms_error);
+  auto space = pcms::CreatePolynomialReconstructionSpace(
+    pcms::point_cloud::CreateGeometry(HostCoords(sites, 3)),
+    pcms::MLSOptions{.degree = 1, .tol = 1e-12});
+  REQUIRE_THROWS_AS(
+    pcms::CreateMappedSpace(space, pcms::CreateCartesianToCylindrical()),
+    pcms::pcms_error);
 }
 
 TEST_CASE("an external geometry kind provides the supports of a 5D cloud")

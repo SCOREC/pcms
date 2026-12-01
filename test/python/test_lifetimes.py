@@ -99,20 +99,6 @@ def test_interpolator_outlives_its_spaces(world):
     _assert_linear(out)
 
 
-def test_interpolator_with_bound_outlives_its_inputs(world):
-    mesh = _mesh(world)
-    source = _p1(mesh)
-    target = _grid_space()
-    f = _linear_function(source)
-    out = target.create_function()
-    bound = source.get_geometry().bind(target)
-    op = pcms.create_interpolator(source, target, bound)
-    del mesh, source, target, bound
-    gc.collect()
-    op.apply(f, out)
-    _assert_linear(out)
-
-
 @pytest.mark.skipif(not hasattr(pcms, "create_conservative_projection"),
                     reason="needs OMEGA_H_MESHFIELDS")
 def test_conservative_projection_outlives_its_spaces(world):

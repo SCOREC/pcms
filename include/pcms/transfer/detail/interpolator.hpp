@@ -20,13 +20,6 @@
 namespace pcms::detail
 {
 
-/// @brief Whether `bound` was bound to the DOF-holder coordinates of `layout`,
-///        in the same order and coordinate system: its located points are
-///        those coordinates, mapped by the bind's coordinate map if it had
-///        one.
-/// @return true if it was
-bool SameDOFHolderSites(const BoundPoints& bound, const FieldLayout& layout);
-
 /// @return `target_space`, an interpolator's target
 /// @throws pcms_error if `target_space` has no nodal DOFs
 std::shared_ptr<const FunctionSpace> RequireNodalTarget(
@@ -54,23 +47,6 @@ public:
   Interpolator(std::shared_ptr<const PointEvaluatorFactory> source,
                std::shared_ptr<const FunctionSpace> target_space,
                OutOfBoundsPolicy policy = {})
-    : Interpolator(source, target_space,
-                   BindTargetSites(source, target_space, policy))
-  {
-  }
-
-  /// @brief Creates an interpolator from an existing BoundPoints.
-  /// @param source source evaluated at the target's DOF-holder coordinates
-  /// @param target_space space whose DOF holders receive the values; its
-  ///        basis must be the basis the source's evaluators write
-  /// @param bound result of binding the source's geometry to the DOF-holder
-  ///        coordinates of `target_space` or of a space with the same
-  ///        DOF-holder coordinates
-  /// @throws pcms_error if the source or the target space is null, or the
-  ///         target's DOFs are not values at its DOF holders
-  Interpolator(std::shared_ptr<const PointEvaluatorFactory> source,
-               std::shared_ptr<const FunctionSpace> target_space,
-               std::shared_ptr<const BoundPoints> bound)
     : source_(Require(std::move(source), "source")),
       target_space_(
         RequireNodalTarget(Require(std::move(target_space), "target space"))),
@@ -79,7 +55,8 @@ public:
                                     .GetValues()
                                     .extent(0))),
       n_comp_(target_space_->GetLayout()->GetNumComponents()),
-      evaluator_(CreateEvaluator(*source_, *target_space_, std::move(bound))),
+      evaluator_(source_->CreatePointEvaluator<T>(
+        BindTargetSites(*source_, *target_space_, policy))),
       target_values_("interp_output", num_points_, n_comp_)
   {
   }
@@ -93,16 +70,9 @@ private:
   void ApplyImpl(const Field<T>& source, Field<T>& target) const override
   {
     PCMS_FUNCTION_TIMER;
-    const auto& sd = source.GetData();
-    const auto& td = target.GetData();
-    const ValueBasis written = evaluator_->OutputBasis(sd.GetValueBasis());
-    if (!detail::SameValueBasis(written, td.GetValueBasis())) {
-      throw pcms_error(
-        "Interpolator: the basis written for the source's stored basis "
-        "differs from the target's declared basis");
-    }
-    evaluator_->Evaluate(source, ValueView<T, DeviceMemorySpace>(
-                                   written, MakeRank2View(target_values_)));
+    evaluator_->EvaluateInBasis(
+      source, ValueView<T, DeviceMemorySpace>(target.GetData().GetValueBasis(),
+                                              MakeRank2View(target_values_)));
     target.SetDOFHolderDataUnchecked(MakeConstRank2View(target_values_));
     target.Synchronize();
   }
@@ -119,11 +89,7 @@ private:
       throw pcms_error("Interpolator::ApplyTranspose: the source must be a "
                        "field of the target space's layout");
     }
-    EvaluateTranspose(*evaluator_,
-                      ValueView<const T, DeviceMemorySpace>(
-                        target.GetData().GetValueBasis(),
-                        source.GetDOFHolderData().GetValues()),
-                      target, beta);
+    EvaluateTranspose(*evaluator_, source.GetDOFHolderData(), target, beta);
   }
 
   template <typename P>
@@ -137,29 +103,16 @@ private:
   }
 
   static std::shared_ptr<const BoundPoints> BindTargetSites(
-    const std::shared_ptr<const PointEvaluatorFactory>& source,
-    const std::shared_ptr<const FunctionSpace>& target_space,
+    const PointEvaluatorFactory& source, const FunctionSpace& target_space,
     OutOfBoundsPolicy policy)
   {
-    const auto geometry = Require(source, "source")->GetGeometry();
+    const auto geometry = source.GetGeometry();
     if (geometry == nullptr) {
       throw pcms_error("Interpolator: the source has no geometry");
     }
-    const auto layout = Require(target_space, "target space")->GetLayout();
+    const auto layout = target_space.GetLayout();
     return geometry->Bind(layout->GetDOFHolderCoordinates(),
                           DOFHolderOwners(*layout), policy);
-  }
-
-  static std::unique_ptr<PointEvaluator<T>> CreateEvaluator(
-    const PointEvaluatorFactory& source, const FunctionSpace& target_space,
-    std::shared_ptr<const BoundPoints> bound)
-  {
-    if (bound == nullptr ||
-        !detail::SameDOFHolderSites(*bound, *target_space.GetLayout())) {
-      throw pcms_error("Interpolator: the BoundPoints must be bound to a "
-                       "space with the target's DOF-holder sites");
-    }
-    return source.CreatePointEvaluator<T>(std::move(bound));
   }
 
   std::shared_ptr<const PointEvaluatorFactory> source_;

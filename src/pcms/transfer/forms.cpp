@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace pcms::transfer::detail
@@ -48,15 +49,13 @@ Real WeightedDot(const Kokkos::View<const Real*, DeviceMemorySpace>& weights,
 
 // the points of `quadrature` bound on `geometry`: its own points, else a bind
 // of them that starts from the cells the quadrature names
-std::shared_ptr<const BoundPoints> PointsOn(
-  const Quadrature& quadrature, const Geometry& geometry,
-  const std::shared_ptr<const CoordinateMap>& map)
+std::shared_ptr<const BoundPoints> PointsOn(const Quadrature& quadrature,
+                                            const Geometry& geometry)
 {
-  if (map == nullptr && quadrature.points->GetGeometry().get() == &geometry) {
+  if (quadrature.points->GetGeometry().get() == &geometry) {
     return quadrature.points;
   }
-  return geometry.Bind(quadrature.points->LocatedPoints(), quadrature.other,
-                       OutOfBoundsPolicy{}, map);
+  return geometry.Bind(quadrature.points->LocatedPoints(), quadrature.other);
 }
 
 // a view shaped [rows][columns], reallocated only when its shape changes
@@ -84,9 +83,9 @@ BilinearForm::BilinearForm(std::shared_ptr<const Test> test,
   if (trial_ == nullptr || trial_->GetGeometry() == nullptr) {
     throw pcms_error("BilinearForm: the trial must have a geometry");
   }
-  if (trial_ != test_->space || options_.to_trial != nullptr) {
+  if (trial_ != test_->space) {
     trial_evaluator_ = trial_->CreatePointEvaluator<Real>(
-      PointsOn(test_->quadrature, *trial_->GetGeometry(), options_.to_trial));
+      PointsOn(test_->quadrature, *trial_->GetGeometry()));
   }
 }
 
@@ -142,9 +141,24 @@ void BilinearForm::Assemble(ValueView<const Real, DeviceMemorySpace> samples,
 BilinearForm BilinearForm::WithTrial(
   std::shared_ptr<const PointEvaluatorFactory> trial) const
 {
-  FormOptions options = options_;
-  options.to_trial = nullptr;
-  return BilinearForm(test_, std::move(trial), std::move(options));
+  return BilinearForm(test_, std::move(trial), options_);
+}
+
+ValueBasis BilinearForm::DualBasis(const ValueBasis& basis) const
+{
+  if (!options_.metric || basis.Rank() == 0) {
+    return basis;
+  }
+  if (basis.Rank() > 1) {
+    throw pcms_error("BilinearForm: values of rank " +
+                     std::to_string(basis.Rank()) +
+                     " do not pair through the metric");
+  }
+  ValueBasis lowered = basis;
+  lowered.variance = basis.variance[0] == Variance::Contravariant
+                       ? values::Covector
+                       : values::Vector;
+  return lowered;
 }
 
 ValueView<const Real, DeviceMemorySpace> BilinearForm::EvaluateTest(
@@ -153,7 +167,7 @@ ValueView<const Real, DeviceMemorySpace> BilinearForm::EvaluateTest(
   const auto& evaluator = *test_->evaluator;
   const ValueBasis basis = evaluator.OutputBasis(v.GetData().GetValueBasis());
   auto& values = Shaped(test_values_, evaluator.NumPoints(),
-                        v.GetLayout().GetNumComponents());
+                        evaluator.NumOutputComponents(v));
   evaluator.Evaluate(
     v, ValueView<Real, DeviceMemorySpace>(basis, MakeRank2View(values)));
   return {basis, MakeConstRank2View(values)};
@@ -165,7 +179,7 @@ ValueView<const Real, DeviceMemorySpace> BilinearForm::EvaluateTrial(
   const auto& evaluator = TrialEvaluator();
   const ValueBasis basis = evaluator.OutputBasis(u.GetData().GetValueBasis());
   auto& values = Shaped(trial_values_, evaluator.NumPoints(),
-                        u.GetLayout().GetNumComponents());
+                        evaluator.NumOutputComponents(u));
   evaluator.Evaluate(
     u, ValueView<Real, DeviceMemorySpace>(basis, MakeRank2View(values)));
   return {basis, MakeConstRank2View(values)};
@@ -174,7 +188,16 @@ ValueView<const Real, DeviceMemorySpace> BilinearForm::EvaluateTrial(
 Real BilinearForm::Contract(ValueView<const Real, DeviceMemorySpace> a,
                             ValueView<const Real, DeviceMemorySpace> b) const
 {
-  Real sum = WeightedDot(GetQuadrature().weights, a.GetValues(), b.GetValues());
+  const ValueBasis basis = DualBasis(b.GetBasis());
+  auto gb = b.GetValues();
+  if (basis != b.GetBasis()) {
+    auto& out = Shaped(g_values_, gb.extent(0), gb.extent(1));
+    pcms::detail::ConvertValues(
+      *GetQuadrature().points, b,
+      ValueView<Real, DeviceMemorySpace>(basis, MakeRank2View(out)));
+    gb = MakeConstRank2View(out);
+  }
+  Real sum = WeightedDot(GetQuadrature().weights, a.GetValues(), gb);
   pcms::detail::SumOverRanks(*GetQuadrature().points->GetGeometry(),
                              std::span<Real>(&sum, 1));
   return sum;
@@ -187,18 +210,30 @@ Real BilinearForm::Pair(const Field<Real>& v, const Field<Real>& u) const
 
 void BilinearForm::Apply(const Field<Real>& u, Field<Real>& functional) const
 {
-  Assemble(EvaluateTrial(u), functional);
+  const auto& evaluator = TrialEvaluator();
+  const ValueBasis basis =
+    DualBasis(evaluator.OutputBasis(u.GetData().GetValueBasis()));
+  auto& values = Shaped(trial_values_, evaluator.NumPoints(),
+                        evaluator.NumOutputComponents(u));
+  evaluator.EvaluateInBasis(
+    u, ValueView<Real, DeviceMemorySpace>(basis, MakeRank2View(values)));
+  Assemble(
+    ValueView<const Real, DeviceMemorySpace>(basis, MakeConstRank2View(values)),
+    functional);
 }
 
 void BilinearForm::ApplyTranspose(const Field<Real>& v, Field<Real>& functional,
                                   Real beta) const
 {
-  const ValueBasis written = TrialBasis(functional.GetData().GetValueBasis());
+  const ValueBasis basis =
+    DualBasis(TrialBasis(functional.GetData().GetValueBasis()));
   const auto samples = EvaluateTest(v);
   pcms::detail::CheckWrittenValueBasis("BilinearForm::ApplyTranspose",
-                                       samples.GetBasis(), written);
-  pcms::detail::EvaluateTranspose(TrialEvaluator(), Weight(samples), functional,
-                                  beta);
+                                       samples.GetBasis(), basis);
+  pcms::detail::EvaluateTranspose(TrialEvaluator(),
+                                  ValueView<const Real, DeviceMemorySpace>(
+                                    basis, Weight(samples).GetValues()),
+                                  functional, beta);
 }
 
 } // namespace pcms::transfer::detail

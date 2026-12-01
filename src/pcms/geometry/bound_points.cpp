@@ -1,9 +1,10 @@
 #include "pcms/geometry/bound_points.hpp"
 #include "pcms/geometry/geometry.hpp"
-#include "pcms/field/coordinate_map.hpp"
+#include "pcms/field/detail/value_transform.hpp"
 #include "pcms/utility/arrays.hpp"
 #include "pcms/utility/assert.hpp"
 #include <algorithm>
+#include <optional>
 #include <numeric>
 #include <ranges>
 #include <string>
@@ -74,6 +75,27 @@ void CopyPoints(PointsView points,
     });
 }
 
+/// a && b at each point
+Kokkos::View<const bool*, DeviceMemorySpace> Both(
+  Kokkos::View<const bool*, DeviceMemorySpace> a,
+  Kokkos::View<const bool*, DeviceMemorySpace> b)
+{
+  Kokkos::View<bool*, DeviceMemorySpace> both(
+    Kokkos::view_alloc(Kokkos::WithoutInitializing, "found_mask"), a.extent(0));
+  pcms::detail::ForEach(
+    "BoundPoints::SetFound", static_cast<LO>(a.extent(0)),
+    KOKKOS_LAMBDA(const LO i) { both(i) = a(i) && b(i); });
+  return both;
+}
+
+// J or J^-1 of a level
+detail::JacobianView Matrices(
+  const Kokkos::View<const Real***, DeviceMemorySpace>& j)
+{
+  return View<3, const Real, DeviceMemorySpace>(j.data(), j.extent(0),
+                                                j.extent(1), j.extent(2));
+}
+
 } // namespace
 
 BoundPoints::BoundPoints(std::shared_ptr<const Geometry> geometry,
@@ -86,20 +108,15 @@ BoundPoints::BoundPoints(std::shared_ptr<const Geometry> geometry,
 void BoundPoints::Reset(const BindRequest& request)
 {
   policy_ = request.policy;
-  metric_.reset();
-  map_ = request.map;
-  coordinate_map_ = request.coordinate_map;
-  system_ = request.query_coords.GetCoordinateSystem();
-  const auto coords = request.coords.GetValues();
-  num_points_ = static_cast<LO>(request.query_coords.GetValues().extent(0));
-  PCMS_ALWAYS_ASSERT(static_cast<LO>(coords.extent(0)) == num_points_);
-  if (map_ == nullptr) {
-    detail::ReserveRows(points_, "bound_points", num_points_, coords.extent(1));
-    auto points = Kokkos::subview(
-      points_, Kokkos::make_pair(LO{0}, num_points_), Kokkos::ALL);
-    CopyPoints(points, coords);
-  }
-  // every point is found until SetFound
+  levels_ = request.levels;
+  levels_found_ = request.found;
+  charts_.clear();
+  const auto coords = request.query_coords.GetValues();
+  num_points_ = static_cast<LO>(coords.extent(0));
+  detail::ReserveRows(points_, "bound_points", num_points_, coords.extent(1));
+  CopyPoints(Kokkos::subview(points_, Kokkos::make_pair(LO{0}, num_points_),
+                             Kokkos::ALL),
+             coords);
   detail::ReserveRows(point_indices_, "bound_point_indices", num_points_);
   num_found_ = num_points_;
   const auto all =
@@ -109,23 +126,32 @@ void BoundPoints::Reset(const BindRequest& request)
   } else {
     pcms::detail::iota_view<LO>(all);
   }
+  if (levels_found_.extent(0) > 0) {
+    SetFound(levels_found_);
+  }
+}
+
+const std::shared_ptr<const CoordinateSystem>&
+BoundPoints::GetCoordinateSystem() const noexcept
+{
+  return GetGeometry()->GetCoordinateSystem();
 }
 
 CoordinateView<DeviceMemorySpace> BoundPoints::LocatedPoints() const
 {
-  if (map_ != nullptr) {
-    return map_->MappedPoints();
+  const auto points =
+    levels_.empty() ? LocatedPointValues() : levels_.front().points;
+  if (points.extent(1) == 0) {
+    throw pcms_error("BoundPoints::LocatedPoints: a bind through a map does "
+                     "not keep its points");
   }
-  return CoordinateView<DeviceMemorySpace>(
-    system_, MakeConstRank2View(LocatedPointValues()));
+  return CoordinateView<DeviceMemorySpace>(GetCoordinateSystem(),
+                                           MakeConstRank2View(points));
 }
 
 Kokkos::View<const Real**, DeviceMemorySpace> BoundPoints::LocatedPointValues()
   const noexcept
 {
-  if (map_ != nullptr) {
-    return map_->Mapped();
-  }
   return Kokkos::subview(points_, Kokkos::make_pair(LO{0}, num_points_),
                          Kokkos::ALL);
 }
@@ -145,6 +171,9 @@ bool BoundPoints::Unshared() const noexcept
 void BoundPoints::SetFound(Kokkos::View<const bool*, DeviceMemorySpace> found)
 {
   PCMS_ALWAYS_ASSERT(static_cast<LO>(found.extent(0)) == NumPoints());
+  if (levels_found_.extent(0) > 0 && found != levels_found_) {
+    found = Both(found, levels_found_);
+  }
   const LO num_found = CountFound(found);
   const LO num_missing = NumPoints() - num_found;
   if (num_missing > 0 && policy_.mode == OutOfBoundsMode::ERROR) {
@@ -158,27 +187,148 @@ void BoundPoints::SetFound(Kokkos::View<const bool*, DeviceMemorySpace> found)
   num_found_ = num_found;
 }
 
-std::unique_ptr<BoundCoordinateSystem> BoundPoints::ComputeMetric() const
+const CoordinateSystem& BoundPoints::System(std::size_t level) const
 {
-  return geometry_->GetCoordinateSystem()->Bind(LocatedPoints().GetValues());
+  return level < levels_.size()
+           ? *levels_[level].geometry->GetCoordinateSystem()
+           : *geometry_->GetCoordinateSystem();
 }
 
-const BoundCoordinateSystem& BoundPoints::BoundMetric() const
+std::optional<std::size_t> BoundPoints::Level(const CoordinateSystem& system,
+                                              bool deepest) const
 {
-  if (metric_ == nullptr) {
-    metric_ = ComputeMetric();
+  std::optional<std::size_t> found;
+  for (std::size_t level = 0; level <= levels_.size(); ++level) {
+    if (System(level) == system && (deepest || !found)) {
+      found = level;
+    }
   }
-  return *metric_;
+  return found;
+}
+
+BoundPoints::ChartMetric& BoundPoints::Chart(std::size_t level) const
+{
+  charts_.resize(levels_.size() + 1);
+  auto& slot = charts_[level];
+  if (slot != nullptr) {
+    return *slot;
+  }
+  const auto points =
+    level < levels_.size() ? levels_[level].points : LocatedPointValues();
+  const auto& system = System(level);
+  if (points.extent(1) != 0) {
+    if (!system.HasMetric()) {
+      throw pcms_error("BoundPoints: coordinate system '" +
+                       std::string(system.Kind()) + "' has no metric");
+    }
+    slot = std::make_shared<ChartMetric>(
+      ChartMetric{system.Bind(MakeConstRank2View(points)), {}});
+  } else {
+    // the pullback J^T g J of the metric of the next level down
+    slot = std::make_shared<ChartMetric>(
+      ChartMetric{std::make_unique<BoundCoordinateSystem>(
+                    num_points_,
+                    detail::PullbackMetric(Matrices(levels_[level].jacobian),
+                                           Chart(level + 1).system->Metric()),
+                    Kokkos::View<const Real*, DeviceMemorySpace>()),
+                  {}});
+  }
+  return *slot;
+}
+
+const detail::MetricFactors& BoundPoints::Factors(std::size_t level) const
+{
+  auto& metric = Chart(level);
+  if (!metric.factors) {
+    metric.factors = detail::ComputeMetricFactors(metric.system->Metric());
+  }
+  return *metric.factors;
 }
 
 BoundCoordinateSystem::MetricView BoundPoints::Metric() const
 {
-  return BoundMetric().Metric();
+  return Chart(0).system->Metric();
 }
 
 BoundCoordinateSystem::FactorView BoundPoints::VolumeFactor() const
 {
-  return BoundMetric().VolumeFactor();
+  return Chart(0).system->VolumeFactor();
+}
+
+void BoundPoints::Convert(const ValueBasis& in, const ValueBasis& out,
+                          Rank2View<const Real, DeviceMemorySpace> from,
+                          Rank2View<Real, DeviceMemorySpace> to,
+                          bool transpose) const
+{
+  auto plans = detail::PlanConversion(*this, in, out);
+  if (from.extent(0) != static_cast<std::size_t>(num_points_)) {
+    throw pcms_error("ConvertValues: the values must have one row per point");
+  }
+  // the level each plan converts from, deepest first
+  std::vector<std::size_t> at(plans.size());
+  auto level = in.Rank() > 0 ? Level(*in.system).value_or(0) : 0;
+  for (std::size_t i = 0; i < plans.size(); ++i) {
+    at[i] = level;
+    level -= plans[i].pull_back ? 1 : 0;
+  }
+  if (transpose) {
+    std::reverse(plans.begin(), plans.end());
+    std::reverse(at.begin(), at.end());
+  }
+  Rank2View<const Real, DeviceMemorySpace> source = from;
+  Kokkos::View<Real**, DeviceMemorySpace> buffer;
+  for (std::size_t i = 0; i < plans.size(); ++i) {
+    const auto& plan = plans[i];
+    const bool last = i + 1 == plans.size();
+    const auto& next = transpose ? plan.in : plan.out;
+    const auto& prev = transpose ? plan.out : plan.in;
+    const auto width = source.extent(1) /
+                       static_cast<std::size_t>(prev.ComponentsPerValue()) *
+                       static_cast<std::size_t>(next.ComponentsPerValue());
+    Rank2View<Real, DeviceMemorySpace> target = to;
+    if (!last && width != to.extent(1)) {
+      buffer = Kokkos::View<Real**, DeviceMemorySpace>(
+        Kokkos::view_alloc(Kokkos::WithoutInitializing, "convert_buffer"),
+        source.extent(0), width);
+      target = MakeRank2View(buffer);
+    }
+    const auto lower = at[i];
+    const auto upper = plan.pull_back ? lower - 1 : lower;
+    detail::JacobianView jacobian;
+    detail::JacobianView jacobian_inverse;
+    detail::MetricFactors in_metric;
+    detail::MetricFactors out_metric;
+    if (plan.pull_back) {
+      jacobian = Matrices(levels_[upper].jacobian);
+      jacobian_inverse = Matrices(levels_[upper].jacobian_inverse);
+    }
+    if (plan.to_natural) {
+      in_metric = Factors(lower);
+    }
+    if (plan.flip || plan.to_physical) {
+      out_metric = Factors(upper);
+    }
+    detail::ApplyConversion(plan, jacobian, jacobian_inverse, in_metric,
+                            out_metric, FoundPoints(), source, target,
+                            transpose);
+    source = target;
+  }
+}
+
+void detail::ConvertValues(const BoundPoints& bound,
+                           ValueView<const Real, DeviceMemorySpace> in,
+                           ValueView<Real, DeviceMemorySpace> out)
+{
+  bound.Convert(in.GetBasis(), out.GetBasis(), in.GetValues(), out.GetValues(),
+                false);
+}
+
+void detail::ConvertValuesTranspose(
+  const BoundPoints& bound, ValueView<const Real, DeviceMemorySpace> out_side,
+  ValueView<Real, DeviceMemorySpace> in_side)
+{
+  bound.Convert(in_side.GetBasis(), out_side.GetBasis(), out_side.GetValues(),
+                in_side.GetValues(), true);
 }
 
 } // namespace pcms

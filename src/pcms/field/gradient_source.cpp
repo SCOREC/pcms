@@ -40,8 +40,8 @@ protected:
     PCMS_ALWAYS_ASSERT(op == DifferentialOperator::Value); // Supports gated it
     return detail::apply_to_type(
       value_type, [&](auto type) -> PointEvaluatorVariant {
-        return CreateUntransformedPointEvaluator<typename decltype(type)::type>(
-          *source_, std::move(bound), op_);
+        return source_->CreatePointEvaluator<typename decltype(type)::type>(
+          std::move(bound), op_);
       });
   }
 

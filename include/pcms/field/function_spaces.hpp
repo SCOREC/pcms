@@ -84,7 +84,9 @@ CreatePolynomialReconstructionSpace(std::shared_ptr<const Geometry> geometry,
 /// `CreateInterpolator<Real>(CreateMappedSpace(cyl,
 /// CreateCartesianToCylindrical()), cart)`. It serves every target in that
 /// system; mapped spaces nest. It creates no fields. Vectors do not pass a map
-/// whose Jacobian is not square.
+/// whose Jacobian is not square. Fields of `space` at points in the source
+/// system: `QueryPoints q(CreateMappedSpace(space, map)->GetGeometry());
+/// q.Locate(points); q.Evaluate(f)`.
 /// @throws pcms_error if an argument is null or the target system of
 ///         `to_source` is not the coordinate system of `space`
 [[nodiscard]] std::shared_ptr<const FunctionSpace> CreateMappedSpace(

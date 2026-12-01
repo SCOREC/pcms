@@ -18,6 +18,8 @@
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/field/function_spaces.hpp>
+#include <pcms/field/query_points.hpp>
+#include <pcms/field/value_array.hpp>
 #include <pcms/transfer/interpolator.hpp>
 #include <cmath>
 #include <cstdio>
@@ -109,9 +111,8 @@ void CaseA()
   grid.divisions = {1, 1, 1};
   auto space = CreateLagrangeSpace(
     uniform_grid::CreateGeometry(grid, csys::CreateCylindricalRThetaZ()), 1, 3);
-  auto e_theta = space->CreateFunction<Real>(
-    "e_theta",
-    {.scaling = ComponentScaling::Physical, .variance = values::Vector});
+  auto e_theta =
+    space->CreateFunction<Real>("e_theta", ValueBasis::PhysicalVector());
   FillField(e_theta, [](Real, Real, Real, Real* out) {
     out[0] = 0.0;
     out[1] = 1.0;
@@ -120,17 +121,13 @@ void CaseA()
 
   // Values run opposite to points: the space seen from Cartesian points
   // (mapped to cylindrical ones) writes Cartesian components.
-  auto mapped = CreateMappedSpace(space, CreateCartesianToCylindrical());
   auto xyz = ToDevice({1.0, 0.0, 0.5, 0.0, 2.0, -1.0, 1.0, 1.0, 0.0}, 3);
-  auto evaluator = mapped->CreatePointEvaluator<Real>(
-    mapped->GetGeometry()->Bind(CoordinateView<DeviceMemorySpace>(
-      csys::CreateCartesian(3), MakeConstRank2View(xyz))));
-  DeviceView v("e_theta", 3, 3);
-  const ValueBasis cartesian{csys::CreateCartesian(3),
-                             ComponentScaling::Physical, values::Vector};
-  evaluator->Evaluate(
-    e_theta, ValueView<Real, DeviceMemorySpace>(cartesian, MakeRank2View(v)));
-  auto vh = ToHost(MakeConstRank2View(v));
+  QueryPoints query(
+    CreateMappedSpace(space, CreateCartesianToCylindrical())->GetGeometry());
+  query.Locate(CoordinateView<DeviceMemorySpace>(csys::CreateCartesian(3),
+                                                 MakeConstRank2View(xyz)));
+  const auto v = CopyToHost(query.Evaluate(e_theta));
+  const auto vh = v.GetValues();
   auto x = ToHost(MakeConstRank2View(xyz));
   Real err = 0.0;
   for (int i = 0; i < 3; ++i) {
@@ -141,7 +138,7 @@ void CaseA()
                 x(i, 0), x(i, 1), x(i, 2), vh(i, 0), vh(i, 1), vh(i, 2));
   }
   std::printf("    output basis '%s', max |e_theta - (-sin, cos, 0)| = %.2e\n",
-              std::string(cartesian.system->Kind()).c_str(), err);
+              std::string(v.GetBasis().system->Kind()).c_str(), err);
 }
 
 void CaseB(Omega_h::Library& lib)
@@ -183,8 +180,7 @@ void CaseC(Omega_h::Library& lib)
   // B = r e_r + z e_z in physical cylindrical components, which is (x, y, z)
   // in Cartesian ones. Its cylindrical components are linear in
   // (r, theta, z), so the transfer is exact.
-  auto b_src = src->CreateFunction<Real>(
-    "b", {.scaling = ComponentScaling::Physical, .variance = values::Vector});
+  auto b_src = src->CreateFunction<Real>("b", ValueBasis::PhysicalVector());
   FillField(b_src, [](Real r, Real, Real z, Real* out) {
     out[0] = r;
     out[1] = 0.0;

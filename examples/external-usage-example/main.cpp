@@ -79,17 +79,10 @@ int main(int argc, char** argv)
       cartesian,
       pcms::Rank2View<pcms::Real, pcms::DeviceMemorySpace>(
         point_data.data(), point_data.extent(0), point_data.extent(1))));
-    Kokkos::View<pcms::Real**, pcms::DeviceMemorySpace> out("out", num_points,
-                                                            1);
-    query.Evaluate(source,
-                   pcms::ValueView<pcms::Real, pcms::DeviceMemorySpace>(
-                     source.GetData().GetValueBasis(),
-                     pcms::Rank2View<pcms::Real, pcms::DeviceMemorySpace>(
-                       out.data(), out.extent(0), out.extent(1))));
-    const auto out_host =
-      Kokkos::create_mirror_view_and_copy(pcms::HostMemorySpace(), out);
+    const auto values_host = pcms::CopyToHost(query.Evaluate(source));
+    const auto out = values_host.GetValues();
     for (std::size_t i = 0; i < num_points; ++i) {
-      if (std::abs(out_host(i, 0) - Linear(points[2 * i], points[2 * i + 1])) >
+      if (std::abs(out(i, 0) - Linear(points[2 * i], points[2 * i + 1])) >
           LinearTol) {
         ++mismatches;
       }

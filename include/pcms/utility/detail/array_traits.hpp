@@ -118,6 +118,18 @@ template <typename MemorySpace>
 using default_layout_for_memory_space_t =
   typename default_layout_for_memory_space<MemorySpace>::type;
 
+// whether an mdspan layout has a Kokkos::View counterpart
+template <typename LayoutPolicy>
+inline constexpr bool has_kokkos_layout_v =
+  std::is_same_v<LayoutPolicy, Kokkos::layout_left> ||
+  std::is_same_v<LayoutPolicy, Kokkos::layout_right>;
+
+// the Kokkos::View layout of layout_left or layout_right
+template <typename LayoutPolicy>
+using kokkos_layout_t =
+  std::conditional_t<std::is_same_v<LayoutPolicy, Kokkos::layout_left>,
+                     Kokkos::LayoutLeft, Kokkos::LayoutRight>;
+
 } // namespace pcms::detail
 
 #endif // PCMS_UTILITY_DETAIL_ARRAY_TRAITS_HPP

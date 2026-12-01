@@ -8,6 +8,7 @@ set(PCMS_FIELD_HEADERS
         ../../../include/pcms/field/embedding.hpp
         ../../../include/pcms/field/detail/embedding.hpp
         ../../../include/pcms/field/value_view.hpp
+        ../../../include/pcms/field/value_array.hpp
         element_dispatch.hpp
         gid_permutation.hpp
         point_rows.hpp

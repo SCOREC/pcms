@@ -7,6 +7,7 @@
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/out_of_bounds_policy.hpp"
 #include "pcms/field/point_evaluator.hpp"
+#include "pcms/field/value_array.hpp"
 #include "pcms/field/value_view.hpp"
 #include "pcms/geometry/bound_points.hpp"
 #include "pcms/geometry/geometry.hpp"
@@ -15,6 +16,7 @@
 #include "pcms/utility/types.hpp"
 #include <map>
 #include <memory>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -30,6 +32,14 @@ namespace pcms
 /// reuses the BoundPoints's storage unless the caller still holds it
 /// through Bound(). Evaluators of an Interpolator hold their own bound
 /// source and are not affected. Not thread-safe.
+///
+/// Points in another coordinate system are located on the geometry of the
+/// space seen through a map from that system:
+/// @code
+/// QueryPoints q(CreateMappedSpace(space, map)->GetGeometry(), policy);
+/// q.Locate(points);
+/// auto values = q.Evaluate(f);
+/// @endcode
 class QueryPoints
 {
 public:
@@ -60,19 +70,31 @@ public:
                 ValueView<T, DeviceMemorySpace> out,
                 DifferentialOperator op = DifferentialOperator::Value)
   {
-    if (bound_ == nullptr) {
-      throw pcms_error("QueryPoints::Evaluate: no points are located; call "
-                       "Locate first");
-    }
-    Key key{function.GetSpacePtr(), op, detail::TypeEnumFromType<T>()};
-    auto it = evaluators_.find(key);
-    if (it == evaluators_.end()) {
-      auto evaluator =
-        function.GetSpace().template CreatePointEvaluator<T>(bound_, op);
-      it = evaluators_.emplace(std::move(key), std::move(evaluator)).first;
-    }
-    std::get<std::unique_ptr<PointEvaluator<T>>>(it->second)
-      ->Evaluate(function, out);
+    Evaluator("QueryPoints::Evaluate", function, op).Evaluate(function, out);
+  }
+
+  /// @return `op` of `function` at the located points, in the basis
+  ///         Evaluate writes
+  /// @throws pcms_error as Evaluate
+  template <typename T>
+  [[nodiscard]] ValueArray<T, DeviceMemorySpace> Evaluate(
+    const Function<T>& function,
+    DifferentialOperator op = DifferentialOperator::Value)
+  {
+    return Evaluator("QueryPoints::Evaluate", function, op).Evaluate(function);
+  }
+
+  /// @return zeros shaped and tagged as Evaluate's output for `op` of
+  ///         `function` at the located points; a Locate that changes the
+  ///         number of points needs a new output
+  /// @throws pcms_error as Evaluate
+  template <typename T>
+  [[nodiscard]] ValueArray<T, DeviceMemorySpace> CreateOutput(
+    const Function<T>& function,
+    DifferentialOperator op = DifferentialOperator::Value)
+  {
+    return Evaluator("QueryPoints::CreateOutput", function, op)
+      .CreateOutput(function);
   }
 
   /// @return the BoundPoints of the located points (FoundPoints(),
@@ -85,6 +107,26 @@ public:
   }
 
 private:
+  // the evaluator of (function's space, op) at the located points
+  template <typename T>
+  const PointEvaluator<T>& Evaluator(const char* caller,
+                                     const Function<T>& function,
+                                     DifferentialOperator op)
+  {
+    if (bound_ == nullptr) {
+      throw pcms_error(std::string(caller) +
+                       ": no points are located; call Locate first");
+    }
+    Key key{function.GetSpacePtr(), op, detail::TypeEnumFromType<T>()};
+    auto it = evaluators_.find(key);
+    if (it == evaluators_.end()) {
+      auto evaluator =
+        function.GetSpace().template CreatePointEvaluator<T>(bound_, op);
+      it = evaluators_.emplace(std::move(key), std::move(evaluator)).first;
+    }
+    return *std::get<std::unique_ptr<PointEvaluator<T>>>(it->second);
+  }
+
   // the space is held so that its address is not reused by another space
   using Key = std::tuple<std::shared_ptr<const FunctionSpace>,
                          DifferentialOperator, Type>;
@@ -114,6 +156,20 @@ void Evaluate(const Function<T>& function,
   QueryPoints query(function.GetSpace().GetGeometry(), policy);
   query.Locate(std::move(points));
   query.Evaluate(function, std::move(out), op);
+}
+
+/// @brief `op` of `function` at `points`, in one call, as Evaluate into an
+///        output.
+/// @return the values, in the basis QueryPoints::Evaluate writes
+template <typename T>
+[[nodiscard]] ValueArray<T, DeviceMemorySpace> Evaluate(
+  const Function<T>& function, CoordinateView<DeviceMemorySpace> points,
+  DifferentialOperator op = DifferentialOperator::Value,
+  OutOfBoundsPolicy policy = {})
+{
+  QueryPoints query(function.GetSpace().GetGeometry(), policy);
+  query.Locate(std::move(points));
+  return query.Evaluate(function, op);
 }
 
 } // namespace pcms

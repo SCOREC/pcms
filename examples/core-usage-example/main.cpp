@@ -9,6 +9,7 @@
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/field/function_spaces.hpp>
 #include <pcms/field/query_points.hpp>
+#include <pcms/field/value_array.hpp>
 #include <pcms/geometry/geometry.hpp>
 #include <pcms/utility/coordinate_systems/cartesian.hpp>
 #include <pcms/utility/scope_guard.hpp>
@@ -75,17 +76,11 @@ int EvaluateLinear(const std::shared_ptr<const pcms::FunctionSpace>& space,
   query.Locate(pcms::CoordinateView<pcms::DeviceMemorySpace>(
     system, pcms::Rank2View<pcms::Real, pcms::DeviceMemorySpace>(
               point_data.data(), point_data.extent(0), point_data.extent(1))));
-  Kokkos::View<pcms::Real**, pcms::DeviceMemorySpace> out("out", num_points, 1);
-  query.Evaluate(source, pcms::ValueView<pcms::Real, pcms::DeviceMemorySpace>(
-                           source.GetData().GetValueBasis(),
-                           pcms::Rank2View<pcms::Real, pcms::DeviceMemorySpace>(
-                             out.data(), out.extent(0), out.extent(1))));
-  const auto out_host =
-    Kokkos::create_mirror_view_and_copy(pcms::HostMemorySpace(), out);
+  const auto values_host = pcms::CopyToHost(query.Evaluate(source));
+  const auto out = values_host.GetValues();
   int mismatches = 0;
   for (std::size_t i = 0; i < num_points; ++i) {
-    if (std::abs(out_host(i, 0) - Linear(points[2 * i], points[2 * i + 1])) >
-        tol) {
+    if (std::abs(out(i, 0) - Linear(points[2 * i], points[2 * i + 1])) > tol) {
       ++mismatches;
     }
   }

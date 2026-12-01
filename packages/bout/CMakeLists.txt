@@ -36,3 +36,12 @@ file(
   "include(\${CMAKE_CURRENT_LIST_DIR}/pcms_bout-targets.cmake)\n")
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/pcms_bout-config.cmake
         DESTINATION ${config_dir})
+
+# the examples: a stand-in for BOUT_Connect and a server
+if(TARGET pcms::coupler)
+  find_package(MPI REQUIRED)
+  foreach(example server proxy_client)
+    add_executable(bout_${example} examples/${example}.cpp)
+    target_link_libraries(bout_${example} PRIVATE pcms::bout MPI::MPI_CXX)
+  endforeach()
+endif()

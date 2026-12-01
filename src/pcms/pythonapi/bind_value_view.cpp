@@ -63,6 +63,13 @@ std::string Repr(const ValueBasis& b)
          " " + Repr(b.variance) + ">";
 }
 
+// a ValueBasis shorthand of an optional system; None leaves it unset
+template <ValueBasis (*Shorthand)(std::shared_ptr<const CoordinateSystem>)>
+ValueBasis WithSystem(const std::optional<Immutable<CoordinateSystem>>& system)
+{
+  return Shorthand(system ? system->ptr : nullptr);
+}
+
 } // namespace
 
 void bind_value_view_module(py::module& m)
@@ -171,6 +178,15 @@ void bind_value_view_module(py::module& m)
     .def_readwrite("kind", &ValueBasis::kind)
     .def_readwrite("units", &ValueBasis::units)
     .def("rank", &ValueBasis::Rank)
+    .def_static("scalar", &ValueBasis::Scalar)
+    .def_static("natural_vector", WithSystem<&ValueBasis::NaturalVector>,
+                py::arg("system") = py::none())
+    .def_static("physical_vector", WithSystem<&ValueBasis::PhysicalVector>,
+                py::arg("system") = py::none())
+    .def_static("natural_covector", WithSystem<&ValueBasis::NaturalCovector>,
+                py::arg("system") = py::none())
+    .def_static("physical_covector", WithSystem<&ValueBasis::PhysicalCovector>,
+                py::arg("system") = py::none())
     .def(
       "__eq__", [](const ValueBasis& a, const ValueBasis& b) { return a == b; },
       py::is_operator(), "Whether the two bases describe the same components")

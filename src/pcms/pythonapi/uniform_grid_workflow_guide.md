@@ -292,6 +292,8 @@ snake_case form of the C++ method (`GetDOFHolderData` is
 - `factory.supports(op)` - Whether `create_point_evaluator` accepts the `DifferentialOperator` `op`
 - `gradient(source)`, `divergence(source)`, `curl(source)` - A source whose evaluators write the gradient (divergence, curl) of the field they are given
 - `evaluator.evaluate(field, output)` - Evaluate into a `ValueView` tagged `evaluator.output_basis(field.get_data().get_value_basis())` (a plain array for scalar fields, of shape `(num_points,)` when the output has one component); the output array must be writeable, C-contiguous float64
+- `evaluator.evaluate(field)`, `evaluator.evaluate_in_basis(field, basis)` - The values as a new `ValueView` (an unset system of `basis` is the query points'); `evaluator.create_output(field, basis=None)` gives the zeros to evaluate into
+- `ValueBasis.scalar()`, `ValueBasis.physical_vector(system=None)`, `natural_vector`, `physical_covector`, `natural_covector` - Common bases
 - `create_interpolator(source, target_space)` - Create an interpolator from a `PointEvaluatorFactory` (cached localization)
 - `operator.apply(source_field, target_field)` - Apply any `TransferOperator` (interpolators, copies, projections)
 - `create_copy(source_space, target_space)` - Create a copy operator for compatible FunctionSpaces

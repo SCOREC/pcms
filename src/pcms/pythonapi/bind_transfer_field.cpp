@@ -74,9 +74,44 @@ void bind_transfer_field_module(py::module& m)
       "Evaluate the field into `output`, a ValueView over a writeable "
       "C-contiguous float64 array (num_points × num_components), in the "
       "basis `output` declares")
+    .def(
+      "evaluate",
+      [](const PointEvaluator<Real>& self, const Field<Real>& field) {
+        return CopyToPython(self.Evaluate(field));
+      },
+      py::arg("field"),
+      "The field's values at the query points, a ValueView in "
+      "output_basis(field)")
+    .def(
+      "evaluate_in_basis",
+      [](const PointEvaluator<Real>& self, const Field<Real>& field,
+         ValueBasis basis) {
+        return CopyToPython(self.EvaluateInBasis(field, std::move(basis)));
+      },
+      py::arg("field"), py::arg("basis"),
+      "The field's values at the query points, a ValueView in `basis`; an "
+      "unset system is the query points'")
+    .def(
+      "create_output",
+      [](const PointEvaluator<Real>& self, const Field<Real>& field,
+         const std::optional<ValueBasis>& basis) {
+        return CopyToPython(basis ? self.CreateOutput(field, *basis)
+                                  : self.CreateOutput(field));
+      },
+      py::arg("field"), py::arg("basis") = py::none(),
+      "Zeros shaped as the output for the field, a ValueView in `basis` (an "
+      "unset system is the query points') or by default in "
+      "output_basis(field)")
     .def("num_points", &PointEvaluator<Real>::NumPoints)
-    .def("output_basis", &PointEvaluator<Real>::OutputBasis, py::arg("stored"),
+    .def("output_basis",
+         py::overload_cast<const ValueBasis&>(
+           &PointEvaluator<Real>::OutputBasis, py::const_),
+         py::arg("stored"),
          "The basis this evaluator writes for a field stored in `stored`")
+    .def("output_basis",
+         py::overload_cast<const Field<Real>&>(
+           &PointEvaluator<Real>::OutputBasis, py::const_),
+         py::arg("field"), "The basis this evaluator writes for the field")
     .def(
       "filled_points",
       [](py::object self) {

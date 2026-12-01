@@ -190,7 +190,7 @@ jobs:
       with:
         repo-name: 'meshFields'
         repo-path: 'SCOREC/meshFields'
-        repo-ref: 'b9984520c20f73955a3b4e25e4907780b91d430f'
+        repo-ref: '78c072fc30a39ca75dbf6602528d1bd6dc2cf22c'
         cache: true
         cache-suffix: ${{ env.DEP_CACHE_SUFFIX }}-omega-h-${{ env.OMEGA_H_REF }}
         options: '-DCMAKE_CXX_COMPILER=`which mpicxx`

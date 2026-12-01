@@ -21,9 +21,10 @@ namespace detail
 /// @brief Groups found points by their element (CSR), for MeshFields.
 ///
 /// A point's element is the lowest element adjacent to the entity of its search
-/// record; its local coordinates are the first Dim barycentric coordinates in
-/// that element, the reduced coordinates of the record put in the order of the
-/// element's vertices (zero on the vertices the entity does not have).
+/// record; its local coordinates are the barycentric coordinates of the
+/// element's vertices 1..Dim (MeshFields' reduced coordinates, which omit
+/// vertex 0), the coordinates of the record put in the order of the element's
+/// vertices (zero on the vertices the entity does not have).
 /// @tparam Dim mesh dimension
 /// @param found query point of each found point
 /// @param results search record of each query point
@@ -86,7 +87,7 @@ GroupFoundPointsByElement(
         }
       }
       for (int j = 0; j < Dim; ++j) {
-        local_coords(index, j) = bary[j];
+        local_coords(index, j) = bary[j + 1];
       }
       indices(index) = found(k);
     });

@@ -38,7 +38,7 @@ public:
                 Kokkos::View<MeshField::Real*> dV) override
   {
     // std::cerr << "MassMatrixIntegrator::atPoints(...)\n";
-    const size_t numPtsPerElem = p.extent(0) / mesh.nelems();
+    const size_t numPtsPerElem = dV.extent(0) / mesh.nelems();
     // std::cerr << " Number points per Elem : " << numPtsPerElem << "\n";
     assert(numPtsPerElem >= 1);
     const size_t ptDim = p.extent(1);
@@ -57,10 +57,10 @@ public:
           // FIXME better way to fill? pass kokkos::subview to getValues?
           Kokkos::Array<MeshField::Real, FieldElement::MeshEntDim> localCoord;
           for (auto i = 0; i < localCoord.size(); i++) {
-            localCoord[i] = p(pt, i);
+            localCoord[i] = p(pt % p.extent(0), i);
           }
           const auto N = shapeFn.getValues(localCoord);
-          const auto wPt = w(pt);
+          const auto wPt = w(pt % w.extent(0));
           // Use the unsigned volume element: MeshField returns a signed
           // Jacobian determinant, which is negative for tetrahedra whose vertex
           // ordering has negative orientation. A mass matrix integrates against

@@ -1,5 +1,5 @@
-// Uses PCMS core through its installed public headers only, without Omega_h
-// or MPI: evaluates a linear function with QueryPoints in a linear Lagrange
+// Uses PCMS core through its installed public headers only, without Omega_h:
+// evaluates a linear function with QueryPoints in a linear Lagrange
 // space on a uniform grid and, when PCMS has polynomial reconstruction
 // (PCMS_ENABLE_POLYNOMIAL_RECONSTRUCTION), in a polynomial-reconstruction
 // space on a point cloud.
@@ -11,6 +11,7 @@
 #include <pcms/field/query_points.hpp>
 #include <pcms/geometry/geometry.hpp>
 #include <pcms/utility/coordinate_systems/cartesian.hpp>
+#include <pcms/utility/scope_guard.hpp>
 
 #include <Kokkos_Core.hpp>
 
@@ -96,7 +97,7 @@ int main(int argc, char** argv)
 {
   int mismatches = 0;
   {
-    Kokkos::ScopeGuard kokkos(argc, argv);
+    const pcms::ScopeGuard guard(argc, argv);
     const auto cartesian = pcms::csys::CreateCartesian(2);
 
     // a linear Lagrange space on a uniform grid

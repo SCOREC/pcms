@@ -7,11 +7,11 @@
 #include <pcms/pcms.hpp>
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/capi/interpolator.h>
+#include <pcms/utility/scope_guard.hpp>
 
 #include <Kokkos_Core.hpp>
 #include <Omega_h_build.hpp>
 #include <Omega_h_library.hpp>
-#include <mpi.h>
 
 #include <cmath>
 #include <cstdio>
@@ -30,10 +30,9 @@ pcms::Real Linear(pcms::Real x, pcms::Real y)
 
 int main(int argc, char** argv)
 {
-  MPI_Init(&argc, &argv);
   int mismatches = 0;
   {
-    Kokkos::ScopeGuard kokkos(argc, argv);
+    const pcms::ScopeGuard guard(argc, argv);
     Omega_h::Library lib{};
     auto mesh =
       Omega_h::build_box(lib.world(), OMEGA_H_SIMPLEX, 1.0, 1.0, 0.0, 4, 4, 0);
@@ -125,6 +124,5 @@ int main(int argc, char** argv)
     std::printf("evaluated and interpolated %d values, %d mismatches\n",
                 static_cast<int>(num_points + num_target), mismatches);
   }
-  MPI_Finalize();
   return mismatches == 0 ? 0 : 1;
 }

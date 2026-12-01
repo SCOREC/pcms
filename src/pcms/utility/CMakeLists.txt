@@ -31,6 +31,7 @@ set(
         ../../../include/pcms/utility/detail/inclusive_scan.hpp
         ../../../include/pcms/utility/detail/profile.hpp
         ../../../include/pcms/utility/print.hpp
+        ../../../include/pcms/utility/scope_guard.hpp
         ../../../include/pcms/utility/uniform_grid.hpp
 )
 
@@ -40,6 +41,7 @@ set(
         coordinate_system.cpp
         description.cpp
         print.cpp
+        scope_guard.cpp
 )
 add_library(pcms_utility ${PCMS_UTILITY_SOURCES})
 add_library(pcms::utility ALIAS pcms_utility)
@@ -59,6 +61,9 @@ target_link_libraries(pcms_utility PRIVATE MPI::MPI_CXX)
 if(PCMS_ENABLE_OMEGA_H)
     target_sources(pcms_utility PRIVATE mesh_geometry.cpp)
     target_link_libraries(pcms_utility PRIVATE Omega_h::omega_h)
+endif()
+if(PCMS_ENABLE_PETSC)
+    target_link_libraries(pcms_utility PRIVATE PETSc::PETSc)
 endif()
 target_compile_features(pcms_utility PUBLIC cxx_std_20)
 

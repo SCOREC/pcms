@@ -50,6 +50,17 @@ public:
   int GetOrder() const;
   Omega_h::Mesh& GetMesh() const;
 
+  // Maps each local DOF holder, ghosts included, to its contiguous active
+  // index, ordered by GID within each entity block. Components are not
+  // included in the permutation. For local GIDs [102, 7, 41, 19], the
+  // permutation is [3, 0, 2, 1]. Thus holder i, component c is read from
+  // values(permutation(i), c), or from
+  // flat_values[permutation(i) * num_components + c].
+  Kokkos::View<const LO*, HostMemorySpace> GetGlobalToLocalPermutationHost()
+    const;
+  Kokkos::View<const LO*, DeviceMemorySpace> GetGlobalToLocalPermutation()
+    const;
+
 private:
   Omega_h::Mesh& mesh_;
   int order_;
@@ -72,11 +83,17 @@ private:
   Kokkos::View<LO*, HostMemorySpace> owned_classification_dims_host_;
   Kokkos::View<LO*, HostMemorySpace> owned_classification_ids_host_;
 
+  // built in the constructor, so that first access does not race
+  Kokkos::View<LO*, HostMemorySpace> global_to_local_host_;
+  Kokkos::View<LO*, DeviceMemorySpace> global_to_local_;
+
   // Entity offsets over the DOF holders with ghosts.
   EntOffsetsArray EntOffsetsWithGhosts() const;
   void BuildOwnedViews();
   // Requires the owned views and the classification arrays.
   void BuildOwnedClassification();
+  // Requires the GIDs.
+  void BuildGlobalToLocalPermutation();
 };
 
 } // namespace pcms::omega_h

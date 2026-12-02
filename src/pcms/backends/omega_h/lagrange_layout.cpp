@@ -1,4 +1,5 @@
 #include "pcms/backends/omega_h/lagrange_layout.hpp"
+#include "pcms/field/gid_permutation.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/mesh_geometry.hpp"
 #include "pcms/utility/omega_h_array_utils.hpp"
@@ -92,9 +93,7 @@ OmegaHLagrangeLayout::OmegaHLagrangeLayout(
 
   BuildOwnedClassification();
 
-  BuildGlobalToLocalPermutation(
-    Kokkos::View<const GO*, DeviceMemorySpace>(gids_.data(), gids_.size()),
-    EntOffsetsWithGhosts());
+  BuildGlobalToLocalPermutation();
   SetGeometry(std::move(geometry));
 }
 
@@ -213,6 +212,37 @@ int OmegaHLagrangeLayout::GetOrder() const
 Omega_h::Mesh& OmegaHLagrangeLayout::GetMesh() const
 {
   return mesh_;
+}
+
+void OmegaHLagrangeLayout::BuildGlobalToLocalPermutation()
+{
+  // The sort runs on the host; the GIDs are copied there only for it.
+  const auto gids_host = Kokkos::create_mirror_view_and_copy(
+    HostMemorySpace(),
+    Kokkos::View<const GO*, DeviceMemorySpace>(gids_.data(), gids_.size()));
+  const auto permutation = field::BuildSortedGidPermutation(
+    GlobalIDView<HostMemorySpace>(gids_host.data(), gids_host.size()),
+    EntOffsetsWithGhosts());
+  global_to_local_host_ = Kokkos::View<LO*, HostMemorySpace>(
+    "global_to_local_host", permutation.size());
+  for (size_t i = 0; i < permutation.size(); ++i)
+    global_to_local_host_(i) = permutation[i];
+
+  global_to_local_ =
+    Kokkos::View<LO*, DeviceMemorySpace>("global_to_local", permutation.size());
+  Kokkos::deep_copy(global_to_local_, global_to_local_host_);
+}
+
+Kokkos::View<const LO*, HostMemorySpace>
+OmegaHLagrangeLayout::GetGlobalToLocalPermutationHost() const
+{
+  return global_to_local_host_;
+}
+
+Kokkos::View<const LO*, DeviceMemorySpace>
+OmegaHLagrangeLayout::GetGlobalToLocalPermutation() const
+{
+  return global_to_local_;
 }
 
 } // namespace pcms::omega_h

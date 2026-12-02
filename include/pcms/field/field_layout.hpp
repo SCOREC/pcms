@@ -74,9 +74,6 @@ public:
   // hold ghost DOF holders in addition to the owned ones (see HasGhosts)
   [[nodiscard]] virtual bool IsDistributed() const = 0;
 
-  // Per DOF holder, ghosts included: whether this rank owns it.
-  virtual Rank1View<const bool, HostMemorySpace> GetOwnedHost() const = 0;
-
   virtual GlobalIDView<HostMemorySpace> GetGidsHost() const = 0;
 
   // Maps each local DOF holder to its contiguous active index, ordered by GID

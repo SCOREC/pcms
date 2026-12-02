@@ -24,7 +24,6 @@ public:
   [[nodiscard]] bool HasGhosts() const override;
   GO GetNumGlobalDofHolder() const override;
 
-  Rank1View<const bool, HostMemorySpace> GetOwnedHost() const override;
   GlobalIDView<HostMemorySpace> GetGidsHost() const override;
   CoordinateView<DeviceMemorySpace> GetDOFHolderCoordinates() const override;
   EntOffsetsArray GetEntOffsets() const override;
@@ -53,7 +52,6 @@ private:
   Omega_h::Read<Omega_h::ClassId> class_ids_;
   Omega_h::Read<Omega_h::I8> class_dims_;
   Kokkos::View<bool*, DeviceMemorySpace> owned_;
-  Kokkos::View<bool*, HostMemorySpace> owned_host_;
   LO num_owned_ = 0;
   Kokkos::View<GO*, HostMemorySpace> owned_gids_host_;
   Kokkos::View<Real**, DeviceMemorySpace> owned_coords_2d_;

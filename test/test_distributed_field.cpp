@@ -118,10 +118,10 @@ void check_distributed_evaluation(Omega_h::Mesh& mesh,
   field.SetDOFHolderDataHost(distributed_test::TagLike(
     field, pcms::Rank2View<const Real, pcms::HostMemorySpace>(values.data(),
                                                               n_owned, 1)));
-  const auto owned = layout.GetOwnedHost();
+  const auto owned = distributed_test::OwnedVerticesHost(mesh);
   const auto before = distributed_test::ValuesWithGhostsHost(field);
   for (LO i = 0; i < n_local; ++i) {
-    if (!owned[static_cast<size_t>(i)]) {
+    if (!owned[i]) {
       require(before(i, 0) == 0.0, "owned write changed a ghost value");
     }
   }

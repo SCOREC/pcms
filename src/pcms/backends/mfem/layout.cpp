@@ -49,8 +49,6 @@ MFEMLayout::MFEMLayout(
   Kokkos::View<Real**, HostMemorySpace> coords_host("mfem_coords_host",
                                                     num_owned_, dim_);
   gids_host_ = Kokkos::View<GO*, HostMemorySpace>("mfem_gids", num_owned_);
-  owned_host_ = Kokkos::View<bool*, HostMemorySpace>("mfem_owned", num_owned_);
-  Kokkos::deep_copy(owned_host_, true);
   classification_dims_host_ =
     Kokkos::View<LO*, HostMemorySpace>("mfem_class_dims", num_owned_);
   classification_ids_host_ =
@@ -90,11 +88,6 @@ LO MFEMLayout::GetNumDofHolder() const
 GO MFEMLayout::GetNumGlobalDofHolder() const
 {
   return static_cast<GO>(pfes_.GlobalTrueVSize());
-}
-
-Rank1View<const bool, HostMemorySpace> MFEMLayout::GetOwnedHost() const
-{
-  return pcms::detail::make_const_array_view(owned_host_);
 }
 
 GlobalIDView<HostMemorySpace> MFEMLayout::GetGidsHost() const

@@ -25,7 +25,6 @@ public:
   LO GetNumDofHolder() const override;
   GO GetNumGlobalDofHolder() const override;
 
-  Rank1View<const bool, HostMemorySpace> GetOwnedHost() const override;
   GlobalIDView<HostMemorySpace> GetGidsHost() const override;
   CoordinateView<DeviceMemorySpace> GetDOFHolderCoordinates() const override;
 
@@ -59,7 +58,6 @@ private:
   Kokkos::View<LO*, HostMemorySpace> owned_vertices_host_;
 
   Kokkos::View<Real**, DeviceMemorySpace> coords_;
-  Kokkos::View<bool*, HostMemorySpace> owned_host_;
   Kokkos::View<GO*, HostMemorySpace> gids_host_;
   Kokkos::View<LO*, HostMemorySpace> classification_dims_host_;
   Kokkos::View<LO*, HostMemorySpace> classification_ids_host_;

@@ -237,8 +237,7 @@ MeshFieldsAdapterLayout::MeshFieldsAdapterLayout(
     dof_holder_coords_("", num_with_ghosts_, mesh_.dim()),
     class_ids_(GetNumEnts()),
     class_dims_(class_ids_.size()),
-    owned_("", class_dims_.size()),
-    owned_host_("", class_dims_.size())
+    owned_("", class_dims_.size())
 {
   PCMS_FUNCTION_TIMER;
   SetCoordinateSystem(geometry->GetCoordinateSystem());
@@ -308,13 +307,6 @@ std::array<int, 4> MeshFieldsAdapterLayout::GetNodesPerDim() const
   return nodes_per_dim_;
 }
 
-Rank1View<const bool, HostMemorySpace> MeshFieldsAdapterLayout::GetOwnedHost()
-  const
-{
-  Kokkos::deep_copy(owned_host_, owned_);
-  return pcms::detail::make_const_array_view(owned_host_);
-}
-
 GlobalIDView<HostMemorySpace> MeshFieldsAdapterLayout::GetGidsHost() const
 {
   return GlobalIDView<HostMemorySpace>(owned_gids_host_.data(),
@@ -330,8 +322,6 @@ MeshFieldsAdapterLayout::GetDOFHolderCoordinates() const
 
 void MeshFieldsAdapterLayout::BuildOwnedViews()
 {
-  Kokkos::deep_copy(owned_host_, owned_);
-
   auto owned = detail::BuildOwnedLayoutData(
     owned_,
     Kokkos::View<const GO*, DeviceMemorySpace>(gids_.data(), gids_.size()),

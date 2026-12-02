@@ -16,7 +16,6 @@ public:
   int GetNumComponents() const override;
   LO GetNumDofHolder() const override;
   GO GetNumGlobalDofHolder() const override;
-  Rank1View<const bool, HostMemorySpace> GetOwnedHost() const override;
   GlobalIDView<HostMemorySpace> GetGidsHost() const override;
   bool IsDistributed() const override;
   EntOffsetsArray GetEntOffsets() const override;
@@ -30,11 +29,9 @@ public:
   LO GetFullDataSize() const noexcept;
 
 private:
-  Kokkos::View<bool*, DeviceMemorySpace> owned_;
   Kokkos::View<GO*, DeviceMemorySpace> gids_;
   Kokkos::View<LO*, DeviceMemorySpace> class_dims_;
   Kokkos::View<LO*, DeviceMemorySpace> class_ids_;
-  Kokkos::View<bool*, HostMemorySpace> owned_host_;
   Kokkos::View<GO*, HostMemorySpace> gids_host_;
   Kokkos::View<LO*, HostMemorySpace> classification_dims_host_;
   Kokkos::View<LO*, HostMemorySpace> classification_ids_host_;

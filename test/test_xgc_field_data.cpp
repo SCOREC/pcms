@@ -34,13 +34,12 @@ bool in_overlap(int, int id)
 
 } // namespace
 
-TEST_CASE("XGC FieldLayout owns and classifies every entry")
+TEST_CASE("XGC FieldLayout classifies every entry")
 {
   static constexpr int data_size = 16;
   auto rc = create_dummy_rc(data_size);
   pcms::XGCFieldLayout layout(rc, data_size);
 
-  auto owned = layout.GetOwnedHost();
   auto gids = layout.GetGidsHost();
   auto class_dims = layout.GetDOFHolderClassificationDimensionsHost();
   auto class_ids = layout.GetDOFHolderClassificationIdsHost();
@@ -49,7 +48,6 @@ TEST_CASE("XGC FieldLayout owns and classifies every entry")
 
   for (int i = 0; i < data_size; ++i) {
     REQUIRE(gids[i] == i + 1);
-    REQUIRE(owned[i]);
     REQUIRE(class_dims[i] == 0);
     REQUIRE(class_ids[i] == (i % 4 == 0 ? 0 : 1));
     REQUIRE(overlap[i] == (i % 4 == 0));

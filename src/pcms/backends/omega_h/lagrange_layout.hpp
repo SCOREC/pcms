@@ -33,7 +33,6 @@ public:
   [[nodiscard]] bool HasGhosts() const override;
   GO GetNumGlobalDofHolder() const override;
 
-  Rank1View<const bool, HostMemorySpace> GetOwnedHost() const override;
   GlobalIDView<HostMemorySpace> GetGidsHost() const override;
   GlobalIDView<DeviceMemorySpace> GetGids() const;
   CoordinateView<DeviceMemorySpace> GetDOFHolderCoordinates() const override;
@@ -63,7 +62,6 @@ private:
   Kokkos::View<Real**, DeviceMemorySpace> coords_2d_;
   Omega_h::Read<Real> coords_; // device coordinates
   Kokkos::View<bool*, DeviceMemorySpace> owned_;
-  Kokkos::View<bool*, HostMemorySpace> owned_host_;
   Omega_h::Read<Omega_h::ClassId> class_ids_;
   Omega_h::Read<Omega_h::I8> class_dims_;
   LO num_owned_ = 0;

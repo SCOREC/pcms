@@ -83,8 +83,8 @@ void CheckLayout(Omega_h::Mesh& mesh, const pcms::FunctionSpace& space,
   require(ghost_sum > 0, label + ": ghosted mesh produced no ghost holders");
 
   // owned indices: one entry per owned holder, increasing, owned only.
-  const auto owned = layout.GetOwnedHost();
-  const auto owned_indices = distributed_test::OwnedIndicesHost(layout);
+  const auto owned = distributed_test::OwnedVerticesHost(mesh);
+  const auto owned_indices = distributed_test::OwnedIndicesHost(mesh);
   require(static_cast<LO>(owned_indices.size()) == n_owned,
           label + ": owned->local map has the wrong size");
   LO n_owned_flags = 0;

@@ -83,9 +83,6 @@ OmegaHLagrangeLayout::OmegaHLagrangeLayout(
   coords_ = get_entity_centroids(mesh_, entity_dim);
   coords_2d_ = ConvertCoordsTo2D(coords_, mesh_.nents(entity_dim), mesh_.dim());
   owned_ = detail::OwnedEntityFlags(*geometry, entity_dim);
-  owned_host_ =
-    Kokkos::View<bool*, HostMemorySpace>("owned_host", owned_.size());
-  Kokkos::deep_copy(owned_host_, owned_);
   BuildOwnedViews();
 
   class_ids_ = Omega_h::Read<Omega_h::ClassId>(
@@ -119,12 +116,6 @@ bool OmegaHLagrangeLayout::HasGhosts() const
 GO OmegaHLagrangeLayout::GetNumGlobalDofHolder() const
 {
   return mesh_.nglobal_ents(EntityDimForOrder(order_, mesh_.dim()));
-}
-
-Rank1View<const bool, HostMemorySpace> OmegaHLagrangeLayout::GetOwnedHost()
-  const
-{
-  return pcms::detail::make_const_array_view(owned_host_);
 }
 
 GlobalIDView<HostMemorySpace> OmegaHLagrangeLayout::GetGidsHost() const

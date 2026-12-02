@@ -29,11 +29,9 @@ EmptyFieldLayout::EmptyFieldLayout(
   std::shared_ptr<const CoordinateSystem> system, int num_components,
   std::string name)
   : FieldLayout(std::move(name)),
-    owned_("null_owned", 0),
     gids_("null_gids", 0),
     class_dims_("null_class_dims", 0),
     class_ids_("null_class_ids", 0),
-    owned_host_("null_owned_host", 0),
     gids_host_("null_gids_host", 0),
     classification_dims_host_("null_classification_dims_host", 0),
     classification_ids_host_("null_classification_ids_host", 0),
@@ -59,11 +57,6 @@ LO EmptyFieldLayout::GetNumDofHolder() const
 GO EmptyFieldLayout::GetNumGlobalDofHolder() const
 {
   return 0;
-}
-
-Rank1View<const bool, HostMemorySpace> EmptyFieldLayout::GetOwnedHost() const
-{
-  return pcms::detail::make_const_array_view(owned_host_);
 }
 
 GlobalIDView<HostMemorySpace> EmptyFieldLayout::GetGidsHost() const

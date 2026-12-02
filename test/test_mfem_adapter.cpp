@@ -43,23 +43,18 @@ TEST_CASE("MFEM vertex-scalar field adapter", "[mfem]")
 
     REQUIRE(layout.GetNumComponents() == 1);
     REQUIRE(layout.GetDimension() == 2);
-    REQUIRE(layout.GetNumDofHolder() == pmesh.GetNV());
+    REQUIRE(layout.GetNumDofHolder() == pfes.GetTrueVSize());
     REQUIRE(layout.IsDistributed());
 
     auto gids = layout.GetGidsHost();
-    REQUIRE(static_cast<int>(gids.size()) == pmesh.GetNV());
+    REQUIRE(static_cast<int>(gids.size()) == pfes.GetTrueVSize());
 
     auto coords = layout.GetDOFHolderCoordinates().GetValues();
-    REQUIRE(static_cast<int>(coords.extent(0)) == pmesh.GetNV());
+    REQUIRE(static_cast<int>(coords.extent(0)) == pfes.GetTrueVSize());
     REQUIRE(static_cast<int>(coords.extent(1)) == 2);
 
-    // Owned mask covers the global unique vertices across ranks.
-    auto owned = layout.GetOwnedHost();
-    int local_owned = 0;
-    for (size_t i = 0; i < owned.size(); ++i) {
-      if (owned[i])
-        ++local_owned;
-    }
+    // The DOF holders are the owned vertices: every vertex on exactly one rank.
+    int local_owned = static_cast<int>(layout.GetNumDofHolder());
     int total_owned = 0;
     MPI_Allreduce(&local_owned, &total_owned, 1, MPI_INT, MPI_SUM,
                   MPI_COMM_WORLD);
@@ -74,10 +69,9 @@ TEST_CASE("MFEM vertex-scalar field adapter", "[mfem]")
     pcms::MFEMFieldFactory factory(pmesh, pfes, gf,
                                    pcms::detail::DeferredCartesian(), "mfem");
     auto field = factory.CreateField<pcms::Real>("data");
-    const auto& layout = field.GetLayout();
 
     auto host = field.GetDOFHolderDataHost().GetValues();
-    REQUIRE(static_cast<int>(host.extent(0)) == pmesh.GetNV());
+    REQUIRE(static_cast<int>(host.extent(0)) == pfes.GetTrueVSize());
     REQUIRE(host.extent(1) == 1);
 
     std::vector<pcms::Real> captured(host.extent(0));
@@ -97,11 +91,8 @@ TEST_CASE("MFEM vertex-scalar field adapter", "[mfem]")
         pcms::ValueBasis{}, pcms::MakeConstRank2View(in)));
 
     auto host2 = field.GetDOFHolderDataHost().GetValues();
-    auto owned = layout.GetOwnedHost();
     for (size_t v = 0; v < host2.extent(0); ++v) {
-      if (owned[v]) {
-        REQUIRE(host2(v, 0) == captured[v]);
-      }
+      REQUIRE(host2(v, 0) == captured[v]);
     }
   }
 

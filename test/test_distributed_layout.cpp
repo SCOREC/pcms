@@ -66,8 +66,6 @@ void CheckLayout(Omega_h::Mesh& mesh, const pcms::FunctionSpace& space,
   require(layout.IsDistributed(), label + ": layout is not distributed");
   require(n_owned <= n_local, label + ": more owned than local holders");
   require(layout.Size() == n_owned * nc, label + ": Size mismatch");
-  require(layout.HasGhosts() == (n_owned != n_local),
-          label + ": HasGhosts mismatch");
 
   // Every holder is owned by exactly one rank, and a ghosted mesh has ghosts.
   const long long n_owned_ll = n_owned;

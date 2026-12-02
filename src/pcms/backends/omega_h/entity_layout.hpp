@@ -21,7 +21,6 @@ public:
 
   int GetNumComponents() const override;
   LO GetNumDofHolder() const override;
-  [[nodiscard]] bool HasGhosts() const override;
   GO GetNumGlobalDofHolder() const override;
 
   GlobalIDView<HostMemorySpace> GetGidsHost() const override;

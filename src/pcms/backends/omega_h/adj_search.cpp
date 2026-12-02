@@ -51,7 +51,8 @@ OMEGA_H_INLINE void add_support_if_unvisited_and_within_cutoff(
   const Omega_h::Real* target_coords, const Omega_h::Reals& support_coords_view,
   const Omega_h::LO dim, Track& visited, Queue& queue, int& count,
   const bool is_build_csr_call, const Omega_h::LO start_counter,
-  Omega_h::Write<Omega_h::LO> support_idx)
+  Omega_h::Write<Omega_h::LO> support_idx,
+  const Kokkos::View<const LO*, DeviceMemorySpace>& site_numbering)
 {
   if (!visited.notVisited(candidate_id))
     return;
@@ -69,11 +70,17 @@ OMEGA_H_INLINE void add_support_if_unvisited_and_within_cutoff(
   const Omega_h::Real dist =
     pcms::distance_squared(target_coords, candidate_coords, dim);
   if (dist <= cutoff_distance) {
-    count++;
     queue.push_back(candidate_id);
+    const Omega_h::LO support = site_numbering.extent(0) == 0
+                                  ? candidate_id
+                                  : site_numbering(candidate_id);
+    if (support < 0) {
+      return;
+    }
+    count++;
     if (!is_build_csr_call) {
       const Omega_h::LO idx_count = count - 1;
-      support_idx[start_counter + idx_count] = candidate_id;
+      support_idx[start_counter + idx_count] = support;
     }
   }
 }
@@ -81,14 +88,14 @@ OMEGA_H_INLINE void add_support_if_unvisited_and_within_cutoff(
 // One pass of the breadth-first search of every query point: counts the
 // supports within each point's squared radius or, if !is_build_csr_call, also
 // writes them at the point's CSR offset.
-static void adjBasedSearch(Omega_h::Mesh& mesh, int site_dim,
-                           const Omega_h::Reals& target_coords, int seed_dim,
-                           Kokkos::View<const LO*, DeviceMemorySpace> seeds,
-                           Omega_h::Write<Omega_h::LO>& supports_ptr,
-                           Omega_h::Write<Omega_h::LO>& nSupports,
-                           Omega_h::Write<Omega_h::LO>& support_idx,
-                           Omega_h::Write<Omega_h::Real>& radii2,
-                           bool is_build_csr_call)
+static void adjBasedSearch(
+  Omega_h::Mesh& mesh, int site_dim, const Omega_h::Reals& target_coords,
+  int seed_dim, Kokkos::View<const LO*, DeviceMemorySpace> seeds,
+  Omega_h::Write<Omega_h::LO>& supports_ptr,
+  Omega_h::Write<Omega_h::LO>& nSupports,
+  Omega_h::Write<Omega_h::LO>& support_idx,
+  Omega_h::Write<Omega_h::Real>& radii2, bool is_build_csr_call,
+  Kokkos::View<const LO*, DeviceMemorySpace> site_numbering)
 {
   const int dim = mesh.dim();
   const int verts_per_elem = dim + 1;
@@ -125,7 +132,7 @@ static void adjBasedSearch(Omega_h::Mesh& mesh, int site_dim,
       const auto add = [&](const Omega_h::LO site) {
         add_support_if_unvisited_and_within_cutoff(
           site, cutoff, target, site_coords, dim, visited, queue, count,
-          is_build_csr_call, start_counter, support_idx);
+          is_build_csr_call, start_counter, support_idx, site_numbering);
       };
 
       // the sites of the seed's elements
@@ -168,7 +175,8 @@ SupportResults searchNeighbors(
   Omega_h::Mesh& mesh, int site_dim, const Omega_h::Reals& target_coords,
   int seed_dim, Kokkos::View<const LO*, DeviceMemorySpace> seeds,
   Omega_h::Real cutoffDistance, Omega_h::LO min_req_support,
-  Omega_h::LO max_allowed_support, bool adapt_radius)
+  Omega_h::LO max_allowed_support, bool adapt_radius,
+  Kokkos::View<const LO*, DeviceMemorySpace> site_numbering)
 {
   if ((site_dim != 0 && site_dim != mesh.dim()) ||
       (seed_dim != 0 && seed_dim != mesh.dim())) {
@@ -190,7 +198,7 @@ SupportResults searchNeighbors(
       "INFO: Fixed radius search *(disregarding required minimum "
       "support)*... \n");
     adjBasedSearch(mesh, site_dim, target_coords, seed_dim, seeds, supports_ptr,
-                   nSupports, supports_idx, radii2, true);
+                   nSupports, supports_idx, radii2, true, site_numbering);
   } else {
     pcms::detail::printInfo("INFO: Adaptive radius search... \n");
     // Cap the adaptation so targets that can never reach the required support
@@ -206,7 +214,8 @@ SupportResults searchNeighbors(
                               max_radius);
 
       adjBasedSearch(mesh, site_dim, target_coords, seed_dim, seeds,
-                     supports_ptr, nSupports, supports_idx, radii2, true);
+                     supports_ptr, nSupports, supports_idx, radii2, true,
+                     site_numbering);
       Kokkos::fence();
 
       // points without a seed have no supports at any radius
@@ -259,7 +268,7 @@ SupportResults searchNeighbors(
     total_supports, 0, "index of source supports of each target node");
 
   adjBasedSearch(mesh, site_dim, target_coords, seed_dim, seeds, supports_ptr,
-                 nSupports, supports_idx, radii2, false);
+                 nSupports, supports_idx, radii2, false, site_numbering);
 
   return SupportResults{read(supports_ptr).view(), read(supports_idx).view(),
                         radii2.view()};

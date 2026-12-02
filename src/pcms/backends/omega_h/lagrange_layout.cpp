@@ -108,11 +108,6 @@ LO OmegaHLagrangeLayout::GetNumDofHolder() const
   return num_owned_;
 }
 
-bool OmegaHLagrangeLayout::HasGhosts() const
-{
-  return num_owned_ != num_with_ghosts_;
-}
-
 GO OmegaHLagrangeLayout::GetNumGlobalDofHolder() const
 {
   return mesh_.nglobal_ents(EntityDimForOrder(order_, mesh_.dim()));
@@ -160,9 +155,10 @@ bool OmegaHLagrangeLayout::IsDistributed() const
 
 EntOffsetsArray OmegaHLagrangeLayout::GetEntOffsets() const
 {
-  return !HasGhosts() ? EntOffsetsWithGhosts()
-                      : pcms::detail::OwnedEntOffsets(EntOffsetsWithGhosts(),
-                                                      owned_indices_host_);
+  return num_owned_ == num_with_ghosts_
+           ? EntOffsetsWithGhosts()
+           : pcms::detail::OwnedEntOffsets(EntOffsetsWithGhosts(),
+                                           owned_indices_host_);
 }
 
 EntOffsetsArray OmegaHLagrangeLayout::EntOffsetsWithGhosts() const

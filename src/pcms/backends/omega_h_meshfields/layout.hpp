@@ -28,7 +28,6 @@ public:
   int GetNumComponents() const override;
   // nodes for standard lagrange FEM
   LO GetNumDofHolder() const override;
-  [[nodiscard]] bool HasGhosts() const override;
   GO GetNumGlobalDofHolder() const override;
 
   GlobalIDView<HostMemorySpace> GetGidsHost() const override;
@@ -36,7 +35,7 @@ public:
   EntOffsetsArray GetEntOffsets() const override;
 
   // returns true if the field layout is distributed: on several ranks it may
-  // hold ghost DOF holders in addition to the owned ones (see HasGhosts)
+  // hold ghost DOF holders in addition to the owned ones
   [[nodiscard]] bool IsDistributed() const override;
 
   int GetDimension() const override;

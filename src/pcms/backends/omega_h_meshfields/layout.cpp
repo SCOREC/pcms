@@ -288,11 +288,6 @@ LO MeshFieldsAdapterLayout::GetNumDofHolder() const
   return num_owned_;
 }
 
-bool MeshFieldsAdapterLayout::HasGhosts() const
-{
-  return num_owned_ != num_with_ghosts_;
-}
-
 GO MeshFieldsAdapterLayout::GetNumGlobalDofHolder() const
 {
   LO count = 0;
@@ -367,9 +362,10 @@ Omega_h::Mesh& MeshFieldsAdapterLayout::GetMesh() const
 
 EntOffsetsArray MeshFieldsAdapterLayout::GetEntOffsets() const
 {
-  return !HasGhosts() ? EntOffsetsWithGhosts()
-                      : pcms::detail::OwnedEntOffsets(EntOffsetsWithGhosts(),
-                                                      owned_indices_host_);
+  return num_owned_ == num_with_ghosts_
+           ? EntOffsetsWithGhosts()
+           : pcms::detail::OwnedEntOffsets(EntOffsetsWithGhosts(),
+                                           owned_indices_host_);
 }
 
 EntOffsetsArray MeshFieldsAdapterLayout::EntOffsetsWithGhosts() const

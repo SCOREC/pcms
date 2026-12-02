@@ -23,8 +23,8 @@ using EntOffsetsArray = std::array<size_t, ent_offsets_len>;
 // compact and in owned order. A distributed layout also holds ghost copies of
 // DOF holders other ranks own, for internal use (field storage, ghost
 // synchronization, element assembly): together they are the DOF holders with
-// ghosts, in mesh order. Only their ownership and the owned indices are exposed
-// here. For a layout without ghosts the two coincide (!HasGhosts()).
+// ghosts, in mesh order. The ghosts are not exposed here. For a layout without
+// ghosts the two coincide.
 class FieldLayout
 {
 public:
@@ -66,12 +66,8 @@ public:
     return GetNumComponents() * GetNumGlobalDofHolder();
   };
 
-  // True when the layout holds ghost DOF holders, i.e. owned order differs
-  // from the order with ghosts. Layouts that hold ghosts override it.
-  [[nodiscard]] virtual bool HasGhosts() const { return false; }
-
   // returns true if the field layout is distributed: on several ranks it may
-  // hold ghost DOF holders in addition to the owned ones (see HasGhosts)
+  // hold ghost DOF holders in addition to the owned ones
   [[nodiscard]] virtual bool IsDistributed() const = 0;
 
   virtual GlobalIDView<HostMemorySpace> GetGidsHost() const = 0;
@@ -161,11 +157,11 @@ private:
 ///        coordinates (the hint names the geometry the layout is on, which
 ///        verifies it, see OwnerHints).
 ///
-/// DOF holder i is the i-th entity of the layout's one populated entity
-/// dimension, so the hinted entity ids are i - (the first DOF holder of that
-/// dimension), i.e. 0, 1, ...
-/// @return the hint when the layout has a geometry, one DOF holder per entity
-///         of one dimension of it and no ghosts; an empty one otherwise
+/// DOF holder i is taken to be the i-th entity of the layout's one populated
+/// entity dimension, so the hinted entity ids are i - (the first DOF holder of
+/// that dimension), i.e. 0, 1, ... With ghosts that is only a guess.
+/// @return the hint when the layout has a geometry and one DOF holder per
+///         entity of one dimension of it; an empty one otherwise
 [[nodiscard]] OwnerHints DOFHolderOwners(const FieldLayout& layout);
 
 } // namespace pcms

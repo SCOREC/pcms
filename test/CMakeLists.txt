@@ -465,6 +465,7 @@ if(Catch2_FOUND)
       test_coordinate_transformation.cpp
       test_coordinate_metric.cpp
       test_embedding.cpp
+      test_periodic_geometry.cpp
       test_uniform_grid_adjoint.cpp
       test_point_rows.cpp)
   if(PCMS_ENABLE_POLYNOMIAL_RECONSTRUCTION)

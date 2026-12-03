@@ -52,7 +52,8 @@ ValueBasis NaturalCylindricalVector()
 }
 
 // The query points `data` bound through `map` on a grid of the map's target
-// system, [-10, 10] along every axis.
+// system, [-10, 10] along every axis but its periodic axes, which it spans
+// once from -length / 2.
 std::shared_ptr<const pcms::BoundPoints> BindThrough(
   const std::shared_ptr<const pcms::CoordinateMap>& map,
   const Kokkos::View<Real**, DeviceMemorySpace>& data,
@@ -62,6 +63,10 @@ std::shared_ptr<const pcms::BoundPoints> BindThrough(
   grid.bot_left = {-10.0, -10.0, -10.0};
   grid.edge_length = {20.0, 20.0, 20.0};
   grid.divisions = {1, 1, 1};
+  for (const auto& id : map->GetTargetCoordinateSystem()->PeriodicAxes()) {
+    grid.bot_left[id.axis] = -id.length / 2;
+    grid.edge_length[id.axis] = id.length;
+  }
   return pcms::CreateMappedSpace(
            pcms::CreateLagrangeSpace(pcms::uniform_grid::CreateGeometry(
                                        grid, map->GetTargetCoordinateSystem()),

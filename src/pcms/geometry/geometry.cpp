@@ -15,12 +15,13 @@ void CheckBindArguments(const Geometry& geometry,
 {
   const auto& query_system = coords.GetCoordinateSystem();
   const auto& system = geometry.GetCoordinateSystem();
-  if (!pcms::detail::SameCoordinateSystem(query_system, system)) {
-    throw pcms_error("Geometry::Bind: query coordinate system '" +
-                     std::string(query_system->Kind()) +
-                     "' is not the geometry's coordinate system '" +
-                     std::string(system->Kind()) +
-                     "'; bind the geometry of a mapped space "
+  if (!pcms::detail::SameChart(*query_system, *system)) {
+    throw pcms_error("Geometry::Bind: the query coordinate system " +
+                     pcms::detail::Label(*query_system) +
+                     " is not the geometry's coordinate system " +
+                     pcms::detail::Label(*system) +
+                     " (nor one whose periods are multiples of the "
+                     "geometry's); bind the geometry of a mapped space "
                      "(CreateMappedSpace) from one to the other");
   }
   if (policy.mode == OutOfBoundsMode::NEAREST_BOUNDARY &&
@@ -99,6 +100,12 @@ Quadrature Geometry::CreateQuadrature(const detail::QuadratureRule&) const
 {
   throw pcms_error("CreateQuadrature: this geometry has no quadrature of "
                    "that rule");
+}
+
+Real Geometry::DomainStart(int) const
+{
+  throw pcms_error("Bind: this geometry kind does not support periodic "
+                   "coordinate systems");
 }
 
 void detail::SumOverRanks(const Geometry& geometry, std::span<Real> values)

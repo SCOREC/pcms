@@ -6,7 +6,7 @@
 #include "pcms/utility/types.hpp"
 #include <Kokkos_Core.hpp>
 #include <memory>
-#include <optional>
+#include <span>
 #include <string_view>
 
 namespace pcms
@@ -55,6 +55,16 @@ private:
   Kokkos::View<const Real*, DeviceMemorySpace> volume_factor_;
 };
 
+/// @brief Points of a coordinate system that are one point: x and x + length
+///        along `axis`.
+struct PeriodicAxis
+{
+  int axis = 0;
+  Real length = 0;
+
+  [[nodiscard]] bool operator==(const PeriodicAxis&) const = default;
+};
+
 /// @brief A coordinate system: labels and closed forms, never data.
 ///
 /// A coordinate system says what its coordinates are (kind, dimension, periodic
@@ -73,12 +83,12 @@ public:
   ///         physical and natural components coincide
   [[nodiscard]] virtual bool IsOrthonormal() const noexcept = 0;
 
-  /// @return the period of coordinate `axis` if the system is periodic along
-  ///         it (a point and its image a period away are the same point)
-  [[nodiscard]] virtual std::optional<Real> Period(int axis) const noexcept
+  /// @return the periodic axes, along which Geometry::Bind reduces the points
+  ///         into the geometry's domain
+  [[nodiscard]] virtual std::span<const PeriodicAxis> PeriodicAxes()
+    const noexcept
   {
-    (void)axis;
-    return std::nullopt;
+    return {};
   }
 
   /// @return whether the coordinate system has a closed-form metric, so that

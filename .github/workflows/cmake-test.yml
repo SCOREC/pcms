@@ -418,6 +418,19 @@ jobs:
         cmake --build ${{github.workspace}}/examples/external-usage-example/build
         mpirun --oversubscribe -np 1 ${{github.workspace}}/examples/external-usage-example/build/pcms_test
 
+    # packages/bout and its examples against the install tree
+    - name: Build packages/bout
+      if: matrix.preset == 'full-static'
+      run: |
+        cmake \
+          -B ${{ runner.temp }}/build-bout \
+          -S ${{github.workspace}}/packages/bout \
+          -Dpcms_DIR=${{ runner.temp }}/build-pcms/install/lib/cmake/pcms \
+          -DCMAKE_PREFIX_PATH="${{ runner.temp }}/build-kokkos/install;${{ runner.temp }}/build-kokkos-kernels/install;${{ runner.temp }}/build-omega_h/install;${{ runner.temp }}/build-redev/install;${{ runner.temp }}/build-ADIOS2/install;${{ runner.temp }}/build-perfstubs/install;${{ runner.temp }}/build-meshFields/install;${{ runner.temp }}/build-units/install" \
+          -DCMAKE_CXX_COMPILER=`which mpicxx` \
+          -DPCMS_PETSC_LINK_STATIC=ON -DPETSC_DIR=${{ runner.temp }}/petsc -DPETSC_ARCH=ubuntu-kokkos
+        cmake --build ${{ runner.temp }}/build-bout
+
     # A core-only consumer of the install tree: pcms::pcms without Omega_h,
     # MeshFields or PETSc on its line (with the coupler built, redev brings
     # MPI and ADIOS2). In minimal, the consumer finds only Kokkos and MPI.

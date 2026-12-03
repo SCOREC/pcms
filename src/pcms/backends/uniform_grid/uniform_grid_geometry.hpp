@@ -165,6 +165,10 @@ protected:
   [[nodiscard]] Quadrature CreateQuadrature(
     const pcms::detail::QuadratureRule& rule) const override;
 
+  [[nodiscard]] pcms::detail::DescriptionKind DescribedKind() const override;
+
+  void Describe(pcms::detail::DescriptionWriter& writer) const override;
+
 private:
   /// @brief The tensor Gauss-Legendre rule of the cells, exact for
   ///        polynomials of degree `order` in each coordinate, before binding.

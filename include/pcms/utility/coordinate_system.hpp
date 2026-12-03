@@ -2,6 +2,7 @@
 #define PCMS_UTILITY_COORDINATE_SYSTEM_HPP
 
 #include "pcms/utility/arrays.hpp"
+#include "pcms/utility/detail/description.hpp"
 #include "pcms/utility/memory_spaces.hpp"
 #include "pcms/utility/types.hpp"
 #include <Kokkos_Core.hpp>
@@ -107,6 +108,18 @@ public:
     const CoordinateSystem& other) const noexcept = 0;
 
   virtual ~CoordinateSystem() = default;
+
+protected:
+  /// @return the kind's name and version in a description
+  /// @throws pcms_error unless the kind is describable
+  [[nodiscard]] virtual detail::DescriptionKind DescribedKind() const;
+
+  /// @brief Writes the arguments the system was created with
+  /// @throws pcms_error unless the kind is describable
+  virtual void Describe(detail::DescriptionWriter& writer) const;
+
+private:
+  friend struct detail::DescriptionAccess;
 };
 
 } // namespace pcms

@@ -9,6 +9,7 @@ set(PCMS_FIELD_HEADERS
         element_dispatch.hpp
         gid_permutation.hpp
         point_rows.hpp
+        described_space.hpp
         ../../../include/pcms/field/field_layout.hpp
         layout/empty.hpp
         ../../../include/pcms/field/out_of_bounds_policy.hpp
@@ -25,6 +26,7 @@ set(PCMS_FIELD_HEADERS
         ../../../include/pcms/field/differential_operator.hpp
         ../../../include/pcms/field/gradient_source.hpp
         ../../../include/pcms/field/detail/coordinate_map.hpp
+        ../../../include/pcms/field/detail/description.hpp
         ../../../include/pcms/field/detail/bound_coordinate_map.hpp
         ../../../include/pcms/field/detail/value_transform.hpp
         ../../../include/pcms/field/detail/field_factory.hpp

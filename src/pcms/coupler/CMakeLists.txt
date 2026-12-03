@@ -8,6 +8,7 @@ set(PCMS_COUPLER_HEADERS
         ../../../include/pcms/coupler/detail/field_layout_communicator.hpp
         ../../../include/pcms/coupler/detail/field_exchange_planner.hpp
         partition.hpp
+        description.hpp
         ../../../include/pcms/coupler/overlap_mask.hpp
         ../../../include/pcms/coupler/detail/global_communicator.hpp
 )
@@ -15,6 +16,7 @@ set(PCMS_COUPLER_HEADERS
 
 set(PCMS_COUPLER_SOURCES
         coupler.cpp
+        description.cpp
         field_layout_communicator.cpp
         field_exchange_planner.cpp
 )
@@ -46,6 +48,11 @@ target_link_libraries(pcms_coupler PUBLIC
 if(PCMS_ENABLE_OMEGA_H)
     target_link_libraries(pcms_coupler PRIVATE Omega_h::omega_h)
 endif()
+
+target_link_libraries(pcms_coupler
+        PRIVATE $<BUILD_LOCAL_INTERFACE:nlohmann_json::nlohmann_json>)
+# nvcc 12.1 cannot parse nlohmann-json's std::ranges specialization
+target_compile_definitions(pcms_coupler PRIVATE JSON_HAS_RANGES=0)
 
 if (PCMS_ENABLE_OMEGA_H_MESHFIELDS)
     target_link_libraries(pcms_coupler PRIVATE meshfields::meshfields)

@@ -26,8 +26,9 @@ Field<T> CreateField(const FieldFactory& factory, std::string name,
     throw pcms_error("pcms::xgc::CreateField: the factory was not "
                      "created by pcms::xgc::CreateFieldFactory");
   }
+  FieldMetadata metadata{.name = std::move(name)};
   return xgc_factory->CreateField<T>(
-    std::move(name),
+    std::move(metadata),
     std::make_unique<XGCFieldData<T>>(xgc_factory->GetXGCLayout(),
                                       std::move(basis), data, plane_comm));
 }

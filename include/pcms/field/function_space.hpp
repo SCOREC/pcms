@@ -101,31 +101,20 @@ public:
 
   ~FunctionSpace() noexcept override = default;
 
-  /// @throws pcms_error if the space is not owned by a std::shared_ptr
-  template <typename T>
-  [[nodiscard]] Function<T> CreateFunction(
-    std::string name = "", VarianceSignature variance = values::Scalar,
-    std::optional<ComponentScaling> scaling = std::nullopt) const;
-
-  /// @throws pcms_error if the space is not owned by a std::shared_ptr
-  template <typename T>
-  [[nodiscard]] Function<T> CreateFunction(
-    std::string name, VarianceSignature variance,
-    std::shared_ptr<const CoordinateSystem> system,
-    std::optional<ComponentScaling> scaling = std::nullopt) const;
-
-  /// @brief Creates a Function of scalar values.
-  /// @param metadata its name and duality
-  /// @throws pcms_error if the space is not owned by a std::shared_ptr
-  template <typename T>
-  [[nodiscard]] Function<T> CreateFunction(FieldMetadata metadata) const;
   /// @brief Creates a Function whose values are in `basis`; an unset system
-  ///        is the space's.
+  ///        is the space's, an unset scaling Physical on an orthonormal
+  ///        system.
+  /// @param metadata its name and duality
   /// @throws pcms_error if the space is not owned by a std::shared_ptr, or
   ///         the basis does not fit the space's number of components
   template <typename T>
-  [[nodiscard]] Function<T> CreateFunction(std::string name,
-                                           ValueBasis basis) const;
+  [[nodiscard]] Function<T> CreateFunction(FieldMetadata metadata,
+                                           ValueBasis basis = {}) const;
+
+  /// @brief CreateFunction with the metadata of a field named `name`.
+  template <typename T>
+  [[nodiscard]] Function<T> CreateFunction(std::string name = "",
+                                           ValueBasis basis = {}) const;
 
   // Expert API: wrap externally constructed field data into a Function for this
   // space. The space validates backend-specific field-data type and storage
@@ -133,7 +122,7 @@ public:
   /// @throws pcms_error if the space is not owned by a std::shared_ptr
   template <typename T>
   [[nodiscard]] Function<T> CreateFunction(
-    std::string name, std::unique_ptr<FieldData<T>> data) const;
+    FieldMetadata metadata, std::unique_ptr<FieldData<T>> data) const;
 
 protected:
   /// @brief The space's natural quadrature (GetQuadrature).
@@ -191,43 +180,16 @@ private:
 };
 
 template <typename T>
-Function<T> FunctionSpace::CreateFunction(
-  std::string name, VarianceSignature variance,
-  std::optional<ComponentScaling> scaling) const
-{
-  return CreateFunction<T>(std::move(name), variance, nullptr, scaling);
-}
-
-template <typename T>
-Function<T> FunctionSpace::CreateFunction(
-  std::string name, VarianceSignature variance,
-  std::shared_ptr<const CoordinateSystem> system,
-  std::optional<ComponentScaling> scaling) const
+Function<T> FunctionSpace::CreateFunction(FieldMetadata metadata,
+                                          ValueBasis basis) const
 {
   static_assert(detail::is_supported_field_type_v<T>,
                 "T is not a supported field type");
   auto owner = Owner();
-  ValueBasis basis = detail::MakeValueBasis(GetCoordinateSystem(), variance,
-                                            std::move(system), scaling);
-  detail::ValidateValueSemantics(basis, GetLayout()->GetNumComponents());
-  Field<T> field = std::get<Field<T>>(
-    CreateFieldImpl(detail::TypeEnumFromType<T>(), std::move(basis)));
-  return WrapFunction<T>(FieldMetadata{.name = std::move(name)},
-                         std::move(field.layout_), std::move(field.data_),
-                         std::move(owner));
-}
-
-template <typename T>
-Function<T> FunctionSpace::CreateFunction(FieldMetadata metadata) const
-{
-  static_assert(detail::is_supported_field_type_v<T>,
-                "T is not a supported field type");
-  auto owner = Owner();
-  ValueBasis basis = detail::MakeValueBasis(
-    GetCoordinateSystem(), values::Scalar, nullptr, std::nullopt);
-  detail::ValidateValueSemantics(basis, GetLayout()->GetNumComponents());
-  Field<T> field = std::get<Field<T>>(
-    CreateFieldImpl(detail::TypeEnumFromType<T>(), std::move(basis)));
+  Field<T> field = std::get<Field<T>>(CreateFieldImpl(
+    detail::TypeEnumFromType<T>(),
+    detail::CreationBasis(GetCoordinateSystem(),
+                          GetLayout()->GetNumComponents(), std::move(basis))));
   return WrapFunction<T>(std::move(metadata), std::move(field.layout_),
                          std::move(field.data_), std::move(owner));
 }
@@ -236,23 +198,13 @@ template <typename T>
 Function<T> FunctionSpace::CreateFunction(std::string name,
                                           ValueBasis basis) const
 {
-  static_assert(detail::is_supported_field_type_v<T>,
-                "T is not a supported field type");
-  auto owner = Owner();
-  if (basis.Rank() > 0 && basis.system == nullptr) {
-    basis.system = GetCoordinateSystem();
-  }
-  detail::ValidateValueSemantics(basis, GetLayout()->GetNumComponents());
-  Field<T> field = std::get<Field<T>>(
-    CreateFieldImpl(detail::TypeEnumFromType<T>(), std::move(basis)));
-  return WrapFunction<T>(FieldMetadata{.name = std::move(name)},
-                         std::move(field.layout_), std::move(field.data_),
-                         std::move(owner));
+  return CreateFunction<T>(FieldMetadata{.name = std::move(name)},
+                           std::move(basis));
 }
 
 template <typename T>
 Function<T> FunctionSpace::CreateFunction(
-  std::string name, std::unique_ptr<FieldData<T>> data) const
+  FieldMetadata metadata, std::unique_ptr<FieldData<T>> data) const
 {
   static_assert(detail::is_supported_field_type_v<T>,
                 "T is not a supported field type");
@@ -264,9 +216,8 @@ Function<T> FunctionSpace::CreateFunction(
                                  GetLayout()->GetNumComponents());
   Field<T> field =
     std::get<Field<T>>(CreateFieldImpl(FieldDataVariant{std::move(data)}));
-  return WrapFunction<T>(FieldMetadata{.name = std::move(name)},
-                         std::move(field.layout_), std::move(field.data_),
-                         std::move(owner));
+  return WrapFunction<T>(std::move(metadata), std::move(field.layout_),
+                         std::move(field.data_), std::move(owner));
 }
 
 } // namespace pcms

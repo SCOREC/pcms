@@ -57,7 +57,9 @@ std::string Repr(const ValueBasis& b)
   return "<pcms.ValueBasis " +
          (b.system ? std::string(b.system->Kind()) : std::string("None")) +
          " " +
-         (b.scaling == ComponentScaling::Physical ? "Physical" : "Natural") +
+         (!b.scaling                                 ? "unset"
+          : *b.scaling == ComponentScaling::Physical ? "Physical"
+                                                     : "Natural") +
          " " + Repr(b.variance) + ">";
 }
 
@@ -126,17 +128,16 @@ void bind_value_view_module(py::module& m)
   py::class_<ValueBasis>(
     m, "ValueBasis",
     "The basis a value's components are expressed in. The default is the "
-    "scalar basis.")
+    "scalar basis; vectors and tensors state their scaling.")
     .def(py::init([](const std::optional<Immutable<CoordinateSystem>>& system,
-                     ComponentScaling scaling, VarianceSignature variance,
-                     ValueKind kind) {
+                     std::optional<ComponentScaling> scaling,
+                     VarianceSignature variance, ValueKind kind) {
            return ValueBasis{.system = system ? system->ptr : nullptr,
                              .scaling = scaling,
                              .variance = variance,
                              .kind = kind};
          }),
-         py::arg("system") = py::none(),
-         py::arg("scaling") = ComponentScaling::Physical,
+         py::arg("system") = py::none(), py::arg("scaling") = py::none(),
          py::arg("variance") = VarianceSignature{},
          py::arg("kind") = ValueKind::Tensor)
     .def_property(

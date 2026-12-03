@@ -146,10 +146,11 @@ ClientState::HandleVariant RegisterField(
   // not the arbitrary adapter name given at creation.
   const XGCFieldFactory function_space(*registration.reverse_classification,
                                        registration.num_plane_nodes, name);
+  FieldMetadata metadata{.name = std::move(name)};
   auto field = function_space.template CreateField<T>(
-    std::move(name), std::make_unique<XGCFieldData<T>>(
-                       function_space.GetXGCLayout(), ValueBasis{},
-                       registration.data, registration.plane_comm));
+    std::move(metadata), std::make_unique<XGCFieldData<T>>(
+                           function_space.GetXGCLayout(), ValueBasis{},
+                           registration.data, registration.plane_comm));
   return ClientState::HandleVariant{
     app.AddField(std::move(field), participates)};
 }

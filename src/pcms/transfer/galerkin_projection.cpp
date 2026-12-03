@@ -62,8 +62,7 @@ Function<Real>& GalerkinProjection::InBasis(Function<Real>& scratch,
                                             const ValueBasis& basis) const
 {
   if (scratch.GetData().GetValueBasis() != basis) {
-    scratch = target_space_->CreateFunction<Real>("", basis.variance,
-                                                  basis.system, basis.scaling);
+    scratch = target_space_->CreateFunction<Real>("", basis);
   }
   return scratch;
 }

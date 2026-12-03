@@ -12,7 +12,7 @@ message(STATUS "MODULE PATH: ${CMAKE_MODULE_PATH}")
 
 # It searches in pcms_ROOT, pcms_DIR, or other standard paths
 find_package(pcms REQUIRED)
-# The example uses Omega_h (and the Omega_h backend header) and MPI directly;
+# The example uses Omega_h (the Omega_h backend header) and, through it, MPI;
 # PCMS links them privately, so link them here.
 find_package(Omega_h REQUIRED)
 find_package(MPI REQUIRED)

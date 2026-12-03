@@ -9,10 +9,10 @@ namespace py = pybind11;
 namespace pcms
 {
 
-// Defined in bind_runtime.cpp. initialize() brings up MPI/Kokkos/PETSc only if
-// they are not already running (e.g. an embedding application or another
-// pybind11 module such as PyOmega_h already owns them); finalize() tears
-// down only the pieces this module itself started.
+// Defined in bind_runtime.cpp. initialize() brings up the runtimes of a
+// ScopeGuard (MPI, Kokkos, PETSc) only if they are not already running (e.g.
+// an embedding application or another pybind11 module such as PyOmega_h
+// already owns them); finalize() tears down only what this module started.
 void initialize();
 void finalize();
 

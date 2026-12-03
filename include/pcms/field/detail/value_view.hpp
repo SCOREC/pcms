@@ -22,6 +22,19 @@ namespace pcms::detail
                    std::to_string(rank));
 }
 
+/// @return "" unless `a` and `b` have units that differ, else how they differ
+[[nodiscard]] inline std::string UnitsMismatch(const ValueBasis& a,
+                                               const ValueBasis& b)
+{
+  if (!a.units || !b.units || *a.units == *b.units) {
+    return "";
+  }
+  return ": units [" + a.units->ToString() + "] and [" + b.units->ToString() +
+         (SameDimensions(*a.units, *b.units)
+            ? "] differ in scale or offset, which this call does not convert"
+            : "] have different dimensions");
+}
+
 /// Gate for a tagged write: throws pcms_error unless the basis the caller
 /// claimed on the output view is the basis the callee is about to write.
 /// @param context callee name used to prefix the error message
@@ -34,7 +47,8 @@ inline void CheckWrittenValueBasis(const char* context,
   if (claimed != written) {
     throw pcms_error(std::string(context) +
                      ": the output view's declared value type/basis does not "
-                     "match the basis this call writes");
+                     "match the basis this call writes" +
+                     UnitsMismatch(claimed, written));
   }
 }
 
@@ -127,8 +141,8 @@ inline ValueBasis CreationBasis(
 /// orthonormal.
 /// @param stored basis of the differentiated values
 /// @param system coordinate system of the derivatives
-/// @return the stored basis with one covariant index appended; the parity is
-///         the stored basis's
+/// @return the stored basis with one covariant index appended and no units;
+///         the parity is the stored basis's
 /// @throws pcms_error if `system` is null, or if `stored` has rank above 0
 ///         and `stored` and `system` are not one Cartesian system (the
 ///         gradient of a rank-N field needs the coordinate system's
@@ -153,6 +167,7 @@ inline ValueBasis CreationBasis(
   basis.system = std::move(system);
   basis.variance = stored.variance.WithCovariantIndexAppended();
   basis.kind = ValueKind::Tensor;
+  basis.units.reset();
   return basis;
 }
 

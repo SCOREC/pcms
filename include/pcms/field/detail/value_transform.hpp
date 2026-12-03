@@ -34,18 +34,22 @@ struct ValueConversion
   bool flip = false;
   /// natural to physical components in the system of `out`
   bool to_physical = false;
+  /// units of `in` to those of `out`: x scale + offset
+  Real unit_scale = 1;
+  Real unit_offset = 0;
 
   [[nodiscard]] bool Identity() const noexcept
   {
-    return !to_natural && !pull_back && !flip && !to_physical;
+    return !to_natural && !pull_back && !flip && !to_physical &&
+           unit_scale == 1 && unit_offset == 0;
   }
 };
 
 /// @brief The conversion of values in `in` at points located in `located`
 ///        to the basis `out`.
 /// @param query the system of the level above `located`, or null
-/// @throws pcms_error if `in` and `out` differ in rank or parity, are
-///         coordinates that differ, have rank
+/// @throws pcms_error if `in` and `out` differ in rank or parity, have units
+///         of different dimensions, are coordinates that differ, have rank
 ///         above 1, are in a system other than `located` and `query` (or
 ///         `out` is in `located` and `in` in `query`), are vectors through a
 ///         map whose Jacobian is not square, or need the metric of a system
@@ -73,7 +77,8 @@ using MetricView = BoundCoordinateSystem::MetricView;
 ///        plan.to_physical
 /// @param from values, as many blocks of the components of a value as `to`;
 ///        `to` may be its storage when both have as many components
-/// @throws pcms_error if the shapes do not match
+/// @throws pcms_error if the shapes do not match, or if `transpose` and the
+///        units have an offset
 void ApplyConversion(
   const ValueConversion& plan, JacobianView jacobian,
   JacobianView jacobian_inverse, const MetricFactors& in_metric,

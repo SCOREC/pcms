@@ -5,7 +5,7 @@ spack:
   specs:
   # The pcms recipe defines the dependencies; the CI builds pcms itself and
   # installs only the dependencies of this spec.
-  - pcms@develop +cuda cuda_arch=80 +python +petsc ^omega-h+exodus ^kokkos+cuda_lambda
+  - pcms@develop +cuda cuda_arch=80 +python +petsc +units ^omega-h+exodus ^kokkos+cuda_lambda ^units-llnl+shared
   # Tools the CI uses that are not link or run dependencies of pcms
   - cmake
   - ninja

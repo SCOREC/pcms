@@ -116,6 +116,9 @@ public:
     if (basis.scaling) {
       node["scaling"] = Name(ScalingNames, *basis.scaling);
     }
+    if (basis.units) {
+      node["units"] = basis.units->ToString();
+    }
     return node;
   }
 
@@ -475,6 +478,9 @@ void NodeReader::operator()(Key key, ValueBasis& value)
   }
   value.parity =
     FromName(ParityNames, reader.At("parity"), reader.Path("parity"));
+  if (reader.Has("units")) {
+    value.units = Units::Parse(reader.At("units").get<std::string>());
+  }
   reader.Finish();
 }
 
@@ -553,8 +559,20 @@ void Compare(const Json& root, const Json& a, const Json& b,
     }
     return;
   }
+  // units where both have them, as units; unset matches any
+  if (a.contains("units") && b.contains("units")) {
+    const auto client = Units::Parse(a.at("units").get<std::string>());
+    const auto server = Units::Parse(b.at("units").get<std::string>());
+    if (!(client == server)) {
+      throw pcms_error("the function differs from the server's at " + path +
+                       ".units" +
+                       UnitsMismatch(ValueBasis{.units = client},
+                                     ValueBasis{.units = server}));
+    }
+  }
   const auto skipped = [&](const std::string& key) {
-    return key == "extra" || key == "offset" || (!sizes && key == "shape");
+    return key == "extra" || key == "offset" || key == "units" ||
+           (!sizes && key == "shape");
   };
   for (const auto& item : a.items()) {
     if (!skipped(item.key()) && !b.contains(item.key())) {

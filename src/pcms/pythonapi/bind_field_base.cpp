@@ -443,14 +443,16 @@ void bind_create_field_module(py::module& m)
       [](const Immutable<FunctionSpace>& self, std::string name,
          VarianceSignature variance,
          const std::optional<Immutable<CoordinateSystem>>& system,
-         std::optional<ComponentScaling> scaling) {
+         std::optional<ComponentScaling> scaling, std::optional<Units> units) {
         return self.ptr->CreateFunction<Real>(
           std::move(name), {.system = system ? system->ptr : nullptr,
                             .scaling = scaling,
-                            .variance = variance});
+                            .variance = variance,
+                            .units = std::move(units)});
       },
       py::arg("name") = "", py::arg("variance") = values::Scalar,
       py::arg("system") = py::none(), py::arg("scaling") = py::none(),
+      py::arg("units") = py::none(),
       "Create a Function in this space. Vector and tensor values are in "
       "`system`'s basis (default: this space's coordinate system), with "
       "`scaling` required when that system admits both scalings.")

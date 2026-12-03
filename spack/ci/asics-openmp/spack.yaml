@@ -5,7 +5,7 @@ spack:
   specs:
   # The pcms recipe defines the dependencies; the CI builds pcms itself and
   # installs only the dependencies of this spec.
-  - pcms@develop +python +petsc ^omega-h+exodus ^kokkos+serial+openmp
+  - pcms@develop +python +petsc +units ^omega-h+exodus ^kokkos+serial+openmp ^units-llnl+shared
   # Tools the CI uses that are not link or run dependencies of pcms
   - cmake
   - ninja

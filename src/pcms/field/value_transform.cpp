@@ -1,4 +1,5 @@
 #include "pcms/field/detail/value_transform.hpp"
+#include "pcms/field/units.hpp"
 #include "pcms/geometry/bound_points.hpp"
 #include "pcms/geometry/geometry.hpp"
 #include "pcms/utility/assert.hpp"
@@ -48,6 +49,21 @@ ValueConversion PlanConversion(const ValueBasis& in, const ValueBasis& out,
                                const CoordinateSystem* query)
 {
   ValueConversion plan{in, out};
+  if (in.units && out.units && !(*in.units == *out.units)) {
+    if (!SameDimensions(*in.units, *out.units)) {
+      throw pcms_error("ConvertValues: units [" + in.units->ToString() +
+                       "] and [" + out.units->ToString() +
+                       "] have different dimensions");
+    }
+    plan.unit_offset = ConvertUnits(0, *in.units, *out.units);
+    plan.unit_scale = ConvertUnits(1, *in.units, *out.units) - plan.unit_offset;
+  }
+  // `in` and `out` compared without their units
+  const auto same = [&] {
+    ValueBasis a = in;
+    a.units = out.units;
+    return a == out;
+  };
   if (in.Rank() != out.Rank()) {
     throw pcms_error("ConvertValues: values of rank " +
                      std::to_string(in.Rank()) +
@@ -59,7 +75,7 @@ ValueConversion PlanConversion(const ValueBasis& in, const ValueBasis& out,
                      "re-expressed as each other");
   }
   if (in.Rank() == 0) {
-    if (in != out) {
+    if (!same()) {
       throw pcms_error("ConvertValues: coordinates are points of one "
                        "coordinate system and are never converted");
     }
@@ -69,7 +85,7 @@ ValueConversion PlanConversion(const ValueBasis& in, const ValueBasis& out,
   const bool in_query = !in_located && query != nullptr && *in.system == *query;
   if (!in_located && !in_query) {
     // values in another coordinate system pass through
-    if (in == out) {
+    if (same()) {
       return plan;
     }
     throw pcms_error("ConvertValues: values in " + Kind(*in.system) +
@@ -86,7 +102,7 @@ ValueConversion PlanConversion(const ValueBasis& in, const ValueBasis& out,
                      "query system only");
   }
   if (in.Rank() > 1) {
-    if (!plan.pull_back && in == out) {
+    if (!plan.pull_back && same()) {
       return plan;
     }
     throw pcms_error("ConvertValues: values of rank " +
@@ -378,10 +394,10 @@ void InvertEach(JacobianView m, Kokkos::View<Real***, DeviceMemorySpace> out)
     });
 }
 
-// to = from at the rows.
+// to = from scale + offset at the rows.
 void CopyRows(Kokkos::View<const LO*, DeviceMemorySpace> rows, bool all_rows,
               Rank2View<const Real, DeviceMemorySpace> from,
-              Rank2View<Real, DeviceMemorySpace> to)
+              Rank2View<Real, DeviceMemorySpace> to, Real scale, Real offset)
 {
   const auto num_rows =
     static_cast<int64_t>(all_rows ? from.extent(0) : rows.extent(0));
@@ -391,7 +407,7 @@ void CopyRows(Kokkos::View<const LO*, DeviceMemorySpace> rows, bool all_rows,
       {0, 0}, {num_rows, static_cast<int64_t>(from.extent(1))}),
     KOKKOS_LAMBDA(const int64_t i, const int64_t c) {
       const LO p = all_rows ? static_cast<LO>(i) : rows(i);
-      to(p, c) = from(p, c);
+      to(p, c) = from(p, c) * scale + offset;
     });
 }
 
@@ -418,12 +434,18 @@ void ApplyConversion(
     throw pcms_error("ConvertValues: the input and output have numbers of "
                      "components that do not match");
   }
+  if (transpose && plan.unit_offset != 0) {
+    throw pcms_error("ConvertValues: units [" + plan.in.units->ToString() +
+                     "] and [" + plan.out.units->ToString() +
+                     "] differ by an offset, which has no transpose");
+  }
   const bool all_rows = !rows.has_value();
   const auto indices =
     rows.value_or(Kokkos::View<const LO*, DeviceMemorySpace>{});
-  if (plan.Identity()) {
-    if (from.data_handle() != to.data_handle()) {
-      CopyRows(indices, all_rows, from, to);
+  const bool units = plan.unit_scale != 1 || plan.unit_offset != 0;
+  if (!plan.to_natural && !plan.pull_back && !plan.flip && !plan.to_physical) {
+    if (units || from.data_handle() != to.data_handle()) {
+      CopyRows(indices, all_rows, from, to, plan.unit_scale, plan.unit_offset);
     }
     return;
   }
@@ -440,6 +462,9 @@ void ApplyConversion(
         all_rows, from, to, transpose);
     });
   });
+  if (units) {
+    CopyRows(indices, all_rows, to, to, plan.unit_scale, plan.unit_offset);
+  }
 }
 
 MetricFactors ComputeMetricFactors(

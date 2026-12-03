@@ -18,6 +18,7 @@
 #include "pcms/utility/types.hpp"
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <variant>
 #include <string>
@@ -42,14 +43,20 @@ public:
   ///        points
   /// @param geometry the geometry the space is on: the evaluator source's,
   ///        when there is one
+  /// @param natural the space's quadrature on a geometry (GetQuadrature), or
+  ///        empty for a space without one
   /// @throws pcms_error if `geometry` is null or is not the evaluator
   ///         source's geometry
-  explicit FunctionSpace(std::shared_ptr<const FieldLayout> layout,
-                         std::shared_ptr<const PointEvaluatorFactory> evaluator,
-                         std::shared_ptr<const Geometry> geometry)
+  explicit FunctionSpace(
+    std::shared_ptr<const FieldLayout> layout,
+    std::shared_ptr<const PointEvaluatorFactory> evaluator,
+    std::shared_ptr<const Geometry> geometry,
+    std::function<Quadrature(const std::shared_ptr<const Geometry>&)> natural =
+      {})
     : layout_(std::move(layout)),
       evaluator_(std::move(evaluator)),
-      geometry_(std::move(geometry))
+      geometry_(std::move(geometry)),
+      natural_(std::move(natural))
   {
     if (geometry_ == nullptr) {
       throw pcms_error("FunctionSpace: the geometry must not be null");
@@ -79,16 +86,14 @@ public:
     return geometry_->GetCoordinateSystem();
   }
 
+  /// @return the DOF holders' positions in the geometry's coordinate system
+  [[nodiscard]] CoordinateView<DeviceMemorySpace> GetDOFHolderCoordinates()
+    const;
+
   /// @brief The space's natural quadrature on its geometry, which
   ///        should be exact for the product of two functions in this space
   /// @throws pcms_error if the space has none
-  [[nodiscard]] const Quadrature& GetQuadrature() const
-  {
-    if (!quadrature_) {
-      quadrature_ = CreateQuadrature();
-    }
-    return *quadrature_;
-  }
+  [[nodiscard]] const Quadrature& GetQuadrature() const;
 
   /// @return whether the space's evaluator source supports `op`
   [[nodiscard]] bool Supports(DifferentialOperator op) const noexcept override;
@@ -125,14 +130,6 @@ public:
     FieldMetadata metadata, std::unique_ptr<FieldData<T>> data) const;
 
 protected:
-  /// @brief The space's natural quadrature (GetQuadrature).
-  /// @throws pcms_error unless the kind overrides it
-  [[nodiscard]] virtual Quadrature CreateQuadrature() const
-  {
-    throw pcms_error("FunctionSpace::GetQuadrature: this space has no "
-                     "quadrature");
-  }
-
   /// @brief Creates the data of a field of this space.
   /// @throws pcms_error for an invalid storage_type
   [[nodiscard]] virtual FieldDataVariant CreateFieldData(
@@ -169,6 +166,8 @@ private:
                        std::move(space));
   }
 
+  [[nodiscard]] std::shared_ptr<const BoundPoints> BindDOFHolders() const;
+
   FieldVariant CreateFieldImpl(Type storage_type, ValueBasis basis) const;
 
   FieldVariant CreateFieldImpl(FieldDataVariant data) const;
@@ -176,7 +175,13 @@ private:
   std::shared_ptr<const FieldLayout> layout_;
   std::shared_ptr<const PointEvaluatorFactory> evaluator_;
   std::shared_ptr<const Geometry> geometry_;
+  std::function<Quadrature(const std::shared_ptr<const Geometry>&)> natural_;
   mutable std::optional<Quadrature> quadrature_;
+  // The DOF holders bound through the geometry's parameter map, if it has
+  // one, bound once, lazily; the space is const and shared, hence the
+  // once_flag. These are the mutable members and they are a cache.
+  mutable std::once_flag holders_once_;
+  mutable std::shared_ptr<const BoundPoints> holders_;
 };
 
 template <typename T>

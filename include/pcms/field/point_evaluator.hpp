@@ -9,6 +9,7 @@
 #include "pcms/field/value_view.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/arrays.hpp"
+#include "pcms/utility/detail/arrays.hpp"
 #include "pcms/utility/memory_spaces.hpp"
 #include "pcms/utility/types.hpp"
 #include <Kokkos_Core.hpp>
@@ -344,16 +345,30 @@ private:
     }
     const bool convert = Conversion(caller, native, basis);
     CheckArguments(caller, functional, values.GetValues(), basis);
+    // the rows this evaluator fills load no DOFs
+    auto rows = values.GetValues();
+    Kokkos::View<T**, DeviceMemorySpace> masked;
+    if constexpr (std::is_same_v<LayoutPolicy,
+                                 detail::default_layout_for_memory_space_t<
+                                   DeviceMemorySpace>>) {
+      if (const auto filled = FilledPoints(); filled.extent(0) > 0) {
+        masked = Kokkos::View<T**, DeviceMemorySpace>(
+          Kokkos::view_alloc(Kokkos::WithoutInitializing, "transpose_masked"),
+          rows.extent(0), rows.extent(1));
+        detail::CopyDeviceRank2ViewToDeviceView(masked, rows);
+        detail::FillRows(MakeRank2View(masked), filled, T{0});
+        rows = MakeConstRank2View(masked);
+      }
+    }
     if (!convert) {
-      EvaluateTransposeImpl(values.GetValues(), functional, beta);
+      EvaluateTransposeImpl(rows, functional, beta);
     } else if constexpr (Converts) {
-      const auto in = Buffer(values.extent(0),
-                             NativeColumns(native, basis, values.GetValues()));
+      const auto in =
+        Buffer(rows.extent(0), NativeColumns(native, basis, rows));
       // the conversion writes the found rows only
       detail::FillRows(in, bound_->MissingPoints(), Real{0});
       detail::ConvertValuesTranspose(
-        *bound_,
-        ValueView<const Real, DeviceMemorySpace>(basis, values.GetValues()),
+        *bound_, ValueView<const Real, DeviceMemorySpace>(basis, rows),
         ValueView<Real, DeviceMemorySpace>(native, in));
       EvaluateTransposeImpl(Rank2View<const Real, DeviceMemorySpace>(in),
                             functional, beta);

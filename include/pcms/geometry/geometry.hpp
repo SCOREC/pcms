@@ -18,7 +18,8 @@
 namespace pcms
 {
 
-class FieldLayout; // pcms/field/field_layout.hpp
+class CoordinateMap; // pcms/field/coordinate_map.hpp
+class FieldLayout;   // pcms/field/field_layout.hpp
 
 /// @brief Options of the containing-cell search a geometry builds.
 struct SearchOptions
@@ -76,6 +77,14 @@ public:
   [[nodiscard]] virtual const std::shared_ptr<const CoordinateSystem>&
   GetCoordinateSystem() const noexcept = 0;
 
+  /// @return the map from the geometry's parameter system to its coordinate
+  ///         system, or null; Bind through it locates the points directly
+  [[nodiscard]] virtual std::shared_ptr<const CoordinateMap> GetParameterMap()
+    const noexcept
+  {
+    return nullptr;
+  }
+
   /// @return whether Bind accepts OutOfBoundsMode::NEAREST_BOUNDARY
   [[nodiscard]] virtual bool SupportsNearestBoundary() const noexcept
   {
@@ -84,8 +93,9 @@ public:
 
   /// @brief Localizes physical query points, reduced into the geometry's
   ///        domain along the periodic axes of its coordinate system.
-  /// @param coords query points, in GetCoordinateSystem(); may be released
-  ///        after
+  /// @param coords query points, in GetCoordinateSystem() or, for a geometry
+  ///        with a parameter map, in its source system (located without a
+  ///        search); may be released after
   /// @param policy what to do with points outside the geometry
   /// @return BoundPoints for the evaluator sources on this geometry
   /// @throws pcms_error if the query coordinate system is not
@@ -172,6 +182,16 @@ protected:
   /// @return the BoundPoints of the kind, or of the geometry it forwards to
   [[nodiscard]] virtual std::shared_ptr<BoundPoints> BindImpl(
     const BindRequest& request) const = 0;
+
+  /// @brief The metric and volume factor at `bound`'s points in this
+  ///        geometry's parameter coordinates, when they are not its coordinate
+  ///        system's.
+  /// @return null (default) for the coordinate system's
+  [[nodiscard]] virtual std::unique_ptr<BoundCoordinateSystem> ParameterMetric(
+    const BoundPoints& /*bound*/) const
+  {
+    return nullptr;
+  }
 
   /// @brief Binds `request` on `inner`: a geometry over another forwards its
   ///        mapped points there, with its level appended.

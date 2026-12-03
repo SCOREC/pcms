@@ -107,7 +107,7 @@ struct BindRequest
 /// The arrays are allocated with a capacity, the number of points of the
 /// largest bind they have held, and the accessors return the views of their
 /// first NumPoints() (or found, or missing) entries.
-class BoundPoints
+class BoundPoints : public std::enable_shared_from_this<BoundPoints>
 {
 public:
   /// @return the geometry the points were bound on (the top of the chain;
@@ -270,8 +270,10 @@ private:
   Kokkos::View<const bool*, DeviceMemorySpace> levels_found_;
   // the found query points, ascending, followed by the missing ones
   Kokkos::View<LO*, DeviceMemorySpace> point_indices_;
-  // per level, then this geometry's; the parameter metric last
+  // per level, then this geometry's
   mutable std::vector<std::shared_ptr<ChartMetric>> charts_;
+  // the top geometry's ParameterMetric, or Chart(0)
+  mutable std::shared_ptr<ChartMetric> parameter_;
 };
 
 inline const std::vector<BindLevel>& detail::Levels(

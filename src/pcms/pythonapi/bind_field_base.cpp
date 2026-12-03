@@ -355,6 +355,23 @@ void bind_create_field_module(py::module& m)
       py::arg("op") = DifferentialOperator::Value,
       "Evaluate the values of a scalar function at the located points into a "
       "writeable C-contiguous float64 array (num_points × num_components)")
+    .def(
+      "evaluate",
+      [](QueryPoints& self, const Function<Real>& function,
+         DifferentialOperator op) {
+        return CopyToPython(self.Evaluate(function, op));
+      },
+      py::arg("function"), py::arg("op") = DifferentialOperator::Value,
+      "`op` of the function at the located points, a ValueView")
+    .def(
+      "create_output",
+      [](QueryPoints& self, const Function<Real>& function,
+         DifferentialOperator op) {
+        return CopyToPython(self.CreateOutput(function, op));
+      },
+      py::arg("function"), py::arg("op") = DifferentialOperator::Value,
+      "Zeros shaped and tagged as the output of evaluate(function, output, "
+      "op); a locate() that changes the number of points needs a new one")
     .def_property_readonly(
       "bound",
       [](const QueryPoints& self) -> std::optional<Immutable<BoundPoints>> {
@@ -401,6 +418,19 @@ void bind_create_field_module(py::module& m)
     "Evaluate the values of a scalar function at the points of a "
     "CoordinateView into a writeable C-contiguous float64 array; binds the "
     "points on every call (use QueryPoints for repeated evaluation)");
+  m.def(
+    "evaluate",
+    [](const Function<Real>& function, const PyCoordinateView& points,
+       DifferentialOperator op, OutOfBoundsPolicy policy) {
+      auto device = CopyCoordinatesToDevice(points);
+      return CopyToPython(Evaluate(function, device.view, op, policy));
+    },
+    py::arg("function"), py::arg("points"),
+    py::arg("op") = DifferentialOperator::Value,
+    py::arg("policy") = OutOfBoundsPolicy{},
+    "`op` of the function at the points of a CoordinateView, a ValueView; "
+    "binds the points on every call (use QueryPoints for repeated "
+    "evaluation)");
 
   m.def(
     "gradient",

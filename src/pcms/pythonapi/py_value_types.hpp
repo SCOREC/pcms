@@ -120,6 +120,13 @@ PyValueView ToPyValueView(const ValueView<Element, MemorySpace, Layout>& view,
   return PyValueView{view.GetBasis(), ViewToNumpy(view.GetValues(), owner)};
 }
 
+// Python copy of values pcms created: a writeable array owning its memory.
+inline PyValueView CopyToPython(
+  const ValueView<Real, DeviceMemorySpace>& values)
+{
+  return PyValueView{values.GetBasis(), ToNumpy(values.GetValues())};
+}
+
 /// @brief Read-only NumPy array over device point indices.
 /// @param indices indices to expose
 /// @param owner Python object that keeps `indices` alive

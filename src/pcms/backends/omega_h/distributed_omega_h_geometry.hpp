@@ -74,6 +74,18 @@ private:
   Omega_h::Mesh& mesh_;
 };
 
+/**
+ * The distributed geometry over `local`, the geometry of this rank's part of a
+ * partitioned mesh. CreateGeometry returns one for a partitioned mesh.
+ * Collective.
+ * \param grid_divisions cells per axis of the grid routing points to ranks;
+ *        0 derives it from the global element count. The same on every rank.
+ * \throws pcms_error if `local` is not an Omega_h geometry
+ */
+[[nodiscard]] std::shared_ptr<const DistributedGeometry>
+CreateDistributedGeometry(std::shared_ptr<const Geometry> local,
+                          LO grid_divisions = 0);
+
 } // namespace pcms::omega_h
 
 #endif // PCMS_BACKENDS_OMEGA_H_DISTRIBUTED_OMEGA_H_GEOMETRY_HPP

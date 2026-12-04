@@ -12,8 +12,7 @@ namespace pcms
 /**
  * Evaluates `local_source` over the whole decomposition of `geometry`: bind
  * the query points on `geometry` (collective) and evaluate fields of the local
- * source as usual; evaluation is collective too. The fields' ghost values must
- * be synchronized.
+ * source as usual; evaluation is collective too.
  * \param local_source an evaluator source on geometry's local geometry, e.g.
  *        a space created on it
  * \throws pcms_error if either is null or `local_source` is not on the local

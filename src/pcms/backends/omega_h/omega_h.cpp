@@ -1,4 +1,5 @@
 #include "pcms/backends/omega_h/omega_h.hpp"
+#include "pcms/backends/omega_h/distributed_omega_h_geometry.hpp"
 #include "pcms/backends/omega_h/entity_layout.hpp"
 #include "pcms/backends/omega_h/omega_h_geometry.hpp"
 #include "pcms/backends/point_cloud/geometry.hpp"
@@ -7,12 +8,28 @@
 namespace pcms::omega_h
 {
 
+namespace
+{
+
+// `local` wrapped in a distributed geometry if its mesh is partitioned, else
+// `local`.
+std::shared_ptr<const Geometry> WrapIfPartitioned(
+  std::shared_ptr<const OmegaHGeometry> local)
+{
+  if (local->GetMesh().comm()->size() > 1) {
+    return CreateDistributedGeometry(std::move(local));
+  }
+  return local;
+}
+
+} // namespace
+
 std::shared_ptr<const Geometry> CreateGeometry(
   Omega_h::Mesh& mesh, std::shared_ptr<const CoordinateSystem> system,
   OmegaHGeometryOptions options)
 {
-  return std::make_shared<OmegaHGeometry>(mesh, std::move(system),
-                                          std::move(options));
+  return WrapIfPartitioned(std::make_shared<OmegaHGeometry>(
+    mesh, std::move(system), std::move(options)));
 }
 
 std::shared_ptr<const Geometry> CreateGeometry(
@@ -20,8 +37,9 @@ std::shared_ptr<const Geometry> CreateGeometry(
   std::shared_ptr<Omega_h::Library> library,
   std::shared_ptr<const CoordinateSystem> system, OmegaHGeometryOptions options)
 {
-  return std::make_shared<OmegaHGeometry>(
-    std::move(mesh), std::move(library), std::move(system), std::move(options));
+  return WrapIfPartitioned(
+    std::make_shared<OmegaHGeometry>(std::move(mesh), std::move(library),
+                                     std::move(system), std::move(options)));
 }
 
 std::shared_ptr<const Geometry> CreatePointCloudGeometry(
@@ -32,8 +50,8 @@ std::shared_ptr<const Geometry> CreatePointCloudGeometry(
     throw pcms_error("pcms::omega_h::CreatePointCloudGeometry: the "
                      "geometry must not be null");
   }
-  auto mesh_geometry =
-    std::dynamic_pointer_cast<const OmegaHGeometry>(std::move(geometry));
+  auto mesh_geometry = std::dynamic_pointer_cast<const OmegaHGeometry>(
+    pcms::detail::UnwrapIfDistributed(std::move(geometry)));
   if (mesh_geometry == nullptr) {
     throw pcms_error("pcms::omega_h::CreatePointCloudGeometry: the "
                      "geometry must be an Omega_h geometry");

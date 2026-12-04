@@ -3,7 +3,6 @@ set(
         ../../../include/pcms/geometry/geometry.hpp
         ../../../include/pcms/geometry/bound_points.hpp
         ../../../include/pcms/geometry/supports.hpp
-        ../../../include/pcms/geometry/distributed_geometry.hpp
         ../../../include/pcms/geometry/detail/bound_points.hpp
         ../../../include/pcms/geometry/detail/geometry.hpp
 )
@@ -13,6 +12,7 @@ set(
         geometry.cpp
         bound_points.cpp
         distributed_geometry.cpp
+        distributed_geometry.hpp
         distributed_binding.hpp
         distributed_routing_plan.hpp
         owner_routing.hpp

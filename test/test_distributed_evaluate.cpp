@@ -12,8 +12,8 @@
 #include "pcms/backends/omega_h/omega_h.hpp"
 #include "pcms/backends/omega_h/omega_h_geometry.hpp"
 #include "pcms/field/field.hpp"
-#include "pcms/field/distributed_evaluator.hpp"
 #include "pcms/geometry/distributed_binding.hpp"
+#include "pcms/geometry/distributed_geometry.hpp"
 #include "pcms/field/field_data.hpp"
 #include "pcms/field/function_spaces.hpp"
 #include "pcms/field/query_points.hpp"
@@ -93,12 +93,17 @@ struct Geometries
   std::shared_ptr<const pcms::DistributedGeometry> distributed;
 };
 
+// The geometry CreateGeometry gives a partitioned mesh, and its local part.
 Geometries MakeGeometries(Omega_h::Mesh& mesh)
 {
-  auto local = std::dynamic_pointer_cast<const pcms::omega_h::OmegaHGeometry>(
+  auto distributed = std::dynamic_pointer_cast<const pcms::DistributedGeometry>(
     pcms::omega_h::CreateGeometry(mesh,
                                   pcms::csys::CreateCartesian(mesh.dim())));
-  auto distributed = pcms::omega_h::CreateDistributedGeometry(local);
+  require(distributed != nullptr,
+          "CreateGeometry did not distribute a partitioned mesh");
+  auto local = std::dynamic_pointer_cast<const pcms::omega_h::OmegaHGeometry>(
+    distributed->GetLocalGeometry());
+  require(local != nullptr, "the local geometry is not an Omega_h geometry");
   return {std::move(local), std::move(distributed)};
 }
 
@@ -154,8 +159,7 @@ void check_agrees_with_serial(Omega_h::Mesh& mesh, const Geometries& g,
 {
   const auto comm = mesh.comm();
   auto local_space = MakeSpace(g.local, order);
-  auto space = MakeSpace(g.local, order);
-  const auto source = pcms::CreateDistributedEvaluator(g.distributed, space);
+  auto space = MakeSpace(g.distributed, order);
   auto local_field = local_space->CreateFunction<Real>();
   auto field = space->CreateFunction<Real>();
   SetLinearField(local_field.GetData(), *local_space->GetLayout());
@@ -170,7 +174,7 @@ void check_agrees_with_serial(Omega_h::Mesh& mesh, const Geometries& g,
     SerialReference(*local_space, local_field, coords.view);
 
   const auto bound = g.distributed->Bind(coords.view);
-  auto evaluator = source->CreatePointEvaluator<Real>(bound);
+  auto evaluator = space->CreatePointEvaluator<Real>(bound);
   const auto got = EvaluateToHost(*evaluator, field, n_points);
 
   LO n_compared = 0, n_not_local = 0, n_mismatch = 0, n_bad = 0;
@@ -235,8 +239,7 @@ void check_boundary_arbitration(Omega_h::Mesh& mesh, const Geometries& g)
   const auto comm = mesh.comm();
   const int nranks = comm->size();
   auto local_space = MakeSpace(g.local, 0);
-  auto space = MakeSpace(g.local, 0);
-  const auto source = pcms::CreateDistributedEvaluator(g.distributed, space);
+  auto space = MakeSpace(g.distributed, 0);
   auto local_field = local_space->CreateFunction<Real>();
   auto field = space->CreateFunction<Real>();
   SetLinearField(local_field.GetData(), *local_space->GetLayout());
@@ -251,7 +254,7 @@ void check_boundary_arbitration(Omega_h::Mesh& mesh, const Geometries& g)
     SerialReference(*local_space, local_field, coords.view);
   const auto bound = g.distributed->Bind(coords.view);
   const auto got =
-    EvaluateToHost(*source->CreatePointEvaluator<Real>(bound), field, n_points);
+    EvaluateToHost(*space->CreatePointEvaluator<Real>(bound), field, n_points);
 
   // The query set is the same on every rank.
   const auto gather_all = [&](const Real* local) {
@@ -318,8 +321,7 @@ template <int Dim>
 void check_out_of_bounds_policy(Omega_h::Mesh& mesh, const Geometries& g)
 {
   const auto comm = mesh.comm();
-  auto space = MakeSpace(g.local, 1);
-  const auto source = pcms::CreateDistributedEvaluator(g.distributed, space);
+  auto space = MakeSpace(g.distributed, 1);
   auto field = space->CreateFunction<Real>();
   SetLinearField(field.GetData(), *space->GetLayout());
 
@@ -339,7 +341,7 @@ void check_out_of_bounds_policy(Omega_h::Mesh& mesh, const Geometries& g)
   require(bound->MissingPoints().extent(0) == 1,
           "the point outside the mesh is not the only missing point");
   const auto got =
-    EvaluateToHost(*source->CreatePointEvaluator<Real>(bound), field, n_points);
+    EvaluateToHost(*space->CreatePointEvaluator<Real>(bound), field, n_points);
   LO n_bad = got(n_points - 1, 0) == fill_value ? 0 : 1;
   for (LO i = 0; i + 1 < n_points; ++i) {
     const size_t base = static_cast<size_t>(i) * Dim;
@@ -372,8 +374,7 @@ template <int Dim>
 void check_ghosts_must_be_synchronized(Omega_h::Mesh& mesh, const Geometries& g)
 {
   const auto comm = mesh.comm();
-  auto space = MakeSpace(g.local, 1);
-  const auto source = pcms::CreateDistributedEvaluator(g.distributed, space);
+  auto space = MakeSpace(g.distributed, 1);
   const auto& layout = *space->GetLayout();
   require(comm->allreduce(mesh.nverts() - layout.GetNumDofHolder(),
                           Omega_h_Op::OMEGA_H_SUM) > 0,
@@ -396,7 +397,7 @@ void check_ghosts_must_be_synchronized(Omega_h::Mesh& mesh, const Geometries& g)
   auto coords = MakeQueryCoords(gathered.coords, Dim);
   const LO n_points = static_cast<LO>(gathered.total);
   auto evaluator =
-    source->CreatePointEvaluator<Real>(g.distributed->Bind(coords.view));
+    space->CreatePointEvaluator<Real>(g.distributed->Bind(coords.view));
 
   const auto count_wrong = [&]() {
     const auto got = EvaluateToHost(*evaluator, field, n_points);
@@ -426,12 +427,8 @@ template <int Dim>
 void check_shared_bound_source(Omega_h::Mesh& mesh, const Geometries& g)
 {
   const auto comm = mesh.comm();
-  auto linear_space = MakeSpace(g.local, 1);
-  auto constant_space = MakeSpace(g.local, 0);
-  const auto linear_source =
-    pcms::CreateDistributedEvaluator(g.distributed, linear_space);
-  const auto constant_source =
-    pcms::CreateDistributedEvaluator(g.distributed, constant_space);
+  auto linear_space = MakeSpace(g.distributed, 1);
+  auto constant_space = MakeSpace(g.distributed, 0);
   auto linear = linear_space->CreateFunction<Real>();
   auto constant = constant_space->CreateFunction<Real>();
   SetLinearField(linear.GetData(), *linear_space->GetLayout());
@@ -443,9 +440,9 @@ void check_shared_bound_source(Omega_h::Mesh& mesh, const Geometries& g)
 
   const auto bound = g.distributed->Bind(coords.view);
   const auto a = EvaluateToHost(
-    *linear_source->CreatePointEvaluator<Real>(bound), linear, n_points);
+    *linear_space->CreatePointEvaluator<Real>(bound), linear, n_points);
   const auto c = EvaluateToHost(
-    *constant_source->CreatePointEvaluator<Real>(bound), constant, n_points);
+    *constant_space->CreatePointEvaluator<Real>(bound), constant, n_points);
 
   // a bind of its own per evaluation
   const auto one_shot = [&](const pcms::PointEvaluatorFactory& source,
@@ -454,8 +451,8 @@ void check_shared_bound_source(Omega_h::Mesh& mesh, const Geometries& g)
       *source.CreatePointEvaluator<Real>(g.distributed->Bind(coords.view)), f,
       n_points);
   };
-  const auto b = one_shot(*linear_source, linear);
-  const auto d = one_shot(*constant_source, constant);
+  const auto b = one_shot(*linear_space, linear);
+  const auto d = one_shot(*constant_space, constant);
 
   LO n_bad = 0;
   for (LO i = 0; i < n_points; ++i) {
@@ -475,15 +472,14 @@ template <int Dim>
 void check_interpolator(Omega_h::Mesh& mesh, const Geometries& g)
 {
   const auto comm = mesh.comm();
-  auto source_space = MakeSpace(g.local, 1);
-  auto target_space = MakeSpace(g.local, 0);
+  auto source_space = MakeSpace(g.distributed, 1);
+  auto target_space = MakeSpace(g.distributed, 0);
   auto source = source_space->CreateFunction<Real>();
   auto target = target_space->CreateFunction<Real>();
   SetLinearField(source.GetData(), *source_space->GetLayout());
 
-  const auto interpolator = pcms::CreateInterpolator<Real>(
-    pcms::CreateDistributedEvaluator(g.distributed, source_space),
-    target_space);
+  const auto interpolator =
+    pcms::CreateInterpolator<Real>(source_space, target_space);
   interpolator->Apply(source, target);
 
   // The owned values and their coordinates, on the host.

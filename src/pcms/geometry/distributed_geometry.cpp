@@ -296,4 +296,14 @@ void DistributedBinding::Locate(const OwnerHints& owners)
   SetFound(found);
 }
 
+std::shared_ptr<const Geometry> detail::UnwrapIfDistributed(
+  std::shared_ptr<const Geometry> geometry)
+{
+  if (const auto* distributed =
+        dynamic_cast<const DistributedGeometry*>(geometry.get())) {
+    return distributed->GetLocalGeometry();
+  }
+  return geometry;
+}
+
 } // namespace pcms

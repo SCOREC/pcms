@@ -3,6 +3,8 @@
 #include "pcms/configuration.hpp"
 #include "pcms/field/described_space.hpp"
 #include "pcms/field/detail/description.hpp"
+#include "pcms/field/distributed_evaluator.hpp"
+#include "pcms/geometry/distributed_geometry.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/detail/common.hpp"
 #ifdef PCMS_ENABLE_OMEGA_H
@@ -157,6 +159,18 @@ private:
   std::shared_ptr<const OmegaHLagrangeLayout> layout_;
 };
 
+// `evaluator`, made to evaluate over the whole decomposition when
+// `distributed` is given (`evaluator` is then on its local geometry).
+std::shared_ptr<const PointEvaluatorFactory> DistributeIfNeeded(
+  std::shared_ptr<const PointEvaluatorFactory> evaluator,
+  const std::shared_ptr<const DistributedGeometry>& distributed)
+{
+  if (distributed != nullptr) {
+    return CreateDistributedEvaluator(distributed, std::move(evaluator));
+  }
+  return evaluator;
+}
+
 /// Checks that `backend` supports Lagrange order `order` (and an owned mask
 /// if `owned_mask`) before anything is built.
 /// @return the backend to use: MeshFields falls back to OmegaH for order 0
@@ -195,7 +209,8 @@ LagrangeBackend CheckOrderAndBackend(int order, LagrangeBackend backend,
 /// MeshFields or the native Omega_h backend.
 std::shared_ptr<const FunctionSpace> CreateOmegaHLagrangeSpace(
   std::shared_ptr<const OmegaHGeometry> geometry, int order, int num_components,
-  const LagrangeOptions& options)
+  const LagrangeOptions& options,
+  const std::shared_ptr<const DistributedGeometry>& distributed)
 {
   const auto backend =
     CheckOrderAndBackend(order, options.backend,
@@ -211,16 +226,18 @@ std::shared_ptr<const FunctionSpace> CreateOmegaHLagrangeSpace(
     auto eval_factory =
       std::make_shared<omega_h_meshfields::MeshFieldsEvaluatorFactory<Real>>(
         geometry, mesh_layout);
+    auto evaluator = DistributeIfNeeded(eval_factory, distributed);
     return std::make_shared<MeshFieldsLagrangeFunctionSpace>(
-      mesh_layout, eval_factory, eval_factory->GetGeometry(), order);
+      mesh_layout, evaluator, evaluator->GetGeometry(), order);
 #endif
   }
   auto layout = std::make_shared<OmegaHLagrangeLayout>(
     geometry, order, num_components, options.layout_name);
   auto eval_factory = std::make_shared<OmegaHLagrangeEvaluatorFactory>(
     std::move(geometry), layout);
+  auto evaluator = DistributeIfNeeded(eval_factory, distributed);
   return std::make_shared<NativeOmegaHLagrangeFunctionSpace>(
-    layout, eval_factory, eval_factory->GetGeometry(), order);
+    layout, evaluator, evaluator->GetGeometry(), order);
 }
 
 #endif // PCMS_ENABLE_OMEGA_H
@@ -287,10 +304,12 @@ std::shared_ptr<const FunctionSpace> CreateLagrangeSpace(
     throw pcms_error("CreateLagrangeSpace: the geometry must not be null");
   }
 #ifdef PCMS_ENABLE_OMEGA_H
-  if (auto omega_h =
-        std::dynamic_pointer_cast<const OmegaHGeometry>(geometry)) {
+  auto distributed =
+    std::dynamic_pointer_cast<const DistributedGeometry>(geometry);
+  if (auto omega_h = std::dynamic_pointer_cast<const OmegaHGeometry>(
+        detail::UnwrapIfDistributed(geometry))) {
     return CreateOmegaHLagrangeSpace(std::move(omega_h), order, num_components,
-                                     options);
+                                     options, distributed);
   }
 #endif
   if (auto space = VisitUniformGrid(geometry, [&](auto grid) {

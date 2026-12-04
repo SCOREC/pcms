@@ -93,6 +93,7 @@ public:
     CheckWriteTag(v.GetBasis());
     CheckWriteExtents(v.GetValues().extent(0), v.GetValues().extent(1));
     SetValuesFromHost(v.GetValues());
+    data_->Synchronize();
   }
 
   void SetDOFHolderData(ValueView<const T, DeviceMemorySpace> v)
@@ -100,6 +101,7 @@ public:
     CheckWriteTag(v.GetBasis());
     CheckWriteExtents(v.GetValues().extent(0), v.GetValues().extent(1));
     RequireDOFAccess().SetValues(v.GetValues());
+    data_->Synchronize();
   }
 
   // unchecked is needed for optimization in some places, but should generally

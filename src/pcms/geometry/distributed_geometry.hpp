@@ -127,6 +127,15 @@ private:
   std::shared_ptr<const Routing> routing_;
 };
 
+namespace detail
+{
+
+// The local geometry `geometry` wraps if it is distributed, else `geometry`.
+[[nodiscard]] std::shared_ptr<const Geometry> UnwrapIfDistributed(
+  std::shared_ptr<const Geometry> geometry);
+
+} // namespace detail
+
 } // namespace pcms
 
 #endif // PCMS_GEOMETRY_DISTRIBUTED_GEOMETRY_HPP

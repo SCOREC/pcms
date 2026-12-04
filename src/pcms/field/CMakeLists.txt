@@ -16,7 +16,7 @@ set(PCMS_FIELD_HEADERS
         gid_permutation.hpp
         point_rows.hpp
         described_space.hpp
-        ../../../include/pcms/field/distributed_evaluator.hpp
+        distributed_evaluator.hpp
         ../../../include/pcms/field/field_layout.hpp
         layout/empty.hpp
         ../../../include/pcms/field/out_of_bounds_policy.hpp

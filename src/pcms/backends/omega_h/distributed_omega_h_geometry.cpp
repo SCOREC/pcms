@@ -149,13 +149,4 @@ std::shared_ptr<const DistributedGeometry> CreateDistributedGeometry(
                                                      grid_divisions);
 }
 
-std::shared_ptr<const DistributedGeometry> CreateDistributedGeometry(
-  Omega_h::Mesh& mesh, std::shared_ptr<const CoordinateSystem> system,
-  OmegaHGeometryOptions options, LO grid_divisions)
-{
-  return CreateDistributedGeometry(
-    CreateGeometry(mesh, std::move(system), std::move(options)),
-    grid_divisions);
-}
-
 } // namespace pcms::omega_h

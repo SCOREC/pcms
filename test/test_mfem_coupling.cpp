@@ -155,9 +155,9 @@ int RunServer(MPI_Comm comm)
     }
   }
 
-  const int nv = pmesh.GetNV();
+  const int nv = static_cast<int>(layout->GetNumDofHolder());
   std::cout << "MFEM overlap coupling: " << overlap_count << " / " << nv
-            << " overlap vertices received; " << corrupted_outside
+            << " owned overlap vertices received; " << corrupted_outside
             << " DOFs outside the overlap corrupted\n";
 
   if (overlap_count == 0 || overlap_count == nv) {

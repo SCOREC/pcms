@@ -5,6 +5,7 @@
 #include "pcms/utility/detail/profile.hpp"
 
 #include <memory>
+#include <vector>
 
 namespace pcms::mfem
 {
@@ -23,40 +24,49 @@ MFEMLayout::MFEMLayout(
 
   AssertVertexScalarSpace();
 
+  // The DOF holders are the owned vertices in local vertex order; a shared
+  // vertex another rank owns has no true DOF here.
   const int nv = pmesh_.GetNV();
-
-  Kokkos::View<Real**, HostMemorySpace> coords_host("mfem_coords_host", nv,
-                                                    dim_);
-  for (int v = 0; v < nv; ++v) {
-    const double* x = pmesh_.GetVertex(v);
-    for (int d = 0; d < dim_; ++d) {
-      coords_host(v, d) = static_cast<Real>(x[d]);
-    }
-  }
-  coords_ = Kokkos::View<Real**, DeviceMemorySpace>("mfem_coords", nv, dim_);
-  pcms::detail::CopyHostRank2ViewToDeviceView(coords_,
-                                              MakeConstRank2View(coords_host));
-
-  ::mfem::Array<HYPRE_BigInt> vertex_gids;
-  pmesh_.GetGlobalVertexIndices(vertex_gids);
-  gids_host_ = Kokkos::View<GO*, HostMemorySpace>("mfem_gids", nv);
-  owned_host_ = Kokkos::View<bool*, HostMemorySpace>("mfem_owned", nv);
-  classification_dims_host_ =
-    Kokkos::View<LO*, HostMemorySpace>("mfem_class_dims", nv);
-  classification_ids_host_ =
-    Kokkos::View<LO*, HostMemorySpace>("mfem_class_ids", nv);
-
+  std::vector<LO> owned_vertices;
   ::mfem::Array<int> vdofs;
   for (int v = 0; v < nv; ++v) {
     pfes_.GetVertexDofs(v, vdofs);
     PCMS_ALWAYS_ASSERT(vdofs.Size() == 1);
-    const int dof = vdofs[0];
-
-    gids_host_(v) = static_cast<GO>(vertex_gids[v]);
-    owned_host_(v) = (pfes_.GetLocalTDofNumber(dof) >= 0);
-    classification_dims_host_(v) = 0;
-    classification_ids_host_(v) = v;
+    if (pfes_.GetLocalTDofNumber(vdofs[0]) >= 0) {
+      owned_vertices.push_back(v);
+    }
   }
+  num_owned_ = static_cast<LO>(owned_vertices.size());
+  PCMS_ALWAYS_ASSERT(num_owned_ == static_cast<LO>(pfes_.GetTrueVSize()));
+  owned_vertices_host_ =
+    Kokkos::View<LO*, HostMemorySpace>("mfem_owned_vertices", num_owned_);
+  for (LO o = 0; o < num_owned_; ++o) {
+    owned_vertices_host_(o) = owned_vertices[static_cast<size_t>(o)];
+  }
+
+  ::mfem::Array<HYPRE_BigInt> vertex_gids;
+  pmesh_.GetGlobalVertexIndices(vertex_gids);
+  Kokkos::View<Real**, HostMemorySpace> coords_host("mfem_coords_host",
+                                                    num_owned_, dim_);
+  gids_host_ = Kokkos::View<GO*, HostMemorySpace>("mfem_gids", num_owned_);
+  classification_dims_host_ =
+    Kokkos::View<LO*, HostMemorySpace>("mfem_class_dims", num_owned_);
+  classification_ids_host_ =
+    Kokkos::View<LO*, HostMemorySpace>("mfem_class_ids", num_owned_);
+  for (LO o = 0; o < num_owned_; ++o) {
+    const LO v = owned_vertices_host_(o);
+    const double* x = pmesh_.GetVertex(v);
+    for (int d = 0; d < dim_; ++d) {
+      coords_host(o, d) = static_cast<Real>(x[d]);
+    }
+    gids_host_(o) = static_cast<GO>(vertex_gids[v]);
+    classification_dims_host_(o) = 0;
+    classification_ids_host_(o) = v;
+  }
+  coords_ =
+    Kokkos::View<Real**, DeviceMemorySpace>("mfem_coords", num_owned_, dim_);
+  pcms::detail::CopyHostRank2ViewToDeviceView(coords_,
+                                              MakeConstRank2View(coords_host));
 }
 
 void MFEMLayout::AssertVertexScalarSpace() const
@@ -72,17 +82,12 @@ int MFEMLayout::GetNumComponents() const
 
 LO MFEMLayout::GetNumDofHolder() const
 {
-  return static_cast<LO>(pmesh_.GetNV());
+  return num_owned_;
 }
 
 GO MFEMLayout::GetNumGlobalDofHolder() const
 {
   return static_cast<GO>(pfes_.GlobalTrueVSize());
-}
-
-Rank1View<const bool, HostMemorySpace> MFEMLayout::GetOwnedHost() const
-{
-  return pcms::detail::make_const_array_view(owned_host_);
 }
 
 GlobalIDView<HostMemorySpace> MFEMLayout::GetGidsHost() const
@@ -135,9 +140,7 @@ Kokkos::View<bool*, HostMemorySpace> MFEMLayout::OverlapMaskFromAttribute(
   PCMS_FUNCTION_TIMER;
 
   const int nv = pmesh.GetNV();
-  Kokkos::View<bool*, HostMemorySpace> overlap("mfem_overlap_mask", nv);
-  Kokkos::deep_copy(overlap, false);
-
+  std::vector<bool> in_attribute(static_cast<size_t>(nv), false);
   ::mfem::Array<int> verts;
   for (int e = 0; e < pmesh.GetNE(); ++e) {
     if (pmesh.GetAttribute(e) != attribute) {
@@ -145,11 +148,34 @@ Kokkos::View<bool*, HostMemorySpace> MFEMLayout::OverlapMaskFromAttribute(
     }
     pmesh.GetElementVertices(e, verts);
     for (int j = 0; j < verts.Size(); ++j) {
-      overlap(verts[j]) = true;
+      in_attribute[static_cast<size_t>(verts[j])] = true;
     }
   }
 
-  return overlap;
+  // A shared vertex is owned by its group's master, the rule the H1 space
+  // uses for its true DOFs.
+  std::vector<bool> owned(static_cast<size_t>(nv), true);
+  for (int g = 1; g < pmesh.GetNGroups(); ++g) {
+    if (pmesh.gtopo.IAmMaster(g)) {
+      continue;
+    }
+    for (int i = 0; i < pmesh.GroupNVertices(g); ++i) {
+      owned[static_cast<size_t>(pmesh.GroupVertex(g, i))] = false;
+    }
+  }
+
+  std::vector<bool> overlap;
+  for (int v = 0; v < nv; ++v) {
+    if (owned[static_cast<size_t>(v)]) {
+      overlap.push_back(in_attribute[static_cast<size_t>(v)]);
+    }
+  }
+  Kokkos::View<bool*, HostMemorySpace> mask("mfem_overlap_mask",
+                                            overlap.size());
+  for (size_t o = 0; o < overlap.size(); ++o) {
+    mask(o) = overlap[o];
+  }
+  return mask;
 }
 
 } // namespace pcms::mfem

@@ -165,7 +165,7 @@ public:
   void SetValues(Rank2View<const T, DeviceMemorySpace> values) override
   {
     pcms::detail::CopyDeviceRank2ViewToDeviceView(owned_data_, values);
-    if (!layout_->HasGhosts()) {
+    if (layout_->GetNumDofHolder() == NumHoldersWithGhosts(*layout_)) {
       SyncBackend(MakeConstRank2View(owned_data_));
       return;
     }

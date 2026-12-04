@@ -66,8 +66,6 @@ void CheckLayout(Omega_h::Mesh& mesh, const pcms::FunctionSpace& space,
   require(layout.IsDistributed(), label + ": layout is not distributed");
   require(n_owned <= n_local, label + ": more owned than local holders");
   require(layout.Size() == n_owned * nc, label + ": Size mismatch");
-  require(layout.HasGhosts() == (n_owned != n_local),
-          label + ": HasGhosts mismatch");
 
   // Every holder is owned by exactly one rank, and a ghosted mesh has ghosts.
   const long long n_owned_ll = n_owned;
@@ -83,8 +81,8 @@ void CheckLayout(Omega_h::Mesh& mesh, const pcms::FunctionSpace& space,
   require(ghost_sum > 0, label + ": ghosted mesh produced no ghost holders");
 
   // owned indices: one entry per owned holder, increasing, owned only.
-  const auto owned = layout.GetOwnedHost();
-  const auto owned_indices = distributed_test::OwnedIndicesHost(layout);
+  const auto owned = distributed_test::OwnedVerticesHost(mesh);
+  const auto owned_indices = distributed_test::OwnedIndicesHost(mesh);
   require(static_cast<LO>(owned_indices.size()) == n_owned,
           label + ": owned->local map has the wrong size");
   LO n_owned_flags = 0;

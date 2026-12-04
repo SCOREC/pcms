@@ -267,6 +267,37 @@ Kokkos::View<const LO*, DeviceMemorySpace> OmegaHGeometry::FindElementSeeds(
     Search());
 }
 
+namespace
+{
+
+// Per entity of `dim`, its index among the owned entities, or -1 for a ghost;
+// empty when every entity is owned, where the two numberings are the same.
+Kokkos::View<const LO*, DeviceMemorySpace> OwnedSiteNumbering(
+  const OmegaHGeometry& geometry, int dim)
+{
+  const auto owned = detail::OwnedEntityFlags(geometry, dim);
+  const LO n = static_cast<LO>(owned.extent(0));
+  Kokkos::View<LO*, DeviceMemorySpace> numbering(
+    Kokkos::view_alloc(Kokkos::WithoutInitializing, "owned_site_numbering"), n);
+  LO num_owned = 0;
+  Kokkos::parallel_scan(
+    "pcms::OwnedSiteNumbering",
+    Kokkos::RangePolicy<DeviceMemorySpace::execution_space>(0, n),
+    KOKKOS_LAMBDA(LO i, LO & next, bool final) {
+      if (final) {
+        numbering(i) = owned(i) ? next : -1;
+      }
+      next += owned(i) ? 1 : 0;
+    },
+    num_owned);
+  if (num_owned == n) {
+    return {};
+  }
+  return numbering;
+}
+
+} // namespace
+
 SupportResults OmegaHGeometry::Neighbourhood(
   CoordinateView<DeviceMemorySpace> coords, int site_dim,
   const NeighbourhoodOptions& options, const OwnerHints& owners) const
@@ -293,7 +324,8 @@ SupportResults OmegaHGeometry::Neighbourhood(
               "OmegaHGeometry::Neighbourhood"));
   return searchNeighbors(mesh_, site_dim, flat_points, dim, seeds,
                          options.radius * options.radius, options.min_supports,
-                         3 * options.min_supports, options.adapt_radius);
+                         3 * options.min_supports, options.adapt_radius,
+                         OwnedSiteNumbering(*this, site_dim));
 }
 
 namespace

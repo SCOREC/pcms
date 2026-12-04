@@ -112,7 +112,6 @@ void OmegaHControlVariateProjection::Apply(const Field<Real>& source,
   //    values are indexed by owned DOF holder.
   const auto g_nodal = control_variate_.GetDOFHolderData().GetValues();
   const auto global_to_local = target_layout_->GetGlobalToLocalPermutation();
-  const bool has_ghosts = target_layout_->HasGhosts();
   const auto owned_indices = omega_h::detail::OwnedEntities(
     static_cast<const omega_h::OmegaHGeometry&>(*target_layout_->GetGeometry()),
     target_layout_->GetDOFHolderEntityDim());
@@ -128,7 +127,7 @@ void OmegaHControlVariateProjection::Apply(const Field<Real>& source,
     "cv_add_correction",
     Kokkos::RangePolicy<DefaultExecutionSpace>(0, num_dof_holders),
     KOKKOS_LAMBDA(int o) {
-      const LO i = has_ghosts ? owned_indices(o) : o;
+      const LO i = owned_indices(o);
       for (int c = 0; c < num_components; ++c) {
         values(o, c) =
           g_nodal(o, c) + delta[global_to_local(i) * num_components + c];

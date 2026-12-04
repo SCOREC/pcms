@@ -28,7 +28,7 @@ namespace pcms::point_cloud
 ///
 /// The supports are searched by the geometry the site layout is on
 /// (FieldLayout::GetGeometry) when it has one and its DOF holders are the
-/// entities of one dimension of it without ghosts, e.g. the adjacency search of
+/// entities of one dimension of it, e.g. the adjacency search of
 /// an Omega_h mesh for its vertices or element centroids; otherwise, for a bare
 /// point cloud, by distance. It holds only the site layout, and the layout
 /// never holds a point-cloud geometry built on it.
@@ -93,9 +93,7 @@ public:
       *this, coords, options, "PointCloudGeometry::Neighbourhood");
     const auto& site_geometry = site_layout_->GetGeometry();
     const int site_dim = site_layout_->GetDOFHolderEntityDim();
-    // the supports are entity ids, which are site indices only without ghosts
-    if (site_geometry != nullptr && site_dim >= 0 &&
-        !site_layout_->HasGhosts()) {
+    if (site_geometry != nullptr && site_dim >= 0) {
       const auto n = static_cast<LO>(coords.GetValues().extent(0));
       // a hint naming the cloud names the entities of its sites
       const OwnerHints forwarded =

@@ -8,21 +8,15 @@ namespace pcms::xgc
 
 struct InitilizeXGCMembersFunctor
 {
-  Kokkos::View<bool*, DeviceMemorySpace> owned_;
   Kokkos::View<GO*, DeviceMemorySpace> gids_;
 
-  InitilizeXGCMembersFunctor(Kokkos::View<bool*, DeviceMemorySpace> owned,
-                             Kokkos::View<GO*, DeviceMemorySpace> gids)
-    : owned_(owned), gids_(gids)
+  InitilizeXGCMembersFunctor(Kokkos::View<GO*, DeviceMemorySpace> gids)
+    : gids_(gids)
   {
   }
 
   KOKKOS_INLINE_FUNCTION
-  void operator()(LO i) const
-  {
-    owned_(i) = true;
-    gids_(i) = static_cast<GO>(i) + 1;
-  }
+  void operator()(LO i) const { gids_(i) = static_cast<GO>(i) + 1; }
 };
 
 // Sets the classification of the vertices of one geometric entity.
@@ -55,11 +49,9 @@ XGCFieldLayout::XGCFieldLayout(
   const ReverseClassificationVertex& reverse_classification, LO num_plane_nodes,
   std::string name)
   : FieldLayout(std::move(name)),
-    owned_("xgc_owned", num_plane_nodes),
     gids_("xgc_gids", num_plane_nodes),
     class_dims_("xgc_class_dims", num_plane_nodes),
     class_ids_("xgc_class_ids", num_plane_nodes),
-    owned_host_("xgc_owned_host", num_plane_nodes),
     gids_host_("xgc_gids_host", num_plane_nodes),
     classification_dims_host_("xgc_classification_dims_host", num_plane_nodes),
     classification_ids_host_("xgc_classification_ids_host", num_plane_nodes),
@@ -71,7 +63,7 @@ XGCFieldLayout::XGCFieldLayout(
   Kokkos::parallel_for("InitXGCMembers",
                        Kokkos::RangePolicy<DeviceMemorySpace::execution_space>(
                          0, num_plane_nodes_),
-                       InitilizeXGCMembersFunctor(owned_, gids_));
+                       InitilizeXGCMembersFunctor(gids_));
   // vertices that no geometric entity of the reverse classification holds
   // stay unclassified (-1)
   Kokkos::deep_copy(class_dims_, LO{-1});
@@ -95,7 +87,6 @@ XGCFieldLayout::XGCFieldLayout(
                      // and synchronization, but this is simpler for now
   }
 
-  Kokkos::deep_copy(owned_host_, owned_);
   Kokkos::deep_copy(gids_host_, gids_);
   Kokkos::deep_copy(classification_dims_host_, class_dims_);
   Kokkos::deep_copy(classification_ids_host_, class_ids_);
@@ -116,11 +107,6 @@ LO XGCFieldLayout::GetNumDofHolder() const
 GO XGCFieldLayout::GetNumGlobalDofHolder() const
 {
   return num_plane_nodes_;
-}
-
-Rank1View<const bool, HostMemorySpace> XGCFieldLayout::GetOwnedHost() const
-{
-  return pcms::detail::make_const_array_view(owned_host_);
 }
 
 GlobalIDView<HostMemorySpace> XGCFieldLayout::GetGidsHost() const

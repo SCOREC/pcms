@@ -23,8 +23,8 @@ using EntOffsetsArray = std::array<size_t, ent_offsets_len>;
 // compact and in owned order. A distributed layout also holds ghost copies of
 // DOF holders other ranks own, for internal use (field storage, ghost
 // synchronization, element assembly): together they are the DOF holders with
-// ghosts, in mesh order. Only their ownership and the owned indices are exposed
-// here. For a layout without ghosts the two coincide (!HasGhosts()).
+// ghosts, in mesh order. The ghosts are not exposed here. For a layout without
+// ghosts the two coincide.
 class FieldLayout
 {
 public:
@@ -66,28 +66,11 @@ public:
     return GetNumComponents() * GetNumGlobalDofHolder();
   };
 
-  // True when the layout holds ghost DOF holders, i.e. owned order differs
-  // from the order with ghosts. Layouts that hold ghosts override it.
-  [[nodiscard]] virtual bool HasGhosts() const { return false; }
-
   // returns true if the field layout is distributed: on several ranks it may
-  // hold ghost DOF holders in addition to the owned ones (see HasGhosts)
+  // hold ghost DOF holders in addition to the owned ones
   [[nodiscard]] virtual bool IsDistributed() const = 0;
 
-  // Per DOF holder, ghosts included: whether this rank owns it.
-  virtual Rank1View<const bool, HostMemorySpace> GetOwnedHost() const = 0;
-
   virtual GlobalIDView<HostMemorySpace> GetGidsHost() const = 0;
-
-  // Maps each local DOF holder to its contiguous active index, ordered by GID
-  // within each entity block. Components are not included in the permutation.
-  // For local GIDs [102, 7, 41, 19], the permutation is [3, 0, 2, 1]. Thus
-  // holder i, component c is read from values(permutation(i), c), or from
-  // flat_values[permutation(i) * num_components + c].
-  Kokkos::View<const LO*, HostMemorySpace> GetGlobalToLocalPermutationHost()
-    const;
-  Kokkos::View<const LO*, DeviceMemorySpace> GetGlobalToLocalPermutation()
-    const;
 
   virtual EntOffsetsArray GetEntOffsets() const = 0;
 
@@ -124,16 +107,6 @@ protected:
   FieldLayout() = default;
   explicit FieldLayout(std::string name) : name_(std::move(name)) {}
 
-  // Builds the global-to-local permutation from the GIDs and entity offsets of
-  // the DOF holders with ghosts (the permutation is indexed with ghosts).
-  // Derived layouts that support GetGlobalToLocalPermutation() must call this
-  // from their constructor, once their GIDs and entity offsets are available;
-  // building eagerly keeps first access free of the data race that lazy
-  // construction of the mutable cache would introduce.
-  void BuildGlobalToLocalPermutation(
-    Kokkos::View<const GO*, DeviceMemorySpace> local_gids,
-    const EntOffsetsArray& local_ent_offsets);
-
   /// Sets the geometry GetGeometry() returns; the layout must not hold a
   /// point-cloud geometry built on it.
   void SetGeometry(std::shared_ptr<const Geometry> geometry)
@@ -155,8 +128,6 @@ private:
   std::shared_ptr<const CoordinateSystem> system_;
   std::shared_ptr<const Geometry> geometry_;
   std::string name_;
-  Kokkos::View<LO*, HostMemorySpace> global_to_local_host_;
-  Kokkos::View<LO*, DeviceMemorySpace> global_to_local_;
 };
 
 /// @brief The entities of the layout's geometry the DOF holders of `layout`
@@ -164,11 +135,11 @@ private:
 ///        coordinates (the hint names the geometry the layout is on, which
 ///        verifies it, see OwnerHints).
 ///
-/// DOF holder i is the i-th entity of the layout's one populated entity
-/// dimension, so the hinted entity ids are i - (the first DOF holder of that
-/// dimension), i.e. 0, 1, ...
-/// @return the hint when the layout has a geometry, one DOF holder per entity
-///         of one dimension of it and no ghosts; an empty one otherwise
+/// DOF holder i is taken to be the i-th entity of the layout's one populated
+/// entity dimension, so the hinted entity ids are i - (the first DOF holder of
+/// that dimension), i.e. 0, 1, ... With ghosts that is only a guess.
+/// @return the hint when the layout has a geometry and one DOF holder per
+///         entity of one dimension of it; an empty one otherwise
 [[nodiscard]] OwnerHints DOFHolderOwners(const FieldLayout& layout);
 
 } // namespace pcms

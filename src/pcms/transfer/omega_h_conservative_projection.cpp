@@ -100,7 +100,6 @@ void OmegaHConservativeProjection::Apply(const Field<Real>& source,
   const auto values = pcms::MakeRank2View(target_values_);
   const auto solution = solver_->Solve(*evaluator_, source);
   const auto global_to_local = target_layout_->GetGlobalToLocalPermutation();
-  const bool has_ghosts = target_layout_->HasGhosts();
   const auto owned_indices = omega_h::detail::OwnedEntities(
     static_cast<const omega_h::OmegaHGeometry&>(*target_layout_->GetGeometry()),
     target_layout_->GetDOFHolderEntityDim());
@@ -108,7 +107,7 @@ void OmegaHConservativeProjection::Apply(const Field<Real>& source,
     "conservative_projection_scatter_solution",
     Kokkos::RangePolicy<DefaultExecutionSpace>(0, num_dof_holders),
     KOKKOS_LAMBDA(int o) {
-      const LO i = has_ghosts ? owned_indices(o) : o;
+      const LO i = owned_indices(o);
       for (int c = 0; c < num_components; ++c) {
         values(o, c) = solution[global_to_local(i) * num_components + c];
       }

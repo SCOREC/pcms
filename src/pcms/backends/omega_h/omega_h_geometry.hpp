@@ -348,7 +348,9 @@ public:
   /// cell or vertex hint of this geometry when there is one (verified, see
   /// OwnerHints: a bad hint is corrected). A point outside the mesh starts from
   /// the element nearest it, so it gets supports near the boundary; a point
-  /// whose search cell holds no element gets none.
+  /// whose search cell holds no element gets none. The supports index the
+  /// owned entities of `site_dim`, in local order: the DOF holders of a layout
+  /// of those entities; ghosts are searched through but are not supports.
   /// @throws pcms_error if `site_dim` is neither 0 nor the mesh dimension
   [[nodiscard]] SupportResults Neighbourhood(
     CoordinateView<DeviceMemorySpace> coords, int site_dim,

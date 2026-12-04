@@ -65,6 +65,62 @@ struct UnflattenFunctor
     }
   }
 };
+// The number of DOF holders with ghosts: the nodes of every entity of the
+// dimensions with nodes, the rows the backend stores.
+inline LO NumHoldersWithGhosts(const MeshFieldsAdapterLayout& layout)
+{
+  auto& mesh = layout.GetMesh();
+  const auto nodes_per_dim = layout.GetNodesPerDim();
+  LO count = 0;
+  for (int d = 0; d <= mesh.dim(); ++d) {
+    count += mesh.nents(d) * nodes_per_dim[d];
+  }
+  return count;
+}
+
+// Functor that writes `entities(k) + offset` to `out(start + k)`.
+struct OffsetCopyFunctor
+{
+  Kokkos::View<const LO*, DeviceMemorySpace> entities_;
+  Kokkos::View<LO*, DeviceMemorySpace> out_;
+  LO start_;
+  LO offset_;
+  KOKKOS_INLINE_FUNCTION void operator()(LO k) const
+  {
+    out_(start_ + k) = entities_(k) + offset_;
+  }
+};
+
+// The index of each owned DOF holder among the DOF holders with ghosts.
+inline Kokkos::View<LO*, DeviceMemorySpace> OwnedHolderIndices(
+  const MeshFieldsAdapterLayout& layout)
+{
+  const auto& geometry =
+    static_cast<const omega_h::OmegaHGeometry&>(*layout.GetGeometry());
+  auto& mesh = layout.GetMesh();
+  const auto nodes_per_dim = layout.GetNodesPerDim();
+  Kokkos::View<LO*, DeviceMemorySpace> indices(
+    "meshfields_owned_holder_indices",
+    static_cast<size_t>(layout.GetNumDofHolder()));
+  LO start = 0;
+  LO offset = 0;
+  for (int d = 0; d <= mesh.dim(); ++d) {
+    if (nodes_per_dim[d] == 0) {
+      continue;
+    }
+    const auto owned = omega_h::detail::OwnedEntities(geometry, d);
+    const auto n = static_cast<LO>(owned.extent(0));
+    Kokkos::parallel_for(
+      "MeshFieldsOwnedHolderIndices",
+      Kokkos::RangePolicy<DeviceMemorySpace::execution_space>(0, n),
+      OffsetCopyFunctor{owned, indices, start, offset});
+    start += n;
+    offset += mesh.nents(d);
+  }
+  PCMS_ALWAYS_ASSERT(start == layout.GetNumDofHolder());
+  return indices;
+}
+
 } // namespace
 
 template <typename T>
@@ -83,7 +139,8 @@ public:
       mesh_field_(MakeMeshFieldBackend<T>(*layout_)),
       owned_data_("meshfields_field_data_device",
                   static_cast<size_t>(layout_->GetNumDofHolder()),
-                  static_cast<size_t>(layout_->GetNumComponents()))
+                  static_cast<size_t>(layout_->GetNumComponents())),
+      owned_holder_indices_(OwnedHolderIndices(*layout_))
   {
     if (!mesh_field_) {
       throw pcms_error(
@@ -116,7 +173,7 @@ public:
     // ghost values.
     auto local = ReadBackend();
     pcms::detail::ScatterRows(MakeConstRank2View(owned_data_),
-                              layout_->GetOwnedIndices(),
+                              owned_holder_indices_,
                               pcms::MakeRank2View(local));
     SyncBackend(MakeConstRank2View(local));
   }
@@ -159,7 +216,7 @@ private:
     auto& mesh = layout_->GetMesh();
     Kokkos::View<T**, DeviceMemorySpace> local(
       "meshfields_local_values",
-      static_cast<size_t>(layout_->GetNumDofHolderWithGhosts()), nc);
+      static_cast<size_t>(NumHoldersWithGhosts(*layout_)), nc);
     size_t row_offset = 0;
     for (int i = 0; i <= mesh.dim(); ++i) {
       if (!nodes_per_dim[i]) {
@@ -216,6 +273,8 @@ private:
   ValueBasis basis_;
   std::shared_ptr<MeshFieldBackend<T>> mesh_field_;
   Kokkos::View<T**, DeviceMemorySpace> owned_data_;
+  // the index of each owned DOF holder among the DOF holders with ghosts
+  Kokkos::View<const LO*, DeviceMemorySpace> owned_holder_indices_;
 };
 
 } // namespace pcms::omega_h_meshfields

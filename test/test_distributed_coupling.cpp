@@ -105,7 +105,7 @@ void check_serializer_round_trip(const DistributedCouplingContext& ctx)
   const LO n_owned = ctx.NumOwned();
   const LO n_local = ctx.NumLocal();
   const LO n_comp = ctx.NumComponents();
-  const auto owned_indices = layout.GetOwnedIndicesHost();
+  const auto owned_indices = distributed_test::OwnedIndicesHost(layout);
   require(n_owned > 0, "rank owns at least one DOF holder");
   require(n_owned >= 2, "rank owns at least two DOF holders");
   require(n_local > n_owned, "ghosted mesh has local > owned");

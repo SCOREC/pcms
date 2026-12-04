@@ -182,7 +182,6 @@ static ReversePartitionMap2 BuildReversePartitionMap(
 {
   PCMS_FUNCTION_TIMER;
   auto owned = layout.GetOwnedHost();
-  auto owned_indices = layout.GetOwnedIndicesHost();
   auto class_dims = layout.GetDOFHolderClassificationDimensionsHost();
   auto class_ids = layout.GetDOFHolderClassificationIdsHost();
   auto coords = layout.GetDOFHolderCoordinates().GetValues();
@@ -208,12 +207,10 @@ static ReversePartitionMap2 BuildReversePartitionMap(
   auto overlap_mask_view = overlap_mask.GetMask(layout);
 
   for (LO owned_index = 0; owned_index < n_owned; ++owned_index) {
-    // Skip holders not owned by this rank. This is required for xgc, whose
-    // layout marks holders as not owned without having ghosts. The ownership
-    // mask is indexed with ghosts.
-    const LO local_index =
-      owned_indices.size() == 0 ? owned_index : owned_indices(owned_index);
-    if (!owned(local_index))
+    // Skip holders not owned by this rank. The ownership mask covers the DOF
+    // holders with ghosts; when it has one entry per listed holder, the two
+    // coincide. A layout with ghosts lists only owned holders.
+    if (owned.size() == static_cast<size_t>(n_owned) && !owned(owned_index))
       continue;
 
     if (!overlap_mask_view[owned_index])

@@ -31,9 +31,6 @@ public:
   int GetNumComponents() const override;
   LO GetNumDofHolder() const override;
   [[nodiscard]] bool HasGhosts() const override;
-  // Number of DOF holders, owned and ghost: the size of the field data
-  // this layout's backends store.
-  LO GetNumDofHolderWithGhosts() const;
   GO GetNumGlobalDofHolder() const override;
 
   Rank1View<const bool, HostMemorySpace> GetOwnedHost() const override;
@@ -41,8 +38,6 @@ public:
   GlobalIDView<DeviceMemorySpace> GetGids() const;
   CoordinateView<DeviceMemorySpace> GetDOFHolderCoordinates() const override;
   EntOffsetsArray GetEntOffsets() const override;
-  Kokkos::View<const LO*, HostMemorySpace> GetOwnedIndicesHost() const override;
-  Kokkos::View<const LO*, DeviceMemorySpace> GetOwnedIndices() const override;
 
   [[nodiscard]] bool IsDistributed() const override;
 
@@ -61,6 +56,8 @@ private:
   Omega_h::Mesh& mesh_;
   int order_;
   int num_components_;
+  // number of DOF holders, owned and ghost
+  LO num_with_ghosts_ = 0;
 
   Omega_h::Write<Omega_h::GO> gids_;
   Kokkos::View<Real**, DeviceMemorySpace> coords_2d_;

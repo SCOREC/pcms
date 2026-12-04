@@ -81,6 +81,7 @@ OmegaHEntityLayout::OmegaHEntityLayout(std::shared_ptr<const Geometry> geometry,
     dimension_((EnsureClassification(mesh_), mesh_.dim())),
     entity_dim_(entity_dim),
     num_components_(num_components),
+    num_with_ghosts_(mesh_.nents(entity_dim)),
     num_global_dof_holder_(mesh_.nglobal_ents(entity_dim)),
     gids_(BuildGids(mesh_, entity_dim,
                     OmegaHGeometryOf(geometry).GetGlobalIdName())),
@@ -109,11 +110,6 @@ int OmegaHEntityLayout::GetNumComponents() const
   return num_components_;
 }
 
-LO OmegaHEntityLayout::GetNumDofHolderWithGhosts() const
-{
-  return static_cast<LO>(coords_.size() / dimension_);
-}
-
 LO OmegaHEntityLayout::GetNumDofHolder() const
 {
   return num_owned_;
@@ -121,7 +117,7 @@ LO OmegaHEntityLayout::GetNumDofHolder() const
 
 bool OmegaHEntityLayout::HasGhosts() const
 {
-  return num_owned_ != GetNumDofHolderWithGhosts();
+  return num_owned_ != num_with_ghosts_;
 }
 
 GO OmegaHEntityLayout::GetNumGlobalDofHolder() const
@@ -149,18 +145,6 @@ CoordinateView<DeviceMemorySpace> OmegaHEntityLayout::GetDOFHolderCoordinates()
     owned_coords_2d_.data(), num_owned_, dimension_);
   return CoordinateView<DeviceMemorySpace, LayoutPolicy>{GetCoordinateSystem(),
                                                          coords_view};
-}
-
-Kokkos::View<const LO*, HostMemorySpace>
-OmegaHEntityLayout::GetOwnedIndicesHost() const
-{
-  return owned_indices_host_;
-}
-
-Kokkos::View<const LO*, DeviceMemorySpace> OmegaHEntityLayout::GetOwnedIndices()
-  const
-{
-  return owned_indices_;
 }
 
 void OmegaHEntityLayout::BuildOwnedViews()
@@ -192,7 +176,7 @@ EntOffsetsArray OmegaHEntityLayout::EntOffsetsWithGhosts() const
 {
   EntOffsetsArray offsets{};
   offsets.fill(0);
-  const auto n = static_cast<size_t>(GetNumDofHolderWithGhosts());
+  const auto n = static_cast<size_t>(num_with_ghosts_);
   for (int i = entity_dim_ + 1; i < ent_offsets_len; ++i)
     offsets[i] = n;
   return offsets;

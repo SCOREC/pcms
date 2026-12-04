@@ -2,6 +2,11 @@
 #include "pcms/backends/omega_h/omega_h.hpp"
 #include "pcms/utility/assert.hpp"
 
+#include <Omega_h_array.hpp>
+#include <Omega_h_bbox.hpp>
+
+#include <variant>
+
 namespace pcms::omega_h
 {
 
@@ -40,46 +45,96 @@ MPI_Comm CommOf(const std::shared_ptr<const OmegaHGeometry>& local)
 
 DistributedOmegaHGeometry::DistributedOmegaHGeometry(
   std::shared_ptr<const OmegaHGeometry> local, LO grid_divisions)
-  : DistributedGeometry(local, CommOf(local)), mesh_(local->GetMesh())
+  : DistributedGeometry(local, CommOf(local), detail::PartitionOf(*local),
+                        grid_divisions),
+    mesh_(local->GetMesh())
 {
-  const auto& local_geometry =
-    static_cast<const OmegaHGeometry&>(*GetLocalGeometry());
-  const Real tolerance = local_geometry.GetSearchOptions().tolerance;
-  const auto& local_search = local_geometry.Search();
-  if (mesh_.dim() == 2) {
-    search_ = std::make_unique<DistributedPointSearch<2>>(
-      mesh_, std::get<GridPointSearch2D>(local_search), tolerance,
-      grid_divisions);
-  } else {
-    search_ = std::make_unique<DistributedPointSearch<3>>(
-      mesh_, std::get<GridPointSearch3D>(local_search), tolerance,
-      grid_divisions);
-  }
 }
 
-std::vector<PointOwner> DistributedOmegaHGeometry::LocateOwners(
+std::vector<LO> DistributedOmegaHGeometry::LocateOwnedEntities(
   Kokkos::View<const Real**, DeviceMemorySpace> points,
   const OwnerHints& owners) const
 {
   const auto guesses =
-    owners.Names(*GetLocalGeometry(), static_cast<LO>(points.extent(0)))
+    owners.entities.extent(0) > 0
       ? detail::ElementGuesses(mesh_, owners, "DistributedOmegaHGeometry")
       : Kokkos::View<const LO*, DeviceMemorySpace>{};
-  return std::visit(
+  return detail::LocateOwnedElements(
+    static_cast<const OmegaHGeometry&>(*GetLocalGeometry()), points, guesses);
+}
+
+namespace detail
+{
+
+LocalPartition PartitionOf(const OmegaHGeometry& geometry)
+{
+  auto& mesh = geometry.GetMesh();
+  const int dim = mesh.dim();
+  LocalPartition partition;
+  partition.dim = dim;
+  partition.tolerance = geometry.GetSearchOptions().tolerance;
+  const auto owned = Omega_h::HostRead<Omega_h::I8>(mesh.owned(dim));
+  for (LO e = 0; e < owned.size(); ++e) {
+    partition.num_owned_entities += owned[e] != 0 ? 1 : 0;
+  }
+  // a rank with no vertices owns no elements: it holds nothing to find
+  if (mesh.nverts() > 0) {
+    partition.lower.resize(static_cast<size_t>(dim));
+    partition.upper.resize(static_cast<size_t>(dim));
+    const auto fill = [&](const auto& bbox) {
+      for (int d = 0; d < dim; ++d) {
+        partition.lower[static_cast<size_t>(d)] = bbox.min[d];
+        partition.upper[static_cast<size_t>(d)] = bbox.max[d];
+      }
+    };
+    if (dim == 2) {
+      fill(Omega_h::find_bounding_box<2>(mesh.coords()));
+    } else {
+      fill(Omega_h::find_bounding_box<3>(mesh.coords()));
+    }
+  }
+  return partition;
+}
+
+std::vector<LO> LocateOwnedElements(
+  const OmegaHGeometry& geometry,
+  Kokkos::View<const Real**, DeviceMemorySpace> points,
+  Kokkos::View<const LO*, DeviceMemorySpace> guesses)
+{
+  const auto n = static_cast<LO>(points.extent(0));
+  std::vector<LO> owned_elements(static_cast<size_t>(n), -1);
+  if (n == 0) {
+    return owned_elements;
+  }
+  auto& mesh = geometry.GetMesh();
+  const auto owned = Omega_h::HostRead<Omega_h::I8>(mesh.owned(mesh.dim()));
+  std::visit(
     [&](const auto& search) {
-      using Search = std::decay_t<decltype(*search)>;
-      constexpr int Dim = Search::LocalSearch::Dimension;
-      const auto located = search->Locate(ToSearchCoords<Dim>(points), guesses);
-      std::vector<PointOwner> out(located.size());
-      for (size_t i = 0; i < located.size(); ++i) {
-        if (located[i].status == Search::ResultStatus::LOCATED) {
-          out[i] = {located[i].owner_rank, located[i].element_id};
+      using Search = std::decay_t<decltype(search)>;
+      constexpr int Dim = Search::Dimension;
+      Kokkos::View<typename Search::Result*> results(
+        Kokkos::view_alloc(Kokkos::WithoutInitializing,
+                           "distributed search result"),
+        n);
+      search.Locate(ToSearchCoords<Dim>(points), guesses, results);
+      // the element each result lies in, by the evaluators' rule
+      const auto elements = LiftElements<Dim>(mesh, results);
+      const auto results_h =
+        Kokkos::create_mirror_view_and_copy(HostMemorySpace{}, results);
+      const auto elements_h =
+        Kokkos::create_mirror_view_and_copy(HostMemorySpace{}, elements);
+      for (LO i = 0; i < n; ++i) {
+        const LO e = elements_h(i);
+        if (!results_h(i).IsOutside() && e >= 0 && owned[e] != 0) {
+          owned_elements[static_cast<size_t>(i)] = e;
         }
       }
-      return out;
     },
-    search_);
+    geometry.Search());
+  return owned_elements;
 }
+
+} // namespace detail
 
 std::shared_ptr<const DistributedGeometry> CreateDistributedGeometry(
   std::shared_ptr<const Geometry> local, LO grid_divisions)

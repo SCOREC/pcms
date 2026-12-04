@@ -5,9 +5,8 @@ if(PCMS_ENABLE_OMEGA_H)
   # neighbourhood: part of pcms::localization
   target_sources(
     pcms_localization
-    PRIVATE point_search.cpp adj_search.cpp distributed_point_search.cpp
-            point_search.hpp adj_search.hpp queue_visited.hpp
-            candidate_rank_table.hpp distributed_point_search.hpp)
+    PRIVATE point_search.cpp adj_search.cpp point_search.hpp adj_search.hpp
+            queue_visited.hpp)
 
   # layouts, field data, Lagrange evaluator, the geometry, the uniform-grid
   # binary field and the public entry points: part of pcms::field

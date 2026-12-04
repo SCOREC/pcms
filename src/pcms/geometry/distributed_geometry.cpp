@@ -1,5 +1,6 @@
 #include "pcms/geometry/distributed_geometry.hpp"
 #include "pcms/geometry/distributed_binding.hpp"
+#include "pcms/geometry/owner_routing.hpp"
 #include "pcms/utility/arrays.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/detail/arrays.hpp"
@@ -10,10 +11,18 @@
 
 #include <exception>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace pcms
 {
+
+// The owner routing of the partition's dimension.
+struct DistributedGeometry::Routing
+{
+  using ByDim = std::variant<detail::OwnerRouting<2>, detail::OwnerRouting<3>>;
+  ByDim by_dim;
+};
 
 namespace
 {
@@ -149,13 +158,56 @@ DistributedRoutingPlan BuildRoutingPlan(
 } // namespace
 
 DistributedGeometry::DistributedGeometry(std::shared_ptr<const Geometry> local,
-                                         MPI_Comm comm)
+                                         MPI_Comm comm,
+                                         const LocalPartition& partition,
+                                         LO grid_divisions)
   : local_(std::move(local)), comm_(comm)
 {
   if (local_ == nullptr) {
     throw pcms_error(
       "DistributedGeometry: the local geometry must not be null");
   }
+  if (partition.dim == 2) {
+    routing_ = std::make_shared<const Routing>(Routing{Routing::ByDim(
+      std::in_place_index<0>, comm_, partition, grid_divisions)});
+  } else if (partition.dim == 3) {
+    routing_ = std::make_shared<const Routing>(Routing{Routing::ByDim(
+      std::in_place_index<1>, comm_, partition, grid_divisions)});
+  } else {
+    throw pcms_error(
+      "DistributedGeometry: the partition must be 2D or 3D, got " +
+      std::to_string(partition.dim) + "D");
+  }
+}
+
+std::vector<PointOwner> DistributedGeometry::LocateOwners(
+  Kokkos::View<const Real**, DeviceMemorySpace> points,
+  const OwnerHints& owners) const
+{
+  const auto n = static_cast<LO>(points.extent(0));
+  // the points other ranks send come without hints
+  const auto locate_owned =
+    [this](Kokkos::View<const Real**, DeviceMemorySpace> query,
+           const OwnerHints& hints) {
+      auto owned = LocateOwnedEntities(query, hints);
+      if (owned.size() != query.extent(0)) {
+        throw pcms_error("DistributedGeometry::LocateOwnedEntities: returned " +
+                         std::to_string(owned.size()) + " entities for " +
+                         std::to_string(query.extent(0)) + " points");
+      }
+      return owned;
+    };
+  const auto here =
+    locate_owned(points, owners.Names(*local_, n) ? owners : OwnerHints{});
+  return std::visit(
+    [&](const auto& routing) {
+      return routing.Locate(
+        points, here,
+        [&](Kokkos::View<const Real**, DeviceMemorySpace> remote) {
+          return locate_owned(remote, OwnerHints{});
+        });
+    },
+    routing_->by_dim);
 }
 
 std::shared_ptr<BoundPoints> DistributedGeometry::BindImpl(

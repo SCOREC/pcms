@@ -118,27 +118,6 @@ Omega_h::Mesh BuildGhostedBox(Omega_h::CommPtr world)
   return mesh;
 }
 
-// The grid point search for `Dim`, with `n` divisions per axis.
-template <int Dim>
-struct LocalSearchOf;
-template <>
-struct LocalSearchOf<2>
-{
-  using type = pcms::omega_h::GridPointSearch2D;
-};
-template <>
-struct LocalSearchOf<3>
-{
-  using type = pcms::omega_h::GridPointSearch3D;
-};
-
-template <int Dim>
-typename LocalSearchOf<Dim>::type MakeLocalSearch(Omega_h::Mesh& mesh, LO n)
-{
-  return std::get<typename LocalSearchOf<Dim>::type>(
-    pcms::omega_h::CreateGridPointSearch(mesh, std::vector<LO>(Dim, n)));
-}
-
 // Points gathered from every rank onto every rank, in a deterministic order
 // (contributing rank, then local index).
 struct GatheredPoints
@@ -146,6 +125,7 @@ struct GatheredPoints
   std::vector<Real> coords;        // [total * dim], interleaved
   std::vector<int> contributor;    // [total], the rank each point came from
   std::vector<pcms::GO> global_id; // [total], when gathered per element
+  std::vector<LO> local_id; // [total], its element on the contributor, ditto
   int total = 0;
 };
 
@@ -176,6 +156,7 @@ inline GatheredPoints GatherOwnedCentroids(Omega_h::Mesh& mesh)
     Omega_h::HostRead<Real>(pcms::utility::get_entity_centroids(mesh, dim));
   std::vector<Real> local;
   std::vector<pcms::GO> local_globals;
+  std::vector<LO> local_ids;
   const bool has_globals = mesh.has_tag(dim, "global");
   const auto globals = has_globals
                          ? Omega_h::HostRead<pcms::GO>(mesh.globals(dim))
@@ -187,11 +168,13 @@ inline GatheredPoints GatherOwnedCentroids(Omega_h::Mesh& mesh)
     for (int d = 0; d < dim; ++d) {
       local.push_back(centroids[e * dim + d]);
     }
+    local_ids.push_back(e);
     if (has_globals) {
       local_globals.push_back(globals[e]);
     }
   }
   auto out = GatherGlobalPoints(mesh, local, dim);
+  out.local_id = pcms::AllGatherVAllRanks(mesh.comm()->get_impl(), local_ids);
   if (has_globals) {
     out.global_id =
       pcms::AllGatherVAllRanks(mesh.comm()->get_impl(), local_globals);

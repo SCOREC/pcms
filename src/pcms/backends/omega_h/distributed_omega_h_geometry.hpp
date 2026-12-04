@@ -1,7 +1,6 @@
 #ifndef PCMS_BACKENDS_OMEGA_H_DISTRIBUTED_OMEGA_H_GEOMETRY_HPP
 #define PCMS_BACKENDS_OMEGA_H_DISTRIBUTED_OMEGA_H_GEOMETRY_HPP
 
-#include "pcms/backends/omega_h/distributed_point_search.hpp"
 #include "pcms/backends/omega_h/omega_h_geometry.hpp"
 #include "pcms/geometry/distributed_geometry.hpp"
 #include "pcms/utility/types.hpp"
@@ -9,26 +8,45 @@
 #include <Omega_h_mesh.hpp>
 
 #include <memory>
-#include <variant>
 #include <vector>
 
 namespace pcms::omega_h
 {
 
+namespace detail
+{
+
+/**
+ * This rank's part of `geometry`'s mesh, for the routing: the bounding box of
+ * its vertices (ghosts included), the number of elements it owns and the
+ * search tolerance.
+ */
+[[nodiscard]] LocalPartition PartitionOf(const OmegaHGeometry& geometry);
+
+/**
+ * Per point, the element this rank owns that contains it, or -1: the element
+ * the geometry's search finds (lifted by the evaluators' rule) when this rank
+ * owns it.
+ * \param guesses per point, a local element to start from, or -1; empty for
+ *        none (verified, see GridPointSearch::Locate)
+ */
+[[nodiscard]] std::vector<LO> LocateOwnedElements(
+  const OmegaHGeometry& geometry,
+  Kokkos::View<const Real**, DeviceMemorySpace> points,
+  Kokkos::View<const LO*, DeviceMemorySpace> guesses = {});
+
+} // namespace detail
+
 /**
  * \brief The DistributedGeometry of an Omega_h mesh partitioned over ranks:
- * the owner of a query point is the rank that owns the element containing it
- * (DistributedPointSearch). Created by CreateDistributedGeometry.
+ * the owner of a query point is the rank that owns the element containing it.
+ * Created by CreateDistributedGeometry.
  */
 class DistributedOmegaHGeometry final : public DistributedGeometry
 {
 public:
-  using SearchVariant =
-    std::variant<std::unique_ptr<DistributedPointSearch<2>>,
-                 std::unique_ptr<DistributedPointSearch<3>>>;
-
   /**
-   * Collective: publishes this rank's part to the routing table.
+   * Collective: publishes this rank's part to the routing.
    * \param local the geometry of this rank's part of the mesh
    * \param grid_divisions cells per axis of the routing grid; 0 derives it
    *        from the global element count. Must be the same on every rank.
@@ -38,28 +56,22 @@ public:
 
   [[nodiscard]] Omega_h::Mesh& GetMesh() const noexcept { return mesh_; }
 
-  /** The search the owners are located with. */
-  [[nodiscard]] const SearchVariant& GetSearch() const noexcept
-  {
-    return search_;
-  }
-
-  /**
-   * Starts the search of each point from the element its hint gives
-   * (ElementGuesses); the entities are the elements found.
-   */
-  [[nodiscard]] std::vector<PointOwner> LocateOwners(
-    Kokkos::View<const Real**, DeviceMemorySpace> points,
-    const OwnerHints& owners) const override;
-
   [[nodiscard]] int OwnerEntityDim() const noexcept override
   {
     return mesh_.dim();
   }
 
+protected:
+  /**
+   * Starts the search of each point from the element its hint gives
+   * (ElementGuesses).
+   */
+  [[nodiscard]] std::vector<LO> LocateOwnedEntities(
+    Kokkos::View<const Real**, DeviceMemorySpace> points,
+    const OwnerHints& owners) const override;
+
 private:
   Omega_h::Mesh& mesh_;
-  SearchVariant search_;
 };
 
 } // namespace pcms::omega_h

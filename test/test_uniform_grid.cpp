@@ -4,8 +4,10 @@
 #include <Omega_h_library.hpp>
 #include <pcms/localization/overlap.hpp>
 #include <pcms/utility/uniform_grid.hpp>
-#include "pcms/backends/omega_h/candidate_rank_table.hpp"
+#include "pcms/backends/omega_h/distributed_omega_h_geometry.hpp"
 #include "pcms/backends/omega_h/omega_h.hpp"
+#include "pcms/geometry/owner_routing.hpp"
+#include "pcms/utility/coordinate_systems/cartesian.hpp"
 
 using pcms::AABBox;
 using pcms::CellRange;
@@ -257,22 +259,28 @@ TEST_CASE("global grid resolution")
   auto world = lib.world();
   auto mesh =
     Omega_h::build_box(world, OMEGA_H_SIMPLEX, 1.0, 1.0, 0.0, 8, 8, 0, false);
+  const pcms::omega_h::OmegaHGeometry geometry(mesh,
+                                               pcms::csys::CreateCartesian(2));
+  // the routing grid's default resolution, from the owned elements of every
+  // rank
+  const auto grid = pcms::detail::RoutingGrid<2>(
+    world->get_impl(), pcms::omega_h::detail::PartitionOf(geometry), 0);
 
   SECTION("the global resolution reproduces the local heuristic serially")
   {
     // Callers used to derive the resolution from mesh.nelems(). On an
     // undecomposed mesh that is already the global count, so switching to the
-    // global helper must not change the grid they get.
-    REQUIRE(pcms::omega_h::DivisionsPerAxisForGlobalMesh<2>(mesh) ==
-            pcms::detail::DivisionsPerAxisForMesh<2>(mesh.nelems()));
-    REQUIRE(pcms::omega_h::DivisionsPerAxisForGlobalMesh<3>(mesh) ==
-            pcms::detail::DivisionsPerAxisForMesh<3>(mesh.nelems()));
+    // global count must not change the grid they get.
+    for (int d = 0; d < 2; ++d) {
+      REQUIRE(grid.divisions[d] ==
+              pcms::detail::DivisionsPerAxisForMesh<2>(mesh.nelems()));
+    }
   }
 
   SECTION("resolution still targets roughly one element per cell")
   {
     const auto global_nelems = mesh.nglobal_ents(mesh.dim());
-    const auto n = pcms::omega_h::DivisionsPerAxisForGlobalMesh<2>(mesh);
+    const auto n = grid.divisions[0];
     REQUIRE(n >= 10); // the min_divisions floor
     REQUIRE(static_cast<Omega_h::GO>(n) * n >= global_nelems);
   }

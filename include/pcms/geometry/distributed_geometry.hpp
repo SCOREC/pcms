@@ -27,13 +27,31 @@ struct PointOwner
   LO entity = -1;
 };
 
+/** This rank's part of a partitioned domain, as routing points needs it. */
+struct LocalPartition
+{
+  /** The spatial dimension, 2 or 3. */
+  int dim = 0;
+  /**
+   * Lower and upper corners of a box containing this rank's part, `dim`
+   * entries each; both empty when the rank holds nothing.
+   */
+  std::vector<Real> lower;
+  std::vector<Real> upper;
+  /** Entities this rank owns; summed over ranks, it sizes the routing grid. */
+  GO num_owned_entities = 0;
+  /** How far outside its part this rank's search still accepts a point. */
+  Real tolerance = 0;
+};
+
 /**
  * \brief The geometry of a partitioned domain: binds query points anywhere in
  * the whole decomposition, not only in this rank's part.
  *
  * Wraps the geometry of this rank's part. A kind of partition supplies only
- * LocateOwners: which rank owns each query point. Its Bind is collective:
- * every rank calls it, with its own points (possibly none).
+ * what this rank owns (LocateOwnedEntities); finding the owner of a point on
+ * another rank is done here. Its Bind is collective: every rank calls it, with
+ * its own points (possibly none).
  *
  * Fields are evaluated over it by wrapping the evaluator source of a space on
  * the local geometry, see CreateDistributedEvaluator.
@@ -71,23 +89,42 @@ public:
    *        empty; a kind may start its search from them (verified)
    * \return one owner per point
    */
-  [[nodiscard]] virtual std::vector<PointOwner> LocateOwners(
+  [[nodiscard]] std::vector<PointOwner> LocateOwners(
     Kokkos::View<const Real**, DeviceMemorySpace> points,
-    const OwnerHints& owners) const = 0;
+    const OwnerHints& owners) const;
 
   /** The dimension of the entities LocateOwners returns. */
   [[nodiscard]] virtual int OwnerEntityDim() const noexcept = 0;
 
 protected:
-  /** \throws pcms_error if `local` is null */
-  DistributedGeometry(std::shared_ptr<const Geometry> local, MPI_Comm comm);
+  /**
+   * Publishes this rank's part to the routing. Collective.
+   * \param grid_divisions cells per axis of the routing grid, 0 for about one
+   *        owned entity per cell; the same on every rank
+   * \throws pcms_error if `local` is null or `partition.dim` is not 2 or 3
+   * \throws std::invalid_argument if `grid_divisions` differs between ranks
+   */
+  DistributedGeometry(std::shared_ptr<const Geometry> local, MPI_Comm comm,
+                      const LocalPartition& partition, LO grid_divisions = 0);
+
+  /**
+   * Per point, the entity of dimension OwnerEntityDim() this rank owns that
+   * contains it, or -1. Not collective.
+   * \param owners claimed owners naming the local geometry, or empty
+   */
+  [[nodiscard]] virtual std::vector<LO> LocateOwnedEntities(
+    Kokkos::View<const Real**, DeviceMemorySpace> points,
+    const OwnerHints& owners) const = 0;
 
   [[nodiscard]] std::shared_ptr<BoundPoints> BindImpl(
     const BindRequest& request) const override;
 
 private:
+  struct Routing;
+
   std::shared_ptr<const Geometry> local_;
   MPI_Comm comm_;
+  std::shared_ptr<const Routing> routing_;
 };
 
 } // namespace pcms

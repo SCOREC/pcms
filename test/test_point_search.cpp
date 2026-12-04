@@ -1,7 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
-#include <pcms/backends/omega_h/candidate_rank_table.hpp>
-#include <pcms/backends/omega_h/distributed_point_search.hpp>
+#include <pcms/backends/omega_h/distributed_omega_h_geometry.hpp>
 #include <pcms/backends/omega_h/point_search.hpp>
 #include <pcms/localization/candidate_map.hpp>
 #include "pcms/localization/candidate_map_reference.hpp"
@@ -1739,63 +1738,48 @@ TEST_CASE("ghost-free search localizes every element centroid")
   }
 }
 
-// The distributed search decides what this rank may answer for by asking
-// whether the element the local search reported is one it owns. On a mesh with
-// no ghost layer every local element is owned, so every located point must be
-// answerable here -- which is the baseline the multi-rank classification test
-// builds on.
-TEST_CASE("distributed search classifies local answers by ownership")
+// A distributed Omega_h geometry answers for a point only when this rank owns
+// the element the local search reports. On a mesh with no ghost layer every
+// local element is owned, so every located point is answerable here -- the
+// baseline the multi-rank test builds on.
+TEST_CASE("distributed Omega_h geometry locates owned elements locally")
 {
-  using pcms::omega_h::DistributedPointSearch;
-  using Status = DistributedPointSearch<2>::LocalStatus;
-
   auto lib = Omega_h::Library{};
   auto world = lib.world();
   auto mesh =
     Omega_h::build_box(world, OMEGA_H_SIMPLEX, 1, 1, 0, 4, 4, 0, false);
   REQUIRE(mesh.nghost_layers() == 0);
-
-  const auto n = pcms::omega_h::DivisionsPerAxisForGlobalMesh<2>(mesh);
-  const auto local_search = CreateSearch2D(mesh, n, n);
-  const DistributedPointSearch<2> search{mesh, local_search};
-
-  REQUIRE_FALSE(search.HasGhostLayer());
-  REQUIRE(search.GetMesh().nelems() == mesh.nelems());
+  const auto geometry = pcms::test::MakeOmegaHGeometry(mesh);
 
   // Query the centroid of every element plus one point outside the domain.
   const auto n_elems = mesh.nelems();
   const auto centroids =
     Omega_h::HostRead<Omega_h::Real>(pcms::get_entity_centroids(mesh, 2));
-  Kokkos::View<pcms::Real* [2]> points("query points", n_elems + 1);
+  Kokkos::View<pcms::Real**> points("query points", n_elems + 1, 2);
   auto points_h = Kokkos::create_mirror_view(points);
   for (Omega_h::LO i = 0; i < n_elems; ++i) {
     points_h(i, 0) = centroids[i * 2 + 0];
     points_h(i, 1) = centroids[i * 2 + 1];
   }
-  // Outside the mesh and outside every grid cell that holds an element.
   points_h(n_elems, 0) = 2.0;
   points_h(n_elems, 1) = 2.0;
   Kokkos::deep_copy(points, points_h);
 
-  const auto classified = search.ClassifyLocally(points);
-  REQUIRE(classified.size() == static_cast<size_t>(n_elems + 1));
-
+  const auto owned =
+    pcms::omega_h::detail::LocateOwnedElements(*geometry, points);
+  REQUIRE(owned.size() == static_cast<size_t>(n_elems + 1));
+  // An element centroid lies strictly inside its element.
   for (Omega_h::LO i = 0; i < n_elems; ++i) {
-    const auto& c = classified[static_cast<size_t>(i)];
-    REQUIRE(c.status == Status::LOCATED_HERE);
-    // An element centroid lies strictly inside its element, so the reported
-    // element is that element.
-    REQUIRE(c.element_id == i);
+    REQUIRE(owned[static_cast<size_t>(i)] == i);
   }
+  REQUIRE(owned[static_cast<size_t>(n_elems)] == -1);
 
-  // With no ghosts nothing can be "located elsewhere": either this rank answers
-  // or the point is outside what it holds.
-  for (const auto& c : classified) {
-    REQUIRE(c.status != Status::LOCATED_ELSEWHERE);
-  }
-  REQUIRE(classified[static_cast<size_t>(n_elems)].status ==
-          Status::NOT_FOUND_HERE);
-  REQUIRE(classified[static_cast<size_t>(n_elems)].element_id == -1);
+  // the part the routing publishes: the mesh's box and every element
+  const auto partition = pcms::omega_h::detail::PartitionOf(*geometry);
+  REQUIRE(partition.dim == 2);
+  REQUIRE(partition.num_owned_entities == n_elems);
+  REQUIRE(partition.lower == std::vector<pcms::Real>{0.0, 0.0});
+  REQUIRE(partition.upper == std::vector<pcms::Real>{1.0, 1.0});
 }
 
 // The 3D search takes a division count per axis. Unequal counts must locate

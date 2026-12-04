@@ -3,16 +3,19 @@
 // 1. The routing table (`CandidateRankTable`): the global search grid is the
 //    same on every rank, and a point inside an element a rank owns always
 //    lists that rank as a candidate.
-// 2. The local pass (`ClassifyLocally`): a rank answers only for elements it
-//    owns, never for ghosts.
-// 3. The full search (`Locate`): every point is attributed to its owning rank
-//    and element, including points that had to be routed, and repeating a
-//    batch gives the same answer.
+// 2. The local pass (`LocateOwnedElements`): a rank answers only for elements
+//    it owns, never for ghosts.
+// 3. The full search (`OwnerRouting::Locate`, and `LocateOwners` of the
+//    distributed geometry built on it): every point is attributed to its
+//    owning rank and element, including points that had to be routed, and
+//    repeating a batch gives the same answer.
 #include "distributed_test_utils.hpp"
 
-#include "pcms/backends/omega_h/candidate_rank_table.hpp"
-#include "pcms/backends/omega_h/distributed_point_search.hpp"
+#include "pcms/backends/omega_h/distributed_omega_h_geometry.hpp"
 #include "pcms/backends/omega_h/omega_h.hpp"
+#include "pcms/geometry/owner_routing.hpp"
+#include "pcms/utility/coordinate_systems/cartesian.hpp"
+#include "pcms/utility/detail/uniform_grid.hpp"
 
 #include <Omega_h_array_ops.hpp>
 #include <Omega_h_bbox.hpp>
@@ -32,6 +35,48 @@ using pcms::Real;
 
 namespace
 {
+
+using pcms::omega_h::OmegaHGeometry;
+template <int Dim>
+using Routing = pcms::detail::OwnerRouting<Dim>;
+
+// The routing of `geometry`'s mesh, as its distributed geometry builds it.
+// Collective.
+template <int Dim>
+Routing<Dim> MakeRouting(const OmegaHGeometry& geometry, LO divisions = 0)
+{
+  return Routing<Dim>(geometry.GetMesh().comm()->get_impl(),
+                      pcms::omega_h::detail::PartitionOf(geometry), divisions);
+}
+
+// The owners of `points` through `routing`, each rank answering with the
+// elements it owns. Collective.
+template <int Dim>
+std::vector<pcms::PointOwner> LocateWith(
+  const Routing<Dim>& routing, const OmegaHGeometry& geometry,
+  Kokkos::View<const Real**, pcms::DeviceMemorySpace> points)
+{
+  const auto owned =
+    [&](Kokkos::View<const Real**, pcms::DeviceMemorySpace> p) {
+      return pcms::omega_h::detail::LocateOwnedElements(geometry, p);
+    };
+  return routing.Locate(points, owned(points), owned);
+}
+
+// `interleaved` (`dim` values per point) as one row per point.
+Kokkos::View<Real**> ToPoints(const std::vector<Real>& interleaved, int dim)
+{
+  const auto n = interleaved.size() / static_cast<size_t>(dim);
+  Kokkos::View<Real**> points("points", n, dim);
+  auto points_h = Kokkos::create_mirror_view(points);
+  for (size_t i = 0; i < n; ++i) {
+    for (int d = 0; d < dim; ++d) {
+      points_h(i, d) = interleaved[i * static_cast<size_t>(dim) + d];
+    }
+  }
+  Kokkos::deep_copy(points, points_h);
+  return points;
+}
 
 // ---- 1. routing table ----
 
@@ -91,9 +136,12 @@ void check_shared_grid(Omega_h::Mesh& mesh,
 {
   auto comm = mesh.comm();
   const auto& grid = table.GetGrid();
-  const auto expected = pcms::omega_h::SharedRoutingGrid<Dim>(mesh);
-
   const auto global_count = static_cast<LO>(mesh.nglobal_ents(mesh.dim()));
+  // what Omega_h computes for the whole mesh: its box, about one element per
+  // cell
+  const auto bbox = Omega_h::get_bounding_box<Dim>(&mesh);
+  const LO expected_divisions =
+    pcms::detail::DivisionsPerAxisForMesh<Dim>(global_count);
   require(comm->allreduce(mesh.nelems(), Omega_h_Op::OMEGA_H_SUM) >
             global_count,
           "no rank holds ghost elements, so the shared-grid check is vacuous");
@@ -107,13 +155,13 @@ void check_shared_grid(Omega_h::Mesh& mesh,
                                    "grid bottom-left differs between ranks");
     require_same_real_on_all_ranks(comm, grid.edge_length[d], 1e-12,
                                    "grid extent differs between ranks");
-    // ...and the table is on that grid rather than one of its own making.
-    require(grid.divisions[d] == expected.divisions[d],
-            "table did not use the shared routing grid");
-    require(grid.bot_left[d] == expected.bot_left[d],
-            "table did not use the shared routing grid");
-    require(grid.edge_length[d] == expected.edge_length[d],
-            "table did not use the shared routing grid");
+    // ...and the grid is the one of the whole mesh.
+    require(grid.divisions[d] == expected_divisions,
+            "routing grid is not about one element per cell");
+    require(grid.bot_left[d] == bbox.min[d],
+            "routing grid does not start at the mesh's box");
+    require(grid.edge_length[d] == bbox.max[d] - bbox.min[d],
+            "routing grid does not span the mesh's box");
   }
 
   if (comm->rank() == 0) {
@@ -334,16 +382,19 @@ void check_published_bounds(Omega_h::Mesh& mesh,
 // A point the search may still accept just outside this rank's geometry must
 // route back here.
 template <int Dim>
-void check_boundary_pad(Omega_h::Mesh& mesh)
+void check_boundary_pad(const OmegaHGeometry& geometry,
+                        const pcms::CandidateRankTable<Dim>& shared_table)
 {
+  auto& mesh = geometry.GetMesh();
   auto comm = mesh.comm();
   const int rank = comm->rank();
 
-  const auto shared = pcms::omega_h::SharedRoutingGrid<Dim>(mesh);
+  const auto& shared = shared_table.GetGrid();
   const auto fine_grid = pcms::omega_h::CreateUniformGridFromMesh<Dim>(
     mesh, 8 * shared.divisions[0]);
-  const auto table =
-    pcms::omega_h::CreateCandidateRankTable<Dim>(mesh, fine_grid);
+  const pcms::CandidateRankTable<Dim> table(
+    comm->get_impl(), fine_grid,
+    pcms::detail::BoxOf<Dim>(pcms::omega_h::detail::PartitionOf(geometry)));
 
   LO n_probes = 0;
   LO n_missed = 0;
@@ -425,24 +476,16 @@ void check_empty_ranks(Omega_h::Mesh& mesh,
 // answer is that element. That makes ownership of the answer unambiguous: an
 // owned element must be answerable here, a ghost must not be.
 template <int Dim>
-void check_local_classification(Omega_h::Mesh& mesh)
+void check_local_ownership(const OmegaHGeometry& geometry)
 {
-  using Status = pcms::omega_h::DistributedPointSearch<Dim>::LocalStatus;
-
+  auto& mesh = geometry.GetMesh();
   const auto n_elems = mesh.nelems();
-  const auto n_owned = Omega_h::get_sum(mesh.owned(mesh.dim()));
+  const auto owned = Omega_h::HostRead<Omega_h::I8>(mesh.owned(Dim));
   require(mesh.nghost_layers() > 0, "mesh is not ghosted");
-
-  const auto divisions =
-    pcms::omega_h::DivisionsPerAxisForGlobalMesh<Dim>(mesh);
-  const auto local_search =
-    distributed_test::MakeLocalSearch<Dim>(mesh, divisions);
-  const pcms::omega_h::DistributedPointSearch<Dim> search{mesh, local_search};
-  require(search.HasGhostLayer(), "distributed search missed the ghost layer");
 
   const auto centroids =
     Omega_h::HostRead<Real>(pcms::utility::get_entity_centroids(mesh, Dim));
-  Kokkos::View<pcms::Real* [Dim]> points("centroids", n_elems);
+  Kokkos::View<Real**> points("centroids", n_elems, Dim);
   auto points_h = Kokkos::create_mirror_view(points);
   for (LO i = 0; i < n_elems; ++i) {
     for (int d = 0; d < Dim; ++d) {
@@ -451,117 +494,78 @@ void check_local_classification(Omega_h::Mesh& mesh)
   }
   Kokkos::deep_copy(points, points_h);
 
-  const auto classified = search.ClassifyLocally(points);
-  require(classified.size() == static_cast<size_t>(n_elems),
-          "one classification per point expected");
+  const auto located =
+    pcms::omega_h::detail::LocateOwnedElements(geometry, points);
+  require(located.size() == static_cast<size_t>(n_elems),
+          "one answer per point expected");
 
   LO n_here = 0;
-  LO n_elsewhere = 0;
-  LO n_missing = 0;
-  LO n_owned_wrong = 0;
-  LO n_ghost_wrong = 0;
+  LO n_ghost = 0;
+  LO n_wrong = 0;
+  LO n_owned = 0;
   for (LO i = 0; i < n_elems; ++i) {
-    const auto& c = classified[static_cast<size_t>(i)];
-    const bool owned = search.OwnsLocalElement(i);
-    switch (c.status) {
-      case Status::LOCATED_HERE:
-        ++n_here;
-        // Only an owned element may be answered here, and it must be the
-        // element the point came from.
-        if (!owned || c.element_id != i) {
-          ++n_owned_wrong;
-        }
-        break;
-      case Status::LOCATED_ELSEWHERE:
-        ++n_elsewhere;
-        // A ghost answer must name a non-owned element, and element_id must be
-        // a valid local element.
-        if (owned || c.element_id < 0 || c.element_id >= n_elems) {
-          ++n_ghost_wrong;
-        }
-        break;
-      case Status::NOT_FOUND_HERE: ++n_missing; break;
+    const LO e = located[static_cast<size_t>(i)];
+    if (owned[i] != 0) {
+      ++n_owned;
+      // an owned element answers for its own centroid
+      n_here += e == i ? 1 : 0;
+      n_wrong += e == i ? 0 : 1;
+    } else {
+      ++n_ghost;
+      // a ghost's centroid is not this rank's to answer
+      n_wrong += e < 0 ? 0 : 1;
     }
   }
 
-  const LO total_here = mesh.comm()->allreduce(n_here, Omega_h_Op::OMEGA_H_SUM);
-  const LO total_elsewhere =
-    mesh.comm()->allreduce(n_elsewhere, Omega_h_Op::OMEGA_H_SUM);
-  const LO total_missing =
-    mesh.comm()->allreduce(n_missing, Omega_h_Op::OMEGA_H_SUM);
-  const LO total_owned_wrong =
-    mesh.comm()->allreduce(n_owned_wrong, Omega_h_Op::OMEGA_H_SUM);
-  const LO total_ghost_wrong =
-    mesh.comm()->allreduce(n_ghost_wrong, Omega_h_Op::OMEGA_H_SUM);
-  const LO total_owned =
-    mesh.comm()->allreduce(n_owned, Omega_h_Op::OMEGA_H_SUM);
-  // A rank whose partition is isolated holds no ghosts and simply contributes
-  // nothing here; what matters is that the decomposition as a whole exercised
-  // the ghost classification. That is checked below via `total_elsewhere`.
-
-  if (mesh.comm()->rank() == 0) {
+  auto comm = mesh.comm();
+  const LO total_here = comm->allreduce(n_here, Omega_h_Op::OMEGA_H_SUM);
+  const LO total_ghost = comm->allreduce(n_ghost, Omega_h_Op::OMEGA_H_SUM);
+  const LO total_wrong = comm->allreduce(n_wrong, Omega_h_Op::OMEGA_H_SUM);
+  const LO total_owned = comm->allreduce(n_owned, Omega_h_Op::OMEGA_H_SUM);
+  if (comm->rank() == 0) {
     std::printf(
-      "classification of %lld owned element centroids: %lld answerable here, "
-      "%lld answerable elsewhere (ghost), %lld not found, %lld/%lld errors\n",
-      static_cast<long long>(total_owned), static_cast<long long>(total_here),
-      static_cast<long long>(total_elsewhere),
-      static_cast<long long>(total_missing),
-      static_cast<long long>(total_owned_wrong) + total_ghost_wrong,
-      static_cast<long long>(total_here) + total_elsewhere + total_missing);
+      "local pass over %lld owned and %lld ghost element centroids: "
+      "%lld answered here, %lld errors\n",
+      static_cast<long long>(total_owned), static_cast<long long>(total_ghost),
+      static_cast<long long>(total_here), static_cast<long long>(total_wrong));
   }
-
-  require(
-    total_owned_wrong == 0,
-    "an element not owned by this rank was classified as answerable here");
-  require(total_ghost_wrong == 0,
-          "a ghost answer did not name a non-owned element");
+  require(total_wrong == 0, "a centroid was answered by the wrong element, or "
+                            "a ghost's centroid was answered here");
   require(total_here == total_owned,
           "not every owned element was answerable on its owner");
-  require(
-    total_missing == 0,
-    "a local element centroid was not found at all by the rank holding it");
-  require(total_elsewhere > 0,
-          "no point was classified as answerable elsewhere, so the ownership "
-          "distinction is not being exercised");
+  require(total_ghost > 0, "no ghost element, so the ownership distinction is "
+                           "not being exercised");
 }
 
 // Every rank locates every owned element centroid in the decomposition.
 //
 // Each point is therefore answered by the rank that owns it, locally, and by
 // every other rank, through routing. Both paths must agree on the owning rank
-// and on the element's global id -- that is the cross-path consistency the
-// merge rule exists to guarantee.
+// and on the element -- that is the cross-path consistency the merge rule
+// exists to guarantee.
 template <int Dim>
-void check_distributed_locate(Omega_h::Mesh& mesh)
+void check_distributed_locate(
+  const std::shared_ptr<const OmegaHGeometry>& geometry)
 {
-  using ResultStatus = pcms::omega_h::DistributedPointSearch<Dim>::ResultStatus;
-
+  auto& mesh = geometry->GetMesh();
   const int rank = mesh.comm()->rank();
-  require(mesh.has_tag(Dim, "global"),
-          "test needs element global ids to check which element was found");
 
   // Every owned element centroid in the decomposition, plus one point far
   // outside the domain on every axis.
   auto gathered = distributed_test::GatherOwnedCentroids(mesh);
   const int total = gathered.total;
-  const auto& global_ids = gathered.global_id;
   const auto& expected_owner = gathered.contributor;
+  const auto& expected_element = gathered.local_id;
   const LO n_local = static_cast<LO>(
     std::count(expected_owner.begin(), expected_owner.end(), rank));
   for (int d = 0; d < Dim; ++d) {
     gathered.coords.push_back(2.0);
   }
   const LO n_points = static_cast<LO>(total) + 1;
-  const auto points = distributed_test::ToPointView<Dim>(
-    gathered.coords, "global element centroids");
+  const auto points = ToPoints(gathered.coords, Dim);
 
-  const auto divisions =
-    pcms::omega_h::DivisionsPerAxisForGlobalMesh<Dim>(mesh);
-  const auto local_search =
-    distributed_test::MakeLocalSearch<Dim>(mesh, divisions);
-  pcms::omega_h::DistributedPointSearch<Dim> search{mesh, local_search};
-
-  const auto results = search.Locate(points);
+  const auto routing = MakeRouting<Dim>(*geometry);
+  const auto results = LocateWith(routing, *geometry, points);
   require(results.size() == static_cast<size_t>(n_points),
           "one result per point expected");
 
@@ -570,33 +574,31 @@ void check_distributed_locate(Omega_h::Mesh& mesh)
   LO n_not_found = 0;
   for (int i = 0; i < total; ++i) {
     const auto& r = results[static_cast<size_t>(i)];
-    if (r.status != ResultStatus::LOCATED) {
+    if (r.rank < 0) {
       ++n_not_found;
       continue;
     }
-    if (r.owner_rank != expected_owner[static_cast<size_t>(i)]) {
+    if (r.rank != expected_owner[static_cast<size_t>(i)]) {
       ++n_wrong_owner;
     }
-    if (r.global_element_id != global_ids[static_cast<size_t>(i)]) {
+    if (r.entity != expected_element[static_cast<size_t>(i)]) {
       ++n_wrong_element;
     }
   }
-  // A point no rank placed must not name an owner or an element, so a caller
-  // cannot mistake it for a location.
+  // A point no rank placed must not name an element, so a caller cannot
+  // mistake it for a location.
   const auto& outside = results[static_cast<size_t>(total)];
-  const bool outside_not_found =
-    outside.status == ResultStatus::NOT_FOUND && outside.owner_rank == -1 &&
-    outside.element_id == -1 && outside.global_element_id == -1;
+  const bool outside_not_found = outside.rank == -1 && outside.entity == -1;
 
-  const LO t_not_found =
-    mesh.comm()->allreduce(n_not_found, Omega_h_Op::OMEGA_H_SUM);
+  auto comm = mesh.comm();
+  const LO t_not_found = comm->allreduce(n_not_found, Omega_h_Op::OMEGA_H_SUM);
   const LO t_wrong_owner =
-    mesh.comm()->allreduce(n_wrong_owner, Omega_h_Op::OMEGA_H_SUM);
+    comm->allreduce(n_wrong_owner, Omega_h_Op::OMEGA_H_SUM);
   const LO t_wrong_element =
-    mesh.comm()->allreduce(n_wrong_element, Omega_h_Op::OMEGA_H_SUM);
-  const LO t_points = mesh.comm()->allreduce(n_points, Omega_h_Op::OMEGA_H_SUM);
-  const LO t_routed_away = mesh.comm()->allreduce(
-    static_cast<LO>(total) - n_local, Omega_h_Op::OMEGA_H_SUM);
+    comm->allreduce(n_wrong_element, Omega_h_Op::OMEGA_H_SUM);
+  const LO t_points = comm->allreduce(n_points, Omega_h_Op::OMEGA_H_SUM);
+  const LO t_routed_away =
+    comm->allreduce(static_cast<LO>(total) - n_local, Omega_h_Op::OMEGA_H_SUM);
 
   if (rank == 0) {
     std::printf(
@@ -609,8 +611,7 @@ void check_distributed_locate(Omega_h::Mesh& mesh)
   }
 
   require(outside_not_found,
-          "a point outside the domain was reported as located, or its result "
-          "named an owner or element");
+          "a point outside the domain was reported as located");
   require(t_not_found == 0, "a point inside the domain was not located");
   require(t_wrong_owner == 0,
           "a point was attributed to the wrong owning rank");
@@ -618,25 +619,37 @@ void check_distributed_locate(Omega_h::Mesh& mesh)
   require(t_routed_away > 0,
           "no query left its rank, so routing was not exercised");
 
+  // The distributed geometry routes the same way.
+  const auto distributed = pcms::omega_h::CreateDistributedGeometry(geometry);
+  const auto through_geometry = distributed->LocateOwners(points, {});
+  LO n_geometry_differs = 0;
+  for (size_t i = 0; i < results.size(); ++i) {
+    if (through_geometry[i].rank != results[i].rank ||
+        through_geometry[i].entity != results[i].entity) {
+      ++n_geometry_differs;
+    }
+  }
+  require(comm->allreduce(n_geometry_differs, Omega_h_Op::OMEGA_H_SUM) == 0,
+          "the distributed geometry located a point differently");
+
   // Determinism: the same batch twice must give the same answer and the same
   // routing work.
-  const auto pass_one = search.Locate(points);
-  const auto routed_one = search.LastRoutedPointCount();
-  const auto pass_two = search.Locate(points);
-  const auto routed_two = search.LastRoutedPointCount();
+  const auto pass_one = LocateWith(routing, *geometry, points);
+  const auto routed_one = routing.LastRoutedPointCount();
+  const auto pass_two = LocateWith(routing, *geometry, points);
+  const auto routed_two = routing.LastRoutedPointCount();
 
   LO n_unresolved_results = 0;
   for (const auto& r : pass_one) {
-    if (r.status != ResultStatus::LOCATED) {
+    if (r.rank < 0) {
       ++n_unresolved_results;
     }
   }
 
   LO n_unstable = 0;
   for (size_t i = 0; i < results.size(); ++i) {
-    if (pass_two[i].status != results[i].status ||
-        pass_two[i].owner_rank != results[i].owner_rank ||
-        pass_two[i].global_element_id != results[i].global_element_id) {
+    if (pass_two[i].rank != results[i].rank ||
+        pass_two[i].entity != results[i].entity) {
       ++n_unstable;
     }
   }
@@ -649,31 +662,36 @@ void check_distributed_locate(Omega_h::Mesh& mesh)
   require(routed_two == routed_one,
           "repeating a batch changed the routing work");
   require(n_unresolved_results > 0, "the out-of-domain probe was located");
-  require(mesh.comm()->allreduce(n_unstable, Omega_h_Op::OMEGA_H_SUM) == 0,
+  require(comm->allreduce(n_unstable, Omega_h_Op::OMEGA_H_SUM) == 0,
           "repeating a batch gave a different answer");
 
   // A batch of points outside the global bounding box needs no communication at
   // all: no element can contain them, so not a single query is routed.
   // One past each end of the first axis, then one past the far corner.
-  Kokkos::View<Real* [Dim]> far_points("far outside", 3);
-  auto far_h = Kokkos::create_mirror_view(far_points);
-  for (int d = 0; d < Dim; ++d) {
-    far_h(0, d) = (d == 0) ? 2.0 : 0.5;
-    far_h(1, d) = (d == 0) ? -1.0 : 0.5;
-    far_h(2, d) = 0.5;
+  std::vector<Real> far;
+  for (int p = 0; p < 3; ++p) {
+    for (int d = 0; d < Dim; ++d) {
+      Real x = 0.5;
+      if (p == 0 && d == 0) {
+        x = 2.0;
+      } else if (p == 1 && d == 0) {
+        x = -1.0;
+      } else if (p == 2 && d == Dim - 1) {
+        x = 5.0;
+      }
+      far.push_back(x);
+    }
   }
-  far_h(2, Dim - 1) = 5.0;
-  Kokkos::deep_copy(far_points, far_h);
-  const auto far_results = search.Locate(far_points);
-  const std::size_t far_routed = search.LastRoutedPointCount();
+  const auto far_results = LocateWith(routing, *geometry, ToPoints(far, Dim));
+  const std::size_t far_routed = routing.LastRoutedPointCount();
   LO n_far_located = 0;
   for (const auto& r : far_results) {
-    if (r.status != ResultStatus::NOT_FOUND) {
+    if (r.rank >= 0) {
       ++n_far_located;
     }
   }
   require(far_routed == 0, "a point outside the mesh bounding box was routed");
-  require(mesh.comm()->allreduce(n_far_located, Omega_h_Op::OMEGA_H_SUM) == 0,
+  require(comm->allreduce(n_far_located, Omega_h_Op::OMEGA_H_SUM) == 0,
           "a point outside the mesh bounding box was reported as located");
 }
 
@@ -682,29 +700,26 @@ void check_distributed_locate(Omega_h::Mesh& mesh)
 // ranks a point is sent to -- and a resolution that differs between ranks must
 // be rejected on every rank, since cell ids would then mean different things.
 template <int Dim>
-void check_grid_divisions(Omega_h::Mesh& mesh)
+void check_grid_divisions(const OmegaHGeometry& geometry)
 {
-  using Search = pcms::omega_h::DistributedPointSearch<Dim>;
+  auto& mesh = geometry.GetMesh();
   const auto gathered = distributed_test::GatherOwnedCentroids(mesh);
-  const auto points = distributed_test::ToPointView<Dim>(gathered.coords);
-  const auto local_search = distributed_test::MakeLocalSearch<Dim>(
-    mesh, pcms::omega_h::DivisionsPerAxisForGlobalMesh<Dim>(mesh));
+  const auto points = ToPoints(gathered.coords, Dim);
 
-  Search by_default{mesh, local_search};
-  const auto expected = by_default.Locate(points);
+  const auto by_default = MakeRouting<Dim>(geometry);
+  const auto expected = LocateWith(by_default, geometry, points);
 
   LO n_differ = 0;
   for (const LO divisions : {LO{3}, LO{37}}) {
-    Search custom{mesh, local_search, 0.0, divisions};
+    const auto custom = MakeRouting<Dim>(geometry, divisions);
     for (int d = 0; d < Dim; ++d) {
-      require(custom.GetRoutingTable().GetGrid().divisions[d] == divisions,
-              "the search did not use the requested grid resolution");
+      require(custom.GetTable().GetGrid().divisions[d] == divisions,
+              "the routing did not use the requested grid resolution");
     }
-    const auto got = custom.Locate(points);
+    const auto got = LocateWith(custom, geometry, points);
     for (size_t i = 0; i < got.size(); ++i) {
-      if (got[i].status != expected[i].status ||
-          got[i].owner_rank != expected[i].owner_rank ||
-          got[i].global_element_id != expected[i].global_element_id) {
+      if (got[i].rank != expected[i].rank ||
+          got[i].entity != expected[i].entity) {
         ++n_differ;
       }
     }
@@ -714,7 +729,8 @@ void check_grid_divisions(Omega_h::Mesh& mesh)
 
   bool threw = false;
   try {
-    Search mismatched{mesh, local_search, 0.0, 10 + mesh.comm()->rank()};
+    const auto mismatched =
+      MakeRouting<Dim>(geometry, 10 + mesh.comm()->rank());
   } catch (const std::invalid_argument&) {
     threw = true;
   }
@@ -734,18 +750,21 @@ void run_all(Omega_h::CommPtr world)
   if (world->rank() == 0) {
     std::printf("--- %dD, %d ranks ---\n", Dim, world->size());
   }
+  const auto geometry = std::make_shared<const OmegaHGeometry>(
+    mesh, pcms::csys::CreateCartesian(Dim));
 
-  const auto table = pcms::omega_h::CreateCandidateRankTable<Dim>(mesh);
+  const auto routing = MakeRouting<Dim>(*geometry);
+  const auto& table = routing.GetTable();
   check_shared_grid(mesh, table);
   check_published_bounds<Dim>(mesh, table);
   check_owned_points_route_to_owner(mesh, table, /*denom=*/Dim == 2 ? 4 : 3);
   check_candidate_lists_agree_across_ranks(mesh, table);
-  check_boundary_pad<Dim>(mesh);
+  check_boundary_pad<Dim>(*geometry, table);
   check_empty_ranks(mesh, table);
 
-  check_local_classification<Dim>(mesh);
-  check_distributed_locate<Dim>(mesh);
-  check_grid_divisions<Dim>(mesh);
+  check_local_ownership<Dim>(*geometry);
+  check_distributed_locate<Dim>(geometry);
+  check_grid_divisions<Dim>(*geometry);
 }
 
 } // namespace

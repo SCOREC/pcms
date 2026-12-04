@@ -17,6 +17,7 @@ set(
         distributed_geometry.cpp
         distributed_binding.hpp
         distributed_routing_plan.hpp
+        owner_routing.hpp
         # Geometry::Bind binds coordinate maps; the map sits below the geometry
         # (its header stays in pcms/field), so it is compiled here
         ../field/coordinate_map.cpp

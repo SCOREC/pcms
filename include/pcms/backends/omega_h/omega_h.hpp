@@ -31,6 +31,12 @@ namespace pcms::omega_h
 /// mesh's containing-element search: create one per mesh and share it. The
 /// geometry owns the mesh's discretization; spaces are created on it with
 /// CreateLagrangeSpace and the other space factories.
+///
+/// On a mesh partitioned over ranks (its communicator has more than one rank)
+/// the geometry covers the whole decomposition: it binds query points
+/// anywhere in it, and fields of its spaces are evaluated there. Then this,
+/// Bind and evaluation are collective: every rank calls them, with its own
+/// points (possibly none).
 /// @param mesh the mesh; must outlive the geometry and everything created
 ///        from it
 /// @param system the mesh's coordinate system, or null for Cartesian
@@ -41,7 +47,7 @@ namespace pcms::omega_h
 
 /// The geometry of an Omega_h mesh that shares ownership of the mesh and its
 /// library: they live as long as the geometry and what holds it (the Python
-/// bindings).
+/// bindings). Partitioned meshes as above.
 [[nodiscard]] std::shared_ptr<const Geometry> CreateGeometry(
   std::shared_ptr<Omega_h::Mesh> mesh,
   std::shared_ptr<Omega_h::Library> library,
@@ -54,7 +60,8 @@ namespace pcms::omega_h
 /// Spaces made on the same geometry object share its entities, so binding the
 /// cloud at their DOF holders starts from those entities. For
 /// CreatePolynomialReconstructionSpace.
-/// @param geometry an Omega_h geometry (from CreateGeometry)
+/// @param geometry an Omega_h geometry (from CreateGeometry); of a
+///        partitioned mesh, the sites are this rank's part's
 /// @param entity_dim 0 or the mesh dimension
 /// @param options the support search of the geometry
 /// @throws pcms_error if `geometry` is null or not an Omega_h geometry, or if

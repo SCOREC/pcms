@@ -5,6 +5,7 @@
 #include "pcms/backends/omega_h/omega_h_geometry.hpp"
 #include "pcms/field/function_space.hpp"
 #include "pcms/backends/omega_h/lagrange_layout.hpp"
+#include "pcms/geometry/distributed_geometry.hpp"
 #include "pcms/geometry/geometry.hpp"
 #include "pcms/backends/omega_h/mesh_intersection.hpp"
 #include "pcms/utility/assert.hpp"
@@ -47,7 +48,7 @@ inline OmegaHScalarSpace ResolveOmegaHScalarSpace(const FunctionSpace& space,
     throw pcms_error(prefix + "space must have exactly one component");
   }
   auto geometry = std::dynamic_pointer_cast<const omega_h::OmegaHGeometry>(
-    space.GetGeometry());
+    pcms::detail::UnwrapIfDistributed(space.GetGeometry()));
   if (geometry == nullptr || &geometry->GetMesh() != &layout->GetMesh()) {
     throw pcms_error(prefix +
                      "space must be on the Omega_h geometry of its layout's "

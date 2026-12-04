@@ -49,9 +49,9 @@ public:
   // The DOF-holder accessors below read and write the values of the DOF
   // holders this rank owns, shaped [GetNumDofHolder()][component] in owned
   // order, through the data's DOFAccess, and throw if the data has none (e.g.
-  // a field of an evaluation-only source). Writes synchronize the backend's
-  // other copies and are collective; see DOFAccess. Ghost copies are brought
-  // up to date by Synchronize.
+  // a field of an evaluation-only source). Writes are collective and also
+  // bring the copies other ranks keep of these values (e.g. Omega_h ghosts)
+  // up to date; the Unchecked writes leave those to Synchronize.
 
   // Copies to the host unless device memory is host memory. The returned view
   // is valid until the next call or until the field is written or destroyed.
@@ -72,6 +72,7 @@ public:
     CheckWriteTag(v.GetBasis());
     CheckWriteExtents(v.GetValues().extent(0), v.GetValues().extent(1));
     SetValuesFromHost(v.GetValues());
+    data_->Synchronize();
   }
 
   void SetDOFHolderData(ValueView<const T, DeviceMemorySpace> v)
@@ -79,6 +80,7 @@ public:
     CheckWriteTag(v.GetBasis());
     CheckWriteExtents(v.GetValues().extent(0), v.GetValues().extent(1));
     RequireDOFAccess().SetValues(v.GetValues());
+    data_->Synchronize();
   }
 
   // unchecked is needed for optimization in some places, but should generally

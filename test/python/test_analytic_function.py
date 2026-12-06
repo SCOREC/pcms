@@ -65,6 +65,21 @@ def test_receives_float64_points():
     assert seen == [(np.float64, (space.get_layout().get_num_dof_holder(), 2))]
 
 
+def test_state_updates_reach_one_interpolator():
+    space = _grid_space()
+    state = {"t": 0.0}
+    f = pcms.create_analytic_function(lambda x: x[:, 0] + state["t"],
+                                      space.get_coordinate_system())
+    g = space.create_function("g")
+    interpolator = pcms.create_interpolator(f.get_space(), space)
+    x = _holders(g)
+    for t in (0.0, 1.5, -2.0):
+        state["t"] = t
+        interpolator.apply(f, g)
+        np.testing.assert_allclose(g.get_dof_holder_data().get_values()[:, 0],
+                                   x[:, 0] + t, atol=1e-14)
+
+
 def test_basis_conversion():
     system = pcms.csys.create_cylindrical_r_theta_z()
     grid = pcms.UniformGrid3D()

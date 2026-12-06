@@ -20,6 +20,7 @@
 #endif
 #include "field_test_utils.hpp"
 #include <numbers>
+#include <utility>
 #include <vector>
 
 using Catch::Matchers::ContainsSubstring;
@@ -104,6 +105,44 @@ void CheckLinearAtHolders(const pcms::Function<Real>& g, Real tol)
 void Interpolate(const pcms::Function<Real>& f, pcms::Function<Real>& g)
 {
   pcms::CreateInterpolator(f.GetSpacePtr(), g.GetSpacePtr())->Apply(f, g);
+}
+
+// Linear + t, a scalar
+struct Shifted
+{
+  Real t = 0;
+
+  KOKKOS_FUNCTION Real operator()(const pcms::AnalyticPoint& x) const
+  {
+    return Linear(x(0), x(1), 0) + t;
+  }
+};
+
+// scale * Quadratic in every component; not default-constructible
+struct ScaledQuadratic
+{
+  explicit ScaledQuadratic(Real s) : scale(s) {}
+
+  Real scale;
+
+  KOKKOS_FUNCTION void operator()(const pcms::AnalyticPoint& x,
+                                  const pcms::AnalyticValue& v) const
+  {
+    for (size_t c = 0; c < v.extent(0); ++c) {
+      v(c) = scale * Quadratic(x(0), x(1), static_cast<int>(c));
+    }
+  }
+};
+
+std::shared_ptr<const pcms::FunctionSpace> CreateGridSpace(int num_components)
+{
+  pcms::UniformGrid<2> grid;
+  grid.bot_left = {-1.0, 0.5};
+  grid.edge_length = {2.0, 1.0};
+  grid.divisions = {4, 3};
+  return pcms::CreateLagrangeSpace(
+    pcms::uniform_grid::CreateGeometry(grid, pcms::csys::CreateCartesian(2)), 1,
+    num_components);
 }
 
 ValueBasis CylindricalVector(pcms::ComponentScaling scaling)
@@ -347,4 +386,82 @@ TEST_CASE("An analytic function evaluates values of its own type only")
                       ContainsSubstring("Gradient is not supported"));
   REQUIRE_THROWS_WITH(f.GetSpace().CreatePointEvaluator<float>(bound),
                       ContainsSubstring("value type"));
+}
+
+TEST_CASE("An analytic function's functor updates are seen by the next "
+          "evaluation")
+{
+  const auto target = CreateGridSpace(1);
+  const auto space =
+    pcms::CreateAnalyticSpace<Shifted>(target->GetCoordinateSystem());
+  auto f = space->CreateFunction(Shifted{.t = 0.0}, "f");
+  auto g = target->CreateFunction<Real>("g");
+  const auto interpolator = pcms::CreateInterpolator(space, target);
+  for (const Real t : {0.0, 1.5, -2.0}) {
+    pcms::AnalyticFunctor<Shifted>(f).t = t;
+    REQUIRE(pcms::AnalyticFunctor<Shifted>(std::as_const(f)).t == t);
+    interpolator->Apply(f, g);
+    CheckAtHolders(
+      g,
+      [t](const auto& x, size_t i, int c) {
+        return Linear(x(i, 0), x(i, 1), c) + t;
+      },
+      pcms::test::ExactTol);
+  }
+}
+
+TEST_CASE("The functions of one analytic space share its interpolators")
+{
+  const auto target = CreateGridSpace(2);
+  const auto space = pcms::CreateAnalyticSpace<ScaledQuadratic>(
+    target->GetCoordinateSystem(), {}, 2);
+  const auto interpolator = pcms::CreateInterpolator(space, target);
+  for (const Real scale : {1.0, -2.0, 0.5}) {
+    const auto f = space->CreateFunction(ScaledQuadratic(scale));
+    REQUIRE(f.GetSpacePtr() == space);
+    auto g = target->CreateFunction<Real>("g");
+    interpolator->Apply(f, g);
+    CheckAtHolders(
+      g,
+      [scale](const auto& x, size_t i, int c) {
+        return scale * Quadratic(x(i, 0), x(i, 1), c);
+      },
+      1e-12);
+  }
+}
+
+TEST_CASE("AnalyticFunctor needs a function of an analytic space of its "
+          "functor type")
+{
+  const auto target = CreateGridSpace(1);
+  auto f =
+    pcms::CreateAnalyticSpace<ScaledQuadratic>(target->GetCoordinateSystem())
+      ->CreateFunction(ScaledQuadratic(2.0));
+  REQUIRE(pcms::AnalyticFunctor<ScaledQuadratic>(f).scale == 2.0);
+  REQUIRE_THROWS_WITH(pcms::AnalyticFunctor<Shifted>(f),
+                      ContainsSubstring("not of an analytic space"));
+  auto g = target->CreateFunction<Real>("g");
+  REQUIRE_THROWS_WITH(pcms::AnalyticFunctor<Shifted>(g),
+                      ContainsSubstring("not of an analytic space"));
+  REQUIRE_THROWS_WITH(pcms::AnalyticFunctor<Shifted>(std::as_const(g)),
+                      ContainsSubstring("not of an analytic space"));
+}
+
+TEST_CASE("An analytic space creates a function of a default-constructed "
+          "functor")
+{
+  const auto target = CreateGridSpace(1);
+  const std::shared_ptr<const pcms::FunctionSpace> space =
+    pcms::CreateAnalyticSpace<Shifted>(target->GetCoordinateSystem());
+  auto f = space->CreateFunction<Real>("f");
+  REQUIRE(pcms::AnalyticFunctor<Shifted>(f).t == 0.0);
+  auto g = target->CreateFunction<Real>("g");
+  pcms::CreateInterpolator(space, target)->Apply(f, g);
+  CheckLinearAtHolders(g, pcms::test::ExactTol);
+  REQUIRE_THROWS_WITH(space->CreateFunction<float>("f"),
+                      ContainsSubstring("another value type"));
+  REQUIRE_THROWS_WITH(
+    pcms::CreateAnalyticSpace<ScaledQuadratic>(target->GetCoordinateSystem())
+      ->CreateFunction<Real>("f"),
+    ContainsSubstring("not default-constructible"));
 }

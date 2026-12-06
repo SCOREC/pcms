@@ -8,10 +8,12 @@
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/field/function_spaces.hpp>
 #include <pcms/transfer/l2_inner_product.hpp>
+#include <pcms/transfer/projection.hpp>
 #include <pcms/utility/coordinate_systems/cartesian.hpp>
 #include <pcms/utility/coordinate_systems/cylindrical.hpp>
 #include "field_test_utils.hpp"
 #include <cmath>
+#include <numbers>
 
 using Catch::Approx;
 
@@ -231,4 +233,114 @@ TEST_CASE("L2Integral of a field of an evaluate-only space", "[l2][quadrature]")
                                   pcms::CreateGaussQuadrature(geometry, 6));
   CHECK(integral.Norm(f) == Approx(std::sqrt(0.2)).epsilon(1e-12));
   CHECK(integral.Apply(f) == Approx(1.0 / 3.0).epsilon(1e-12));
+}
+
+TEST_CASE("L2Integral::Measure is the physical measure of the domain",
+          "[l2][quadrature]")
+{
+  Omega_h::Library lib;
+  auto mesh = pcms::test::BuildSquareMesh(lib, 3);
+  CHECK(pcms::L2Integral(pcms::test::MakeP1Space(mesh)).Measure() ==
+        Approx(1.0).epsilon(1e-13));
+  // R in [1, 2], theta in [0, pi/2], Z in [0, 1]: int R dR dtheta dZ = 3 pi/4
+  pcms::UniformGrid<3> grid;
+  grid.bot_left = {1.0, 0.0, 0.0};
+  grid.edge_length = {1.0, std::numbers::pi / 2, 1.0};
+  grid.divisions = {3, 4, 2};
+  const auto cylindrical =
+    pcms::CreateLagrangeSpace(pcms::uniform_grid::CreateGeometry(
+                                grid, pcms::csys::CreateCylindricalRThetaZ()),
+                              1, 1);
+  CHECK(pcms::L2Integral(cylindrical).Measure() ==
+        Approx(3 * std::numbers::pi / 4).epsilon(1e-13));
+}
+
+TEST_CASE("L2Integral::RMS of a difference", "[l2][quadrature]")
+{
+  Omega_h::Library lib;
+  auto mesh = pcms::test::BuildSquareMesh(lib, 3);
+  const auto space = pcms::test::MakeP1Space(mesh);
+  const pcms::L2Integral integral(space);
+  auto u = space->CreateFunction<pcms::Real>();
+  auto v = space->CreateFunction<pcms::Real>();
+  pcms::test::SetFieldComponents(
+    u, [](pcms::Real x, pcms::Real y, pcms::Real* out) { out[0] = 1 + x - y; });
+  CHECK(integral.RMS(u, u) == 0.0);
+  pcms::test::SetFieldComponents(
+    v, [](pcms::Real x, pcms::Real y, pcms::Real* out) { out[0] = 4 + x - y; });
+  CHECK(integral.RMS(u, v) == Approx(3.0).epsilon(1e-13));
+  // the difference 2x: RMS = sqrt(int 4 x^2) = 2 / sqrt(3)
+  pcms::test::SetFieldComponents(
+    v, [](pcms::Real x, pcms::Real y, pcms::Real* out) { out[0] = 1 - x - y; });
+  CHECK(integral.RMS(u, v) == Approx(2.0 / std::sqrt(3.0)).epsilon(1e-13));
+}
+
+TEST_CASE("MomentError compares the low-order moments of two functions",
+          "[l2][quadrature]")
+{
+  Omega_h::Library lib;
+  auto mesh = pcms::test::BuildSquareMesh(lib, 3);
+  auto other_mesh = pcms::test::BuildSquareMesh(lib, 5);
+  const auto space = pcms::test::MakeP1Space(mesh);
+  const auto other_space = pcms::test::MakeP1Space(other_mesh);
+  auto u = space->CreateFunction<pcms::Real>();
+  auto shifted = space->CreateFunction<pcms::Real>();
+  const pcms::Real c = 0.5;
+  pcms::test::SetFieldComponents(
+    u, [](pcms::Real x, pcms::Real y, pcms::Real* out) {
+      out[0] = 1 + x * x - 2 * x * y;
+    });
+  pcms::test::SetFieldComponents(
+    shifted, [&](pcms::Real x, pcms::Real y, pcms::Real* out) {
+      out[0] = c + 1 + x * x - 2 * x * y;
+    });
+  CHECK(pcms::MomentError(u, u) == 0.0);
+  // the moments of c against 1, x and y on the unit square
+  CHECK(pcms::MomentError(u, shifted, 0) == Approx(c).epsilon(1e-13));
+  CHECK(pcms::MomentError(u, shifted) ==
+        Approx(c * std::sqrt(1.5)).epsilon(1e-13));
+  // and against x^2, xy and y^2
+  CHECK(pcms::MomentError(u, shifted, 2) ==
+        Approx(c * std::sqrt(1.5 + 2.0 / 9.0 + 1.0 / 16.0)).epsilon(1e-13));
+  CHECK_THROWS_AS(pcms::MomentError(u, shifted, 3), pcms::pcms_error);
+  CHECK_THROWS_AS(pcms::MomentError(u, shifted, -1), pcms::pcms_error);
+
+  SECTION("a conservative projection preserves the moments of degree 1")
+  {
+    auto projected = other_space->CreateFunction<pcms::Real>();
+    pcms::CreateConservativeProjection(space, other_space)->Apply(u, projected);
+    CHECK(pcms::MomentError(u, projected) < 1e-13);
+    CHECK(pcms::MomentError(u, projected, 2) > 1e-6);
+  }
+
+  SECTION("the components of vector fields are summed")
+  {
+    const auto vector_space = pcms::CreateLagrangeSpace(
+      pcms::omega_h::CreateGeometry(mesh, pcms::detail::DeferredCartesian()), 1,
+      2, pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH});
+    auto w = vector_space->CreateFunction<pcms::Real>();
+    auto w_shifted = vector_space->CreateFunction<pcms::Real>();
+    pcms::test::SetFieldComponents(
+      w, [](pcms::Real x, pcms::Real y, pcms::Real* out) {
+        out[0] = x;
+        out[1] = y;
+      });
+    pcms::test::SetFieldComponents(
+      w_shifted, [&](pcms::Real x, pcms::Real y, pcms::Real* out) {
+        out[0] = x + c;
+        out[1] = y - c;
+      });
+    CHECK(pcms::MomentError(w, w_shifted) ==
+          Approx(c * std::sqrt(3.0)).epsilon(1e-13));
+    CHECK_THROWS_AS(pcms::MomentError(u, w), pcms::pcms_error);
+  }
+
+  SECTION("the coordinate systems must match")
+  {
+    const auto rz = pcms::CreateLagrangeSpace(
+      pcms::omega_h::CreateGeometry(mesh, pcms::csys::CreateCylindricalRZ()), 1,
+      1, pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH});
+    auto f = rz->CreateFunction<pcms::Real>();
+    CHECK_THROWS_AS(pcms::MomentError(u, f), pcms::pcms_error);
+  }
 }

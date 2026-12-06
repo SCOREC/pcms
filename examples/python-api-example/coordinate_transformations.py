@@ -71,13 +71,11 @@ def case_a():
 
     # Values run opposite to points: the space seen from Cartesian points
     # (mapped to cylindrical ones) writes Cartesian components.
-    mapped = pcms.create_mapped_space(space, to_cylindrical)
-    evaluator = mapped.create_point_evaluator(mapped.get_geometry().bind(xyz))
-    v = np.zeros((3, 3))
-    cartesian = pcms.ValueBasis(pcms.csys.create_cartesian(3),
-                                pcms.ComponentScaling.Physical,
-                                pcms.values.Vector)
-    evaluator.evaluate(e_theta, pcms.ValueView(cartesian, v))
+    query = pcms.QueryPoints(
+        pcms.create_mapped_space(space, to_cylindrical).get_geometry())
+    query.locate(xyz)
+    values = query.evaluate(e_theta)
+    v = values.get_values()
     theta = rtz[:, 1]
     err = max(np.max(np.abs(v[:, 0] + np.sin(theta))),
               np.max(np.abs(v[:, 1] - np.cos(theta))))
@@ -85,7 +83,7 @@ def case_a():
         print("    (r,th,z)=(%.3f, %.3f, %.3f)  e_theta=(%.3f, %.3f, %.3f)"
               % (*p, *e))
     print("    output basis '%s', max |e_theta - (-sin, cos, 0)| = %.2e"
-          % (cartesian.system.kind(), err))
+          % (values.get_basis().system.kind(), err))
     return err
 
 

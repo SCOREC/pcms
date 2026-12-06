@@ -6,6 +6,7 @@
 #include "pcms/field/field_layout.hpp"
 #include "pcms/geometry/bound_points.hpp"
 #include "pcms/geometry/geometry.hpp"
+#include "pcms/field/value_array.hpp"
 #include "pcms/field/value_view.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/arrays.hpp"
@@ -87,6 +88,54 @@ public:
     EvaluateIn("PointEvaluator::EvaluateInBasis", field, values);
   }
 
+  /// @return the field's values at the query points, in
+  ///         OutputBasis(field)
+  /// @throws pcms_error as Evaluate
+  [[nodiscard]] ValueArray<T, DeviceMemorySpace, LayoutPolicy> Evaluate(
+    const Field<T>& field) const
+  {
+    auto values = CreateOutput(field);
+    Evaluate(field, values);
+    return values;
+  }
+
+  /// @return the field's values at the query points, in `basis` as
+  ///         CreateOutput(field, basis) sets it
+  /// @throws pcms_error as CreateOutput and EvaluateInBasis
+  [[nodiscard]] ValueArray<T, DeviceMemorySpace, LayoutPolicy> EvaluateInBasis(
+    const Field<T>& field, ValueBasis basis) const
+  {
+    auto values = CreateOutput(field, std::move(basis));
+    EvaluateInBasis(field, values);
+    return values;
+  }
+
+  /// @return zeros shaped and tagged as Evaluate's output for `field`
+  /// @throws pcms_error if the operator is not supported for the field
+  [[nodiscard]] ValueArray<T, DeviceMemorySpace, LayoutPolicy> CreateOutput(
+    const Field<T>& field) const
+  {
+    return CreateOutput(field, OutputBasis(field));
+  }
+
+  /// @return zeros shaped as EvaluateInBasis's output for `field` in
+  ///         `basis`; an unset system of `basis` is the query points'
+  /// @throws pcms_error if `basis` is not a valid basis or cannot be reached
+  ///         from OutputBasis(field) at the query points
+  [[nodiscard]] ValueArray<T, DeviceMemorySpace, LayoutPolicy> CreateOutput(
+    const Field<T>& field, ValueBasis basis) const
+  {
+    if (basis.Rank() > 0 && basis.system == nullptr) {
+      basis.system = bound_->GetCoordinateSystem();
+    }
+    detail::ValidateValueBasis(basis);
+    Conversion("PointEvaluator::CreateOutput",
+               NativeBasis(field.GetData().GetValueBasis()), basis);
+    const auto columns = static_cast<std::size_t>(field.NumValues()) *
+                         static_cast<std::size_t>(basis.ComponentsPerValue());
+    return {std::move(basis), static_cast<std::size_t>(NumPoints()), columns};
+  }
+
   /// @return whether EvaluateTranspose and the Value operator are supported
   [[nodiscard]] virtual bool SupportsTranspose() const noexcept
   {
@@ -152,6 +201,12 @@ public:
       basis.system = bound_->GetCoordinateSystem();
     }
     return basis;
+  }
+
+  /// @return OutputBasis of the field's basis
+  [[nodiscard]] ValueBasis OutputBasis(const Field<T>& field) const
+  {
+    return OutputBasis(field.GetData().GetValueBasis());
   }
 
   /// @return the operator this evaluator applies

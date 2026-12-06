@@ -118,11 +118,23 @@ enum class ValueKind : std::uint8_t
   Coordinates
 };
 
+namespace values
+{
+
+inline constexpr VarianceSignature Scalar{};
+inline constexpr VarianceSignature Vector{Variance::Contravariant};
+inline constexpr VarianceSignature Covector{Variance::Covariant};
+inline constexpr VarianceSignature Tensor{Variance::Contravariant,
+                                          Variance::Contravariant};
+
+} // namespace values
+
 /// Basis the components of a value are expressed in: coordinate system,
 /// component scaling, index variance, parity, kind and units. Curl produces
 /// Odd output; reflections negate Odd values. Vectors and tensors state their
 /// scaling; scalars have none. At creation an unset system is the space's and
-/// an unset scaling is Physical on an orthonormal system.
+/// an unset scaling is Physical on an orthonormal system; for an evaluation
+/// output an unset system is the query points'.
 struct ValueBasis
 {
   std::shared_ptr<const CoordinateSystem> system = nullptr;
@@ -144,6 +156,31 @@ struct ValueBasis
   {
     return ValueBasis{.system = std::move(system),
                       .kind = ValueKind::Coordinates};
+  }
+
+  /// @brief The bases of scalars, and of vectors and covectors on `system`
+  ///        with natural or physical components; an unset system is set
+  ///        where the basis is used (see ValueBasis)
+  [[nodiscard]] static ValueBasis Scalar() { return ValueBasis{}; }
+  [[nodiscard]] static ValueBasis NaturalVector(
+    std::shared_ptr<const CoordinateSystem> system = nullptr)
+  {
+    return {std::move(system), ComponentScaling::Natural, values::Vector};
+  }
+  [[nodiscard]] static ValueBasis PhysicalVector(
+    std::shared_ptr<const CoordinateSystem> system = nullptr)
+  {
+    return {std::move(system), ComponentScaling::Physical, values::Vector};
+  }
+  [[nodiscard]] static ValueBasis NaturalCovector(
+    std::shared_ptr<const CoordinateSystem> system = nullptr)
+  {
+    return {std::move(system), ComponentScaling::Natural, values::Covector};
+  }
+  [[nodiscard]] static ValueBasis PhysicalCovector(
+    std::shared_ptr<const CoordinateSystem> system = nullptr)
+  {
+    return {std::move(system), ComponentScaling::Physical, values::Covector};
   }
 
   /// @return the components of one value: the system's dimension per index
@@ -182,17 +219,6 @@ struct ValueBasis
     return a.scaling == ComponentScaling::Physical || a.variance == b.variance;
   }
 };
-
-namespace values
-{
-
-inline constexpr VarianceSignature Scalar{};
-inline constexpr VarianceSignature Vector{Variance::Contravariant};
-inline constexpr VarianceSignature Covector{Variance::Covariant};
-inline constexpr VarianceSignature Tensor{Variance::Contravariant,
-                                          Variance::Contravariant};
-
-} // namespace values
 
 } // namespace pcms
 

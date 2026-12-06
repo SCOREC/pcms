@@ -464,6 +464,78 @@ class TestBindWithMap:
                                      pcms.create_cylindrical_to_cartesian())
 
 
+class TestEvaluateOutputs:
+    """Outputs pcms creates: create_output and the returning evaluate."""
+
+    XYZ = [[1.0, 0.0, 0.5], [0.0, 2.0, -1.0], [1.0, 1.0, 0.0]]
+
+    def test_value_basis_shorthands(self):
+        cartesian = pcms.csys.create_cartesian(3)
+        assert pcms.ValueBasis.scalar() == pcms.ValueBasis()
+        assert pcms.ValueBasis.physical_vector(cartesian) == _cartesian_vector()
+        natural = pcms.ValueBasis.natural_covector()
+        assert natural.system is None
+        assert natural.scaling == pcms.ComponentScaling.Natural
+        assert natural.variance == pcms.values.Covector
+        assert pcms.ValueBasis.natural_vector(cartesian).rank() == 1
+        assert pcms.ValueBasis.physical_covector().rank() == 1
+
+    def test_point_evaluator(self):
+        space = _cylindrical_grid_space()
+        b = _radial_field(space)
+        mapped = _mapped(space)
+        evaluator = mapped.create_point_evaluator(mapped.get_geometry().bind(
+            pcms.CoordinateView(pcms.csys.create_cartesian(3), self.XYZ)))
+        assert evaluator.output_basis(b) == _cartesian_vector()
+        out = evaluator.create_output(b)
+        assert out.get_basis() == _cartesian_vector()
+        np.testing.assert_array_equal(out.get_values(), np.zeros((3, 3)))
+        evaluator.evaluate(b, out)
+        np.testing.assert_allclose(out.get_values(), self.XYZ, atol=1e-12)
+        values = evaluator.evaluate(b)
+        assert values.get_basis() == _cartesian_vector()
+        np.testing.assert_allclose(np.asarray(values), self.XYZ, atol=1e-12)
+        cylindrical = evaluator.evaluate_in_basis(b, _cylindrical_vector())
+        x = np.asarray(self.XYZ)
+        np.testing.assert_allclose(
+            cylindrical.get_values(),
+            np.stack([np.hypot(x[:, 0], x[:, 1]), np.zeros(3), x[:, 2]],
+                     axis=1), atol=1e-12)
+        # an unset system is the query points'
+        natural = evaluator.create_output(b,
+                                          pcms.ValueBasis.natural_vector())
+        assert natural.get_basis() == pcms.ValueBasis.natural_vector(
+            pcms.csys.create_cartesian(3))
+        with pytest.raises(RuntimeError):
+            evaluator.create_output(b, pcms.ValueBasis.physical_vector(
+                pcms.csys.create_cartesian(2)))
+
+    def test_query_points(self):
+        space = _cylindrical_grid_space()
+        b = _radial_field(space)
+        query = pcms.QueryPoints(_mapped(space).get_geometry())
+        query.locate(pcms.CoordinateView(pcms.csys.create_cartesian(3),
+                                         self.XYZ))
+        out = query.create_output(b)
+        assert out.get_values().shape == (3, 3)
+        query.evaluate(b, out)
+        np.testing.assert_allclose(out.get_values(), self.XYZ, atol=1e-12)
+        np.testing.assert_allclose(query.evaluate(b).get_values(), self.XYZ,
+                                   atol=1e-12)
+        query.locate(pcms.CoordinateView(pcms.csys.create_cartesian(3),
+                                         self.XYZ[:1]))
+        assert query.create_output(b).get_values().shape == (1, 3)
+
+    def test_evaluate_at_points(self):
+        space = _cylindrical_grid_space()
+        b = _radial_field(space)
+        values = pcms.evaluate(b, pcms.CoordinateView(
+            pcms.csys.create_cylindrical_r_theta_z(), [[1.0, 0.3, 0.5]]))
+        assert values.get_basis() == b.get_data().get_value_basis()
+        np.testing.assert_allclose(values.get_values(), [[1.0, 0.0, 0.5]],
+                                   atol=1e-12)
+
+
 class TestLifetimes:
     def test_space_keeps_its_mesh_alive(self, world):
         mesh = omega_h.build_box(world, omega_h.Family.SIMPLEX, 1.0, 1.0, 0.0,

@@ -42,6 +42,7 @@
 #include "pcms/field/point_evaluator.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
 #include "pcms/field/query_points.hpp"
+#include "pcms/field/value_array.hpp"
 #include "pcms/field/value_view.hpp"
 
 // transfer

@@ -50,6 +50,8 @@ if(PCMS_ENABLE_OMEGA_H AND TARGET pcms::coupler)
   add_exe(test_distributed_coupling)
   add_exe(test_distributed_evaluate)
   target_link_libraries(test_distributed_evaluate pcms::transfer)
+  add_exe(test_distributed_transfer)
+  target_link_libraries(test_distributed_transfer pcms::transfer)
   add_exe(test_distributed_evaluation)
   target_link_libraries(test_distributed_evaluation pcms::transfer)
   add_exe(test_distributed_forms)
@@ -58,7 +60,8 @@ if(PCMS_ENABLE_OMEGA_H AND TARGET pcms::coupler)
     # distributed_test_utils.hpp includes the (private) MeshFields field data
     foreach(t test_distributed_layout test_distributed_field
               test_distributed_coupling test_distributed_evaluation
-              test_distributed_forms test_distributed_evaluate)
+              test_distributed_forms test_distributed_evaluate
+              test_distributed_transfer)
       target_link_libraries(${t} meshfields::meshfields)
     endforeach()
   endif()
@@ -90,6 +93,14 @@ if(PCMS_ENABLE_OMEGA_H AND TARGET pcms::coupler)
     mpi_test(test_distributed_evaluate_4p 4
              $<TARGET_FILE:test_distributed_evaluate>)
   endif()
+  mpi_test(test_distributed_transfer_1p 1
+           $<TARGET_FILE:test_distributed_transfer>)
+  foreach(nprocs 2 3 4)
+    if(HOST_NPROC GREATER_EQUAL ${nprocs})
+      mpi_test(test_distributed_transfer_${nprocs}p ${nprocs}
+               $<TARGET_FILE:test_distributed_transfer>)
+    endif()
+  endforeach()
   add_exe(test_ohClassPtn_appRibPtn)
   set(cyclone2p ${PCMS_TEST_DATA_DIR}/cyclone/23elements/2p.osh/)
   if(HOST_NPROC GREATER_EQUAL 4)

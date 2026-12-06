@@ -50,11 +50,10 @@ inline void GatherPoints(Rank2View<const Real, DeviceMemorySpace> points,
 } // namespace detail
 
 /// @brief Evaluates the not-a-knot cubic (1D) or bicubic (2D) spline of a
-///        field's grid values, or its gradient for
-///        DifferentialOperator::CovariantDerivative. Each component is splined
-///        on its own; component c of the gradient is at columns Dim c to Dim c
-///        + Dim
-///        - 1.
+///        field's grid values, or its partial derivatives for
+///        DifferentialOperator::PartialDerivative. Each component is splined
+///        on its own; the derivatives of component c are at columns Dim c to
+///        Dim c + Dim - 1.
 /// @tparam Dim grid dimension, 1 or 2
 template <unsigned Dim,
           typename LayoutPolicy =
@@ -68,7 +67,7 @@ class UniformGridSplinePointEvaluator
 public:
   /// @param layout order-1 uniform-grid layout
   /// @param binding cells of the query points
-  /// @param op Value or CovariantDerivative
+  /// @param op Value or PartialDerivative
   UniformGridSplinePointEvaluator(
     std::shared_ptr<const UniformGridFieldLayout<Dim>> layout,
     std::shared_ptr<const pcms::detail::UniformGridBinding<Dim>> binding,
@@ -194,7 +193,7 @@ public:
     std::shared_ptr<const UniformGridGeometry<Dim>> geometry,
     std::shared_ptr<const UniformGridFieldLayout<Dim>> layout)
     : pcms::detail::TypedPointEvaluatorFactory<Real, Bound>(
-        std::move(geometry), {DifferentialOperator::CovariantDerivative}),
+        std::move(geometry), {DifferentialOperator::PartialDerivative}),
       layout_(std::move(layout))
   {
     if (layout_->GetOrder() != 1) {

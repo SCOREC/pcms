@@ -57,6 +57,21 @@ void ConvertValuesTranspose(const BoundPoints& bound,
                             ValueView<const Real, DeviceMemorySpace> out_side,
                             ValueView<Real, DeviceMemorySpace> in_side);
 
+/// @brief The Levi-Civita connection of the coordinate system of the geometry
+///        that located the points of a BoundPoints, at every point.
+struct BoundConnection
+{
+  /// sqrt(g_kk)(p, k), a zero factor taken as 1
+  Kokkos::View<const Real**, DeviceMemorySpace> scale;
+  /// Gamma^k_ij at (p, k, i, j); empty where the connection is zero
+  Kokkos::View<const Real****, DeviceMemorySpace> christoffel;
+};
+
+/// @return the connection at the points of `bound`, in the coordinate system
+///         of LeafGeometry(bound); without scale factors if it is zero
+/// @throws pcms_error if the connection of that system is not implemented
+[[nodiscard]] BoundConnection Connection(const BoundPoints& bound);
+
 /// @brief Moves coordinate `axis` of the finite points outside
 ///        [start, start + length] by whole lengths into [start, start +
 ///        length).

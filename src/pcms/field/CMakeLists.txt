@@ -16,6 +16,7 @@ set(PCMS_FIELD_HEADERS
         element_dispatch.hpp
         gid_permutation.hpp
         point_rows.hpp
+        derivative_families.hpp
         described_space.hpp
         ../../../include/pcms/field/field_layout.hpp
         layout/empty.hpp
@@ -55,6 +56,7 @@ set(PCMS_FIELD_SOURCES
         function_space.cpp
         function_spaces.cpp
         derivative_source.cpp
+        derivative_families.cpp
         query_points.cpp
         position_map.cpp
         distributed_point_evaluator.cpp

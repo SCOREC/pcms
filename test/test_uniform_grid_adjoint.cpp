@@ -168,7 +168,7 @@ TEST_CASE("Uniform-grid Lagrange spaces: the rows of the gradient are those "
   const auto points = Points(13, {-1.0, 0.5, 0.0}, {3.0, 2.0, 1.5});
   const auto bound = BindPoints(*space->GetGeometry(), points);
   const auto evaluator = space->CreatePointEvaluator<Real>(
-    bound, pcms::DifferentialOperator::CovariantDerivative);
+    bound, pcms::DifferentialOperator::PartialDerivative);
   const auto* source = pcms::detail::AsRowsSource(*evaluator);
   REQUIRE(source != nullptr);
   const auto x =

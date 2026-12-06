@@ -101,7 +101,10 @@ public:
     return static_cast<bool>(natural_);
   }
 
-  /// @return whether the space's evaluator source supports `op`
+  /// @return whether the space's evaluator source supports `op`, or `op` is
+  ///         a covariant (partial) derivative and the source supports the
+  ///         partial (covariant) derivative of the same order, which the
+  ///         space converts by the connection of its coordinate system
   [[nodiscard]] bool Supports(DifferentialOperator op) const noexcept override;
 
   /// @return whether the space's evaluator source has nodal DOFs

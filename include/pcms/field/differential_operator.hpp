@@ -15,6 +15,12 @@ enum class DifferentialOperator
   CovariantDerivative,
   /// ∇∇v: two covariant indices appended; a tensor
   SecondCovariantDerivative,
+  /// partial derivatives of the components along the coordinates;
+  /// ValueKind::Components
+  PartialDerivative,
+  /// second partial derivatives of the components along the coordinates;
+  /// ValueKind::Components
+  SecondPartialDerivative,
   /// contraction of the covariant derivative: one index removed
   Divergence,
   /// antisymmetric part of the covariant derivative; rank preserved; odd
@@ -31,6 +37,9 @@ enum class DifferentialOperator
       return "CovariantDerivative";
     case DifferentialOperator::SecondCovariantDerivative:
       return "SecondCovariantDerivative";
+    case DifferentialOperator::PartialDerivative: return "PartialDerivative";
+    case DifferentialOperator::SecondPartialDerivative:
+      return "SecondPartialDerivative";
     case DifferentialOperator::Divergence: return "Divergence";
     case DifferentialOperator::Curl: return "Curl";
   }

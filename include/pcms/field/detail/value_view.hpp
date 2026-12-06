@@ -138,39 +138,86 @@ inline ValueBasis CreationBasis(
   return basis;
 }
 
-/// @brief Basis of the gradient of values stored in `stored`.
-///
-/// Component (j..., i) is the derivative along coordinate i of stored
-/// component (j...). Components are natural unless the system is
-/// orthonormal.
-/// @param stored basis of the differentiated values
-/// @param system coordinate system of the derivatives
-/// @return the stored basis with one covariant index appended and no units;
-///         the parity is the stored basis's
-/// @throws pcms_error if `system` is null, or if `stored` has rank above 0
-///         and `stored` and `system` are not one Cartesian system (the
-///         gradient of a rank-N field needs the coordinate system's
-///         connection)
-[[nodiscard]] inline ValueBasis GradientBasis(
-  const ValueBasis& stored, std::shared_ptr<const CoordinateSystem> system)
+namespace value_view
+{
+
+// throws unless a derivative of values in `stored` along `system` is defined
+inline void CheckDerivative(const char* caller, const ValueBasis& stored,
+                            const CoordinateSystem* system)
 {
   if (system == nullptr) {
-    throw pcms_error("GradientBasis: derivatives require a coordinate system");
+    throw pcms_error(std::string(caller) +
+                     ": derivatives require a coordinate system");
+  }
+  if (stored.Rank() >= 2) {
+    throw pcms_error(std::string(caller) + ": the derivative of rank-" +
+                     std::to_string(stored.Rank()) +
+                     " values has a rank above the supported 2");
   }
   if (stored.Rank() > 0 &&
-      !(detail::IsCartesian(*system) &&
-        detail::SameCoordinateSystem(stored.system, system))) {
-    throw pcms_error("GradientBasis: the gradient of a rank-" +
+      (stored.system == nullptr || *stored.system != *system)) {
+    throw pcms_error(std::string(caller) + ": the components of a rank-" +
                      std::to_string(stored.Rank()) +
-                     " field needs the coordinate system's connection, which "
-                     "is not implemented");
+                     " value are differentiated in their own coordinate "
+                     "system only");
+  }
+}
+
+} // namespace value_view
+
+/// @brief Basis of the covariant derivative of values stored in `stored`.
+///
+/// Component (j..., i) is the covariant derivative along coordinate i of
+/// stored component (j...). The appended index has the scaling of `stored`;
+/// for scalars it is physical if the system is orthonormal, else natural.
+/// @param stored basis of the differentiated values
+/// @param system coordinate system of the derivatives
+/// @return the stored basis with one covariant index appended, of kind
+///         Tensor and without units; the parity is the stored basis's
+/// @throws pcms_error if `system` is null, `stored` is of kind Components or
+///         has rank 2 or more, or has rank 1 in another system
+[[nodiscard]] inline ValueBasis CovariantDerivativeBasis(
+  const ValueBasis& stored, std::shared_ptr<const CoordinateSystem> system)
+{
+  value_view::CheckDerivative("CovariantDerivativeBasis", stored, system.get());
+  if (stored.kind == ValueKind::Components) {
+    throw pcms_error("CovariantDerivativeBasis: values of kind Components "
+                     "have no covariant derivative");
   }
   ValueBasis basis = stored;
-  basis.scaling = system->IsOrthonormal() ? ComponentScaling::Physical
-                                          : ComponentScaling::Natural;
+  if (stored.Rank() == 0) {
+    basis.scaling = system->IsOrthonormal() ? ComponentScaling::Physical
+                                            : ComponentScaling::Natural;
+  }
   basis.system = std::move(system);
   basis.variance = stored.variance.WithCovariantIndexAppended();
   basis.kind = ValueKind::Tensor;
+  basis.units.reset();
+  return basis;
+}
+
+/// @brief Basis of the partial derivatives of the components of values
+///        stored in `stored` along the coordinates of `system`.
+///
+/// Component (j..., i) is d (stored component j...) / d x^i.
+/// @param stored basis of the differentiated values
+/// @param system coordinate system of the derivatives
+/// @return a basis of kind Components of one rank more, with the scaling of
+///         `stored` (natural for scalars), without units; the parity is the
+///         stored basis's
+/// @throws pcms_error if `system` is null, or `stored` has rank 2 or more, or
+///         rank 1 in another system
+[[nodiscard]] inline ValueBasis PartialDerivativeBasis(
+  const ValueBasis& stored, std::shared_ptr<const CoordinateSystem> system)
+{
+  value_view::CheckDerivative("PartialDerivativeBasis", stored, system.get());
+  ValueBasis basis = stored;
+  if (stored.Rank() == 0) {
+    basis.scaling = ComponentScaling::Natural;
+  }
+  basis.system = std::move(system);
+  basis.variance = stored.variance.WithCovariantIndexAppended();
+  basis.kind = ValueKind::Components;
   basis.units.reset();
   return basis;
 }

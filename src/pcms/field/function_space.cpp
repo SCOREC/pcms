@@ -1,10 +1,13 @@
 #include "pcms/field/function_space.hpp"
+#include "derivative_families.hpp"
 #include "pcms/configuration.hpp"
 #include "pcms/field/coordinate_map.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/detail/common.hpp"
 #include "pcms/field/detail/description.hpp"
 #include "pcms/field/detail/simple_field_data.hpp"
+#include <string>
+#include <type_traits>
 
 namespace pcms
 {
@@ -86,7 +89,8 @@ const Quadrature& FunctionSpace::GetQuadrature() const
 
 bool FunctionSpace::Supports(DifferentialOperator op) const noexcept
 {
-  return evaluator_ != nullptr ? evaluator_->Supports(op)
+  return evaluator_ != nullptr ? evaluator_->Supports(op) ||
+                                   detail::DerivesOperator(*evaluator_, op)
                                : op == DifferentialOperator::Value;
 }
 
@@ -107,10 +111,19 @@ PointEvaluatorVariant FunctionSpace::CreatePointEvaluatorImpl(
     throw pcms_error("CreatePointEvaluator: this function space does not "
                      "evaluate fields at points");
   }
+  const bool derived = !evaluator_->Supports(op);
   return detail::apply_to_type(
     value_type, [&](auto type) -> PointEvaluatorVariant {
       using T = typename decltype(type)::type;
-      return evaluator_->CreatePointEvaluator<T>(std::move(bound), op);
+      if (!derived) {
+        return evaluator_->CreatePointEvaluator<T>(std::move(bound), op);
+      }
+      if constexpr (std::is_same_v<T, Real>) {
+        return detail::CreateDerivedEvaluator(evaluator_, std::move(bound), op);
+      } else {
+        throw pcms_error("CreatePointEvaluator: " + std::string(ToString(op)) +
+                         " is derived for Real fields only");
+      }
     });
 }
 

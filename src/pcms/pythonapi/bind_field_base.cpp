@@ -405,10 +405,13 @@ void bind_create_field_module(py::module& m)
                                   "The quantity a point evaluator computes")
     .value("Value", DifferentialOperator::Value)
     .value("CovariantDerivative", DifferentialOperator::CovariantDerivative)
-    .value("Divergence", DifferentialOperator::Divergence)
-    .value("Curl", DifferentialOperator::Curl)
     .value("SecondCovariantDerivative",
-           DifferentialOperator::SecondCovariantDerivative);
+           DifferentialOperator::SecondCovariantDerivative)
+    .value("PartialDerivative", DifferentialOperator::PartialDerivative)
+    .value("SecondPartialDerivative",
+           DifferentialOperator::SecondPartialDerivative)
+    .value("Divergence", DifferentialOperator::Divergence)
+    .value("Curl", DifferentialOperator::Curl);
 
   auto factory = ImmutableClass<PointEvaluatorFactory>(
     m, "PointEvaluatorFactory",

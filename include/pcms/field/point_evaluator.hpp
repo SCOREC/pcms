@@ -257,15 +257,8 @@ protected:
   /// @throws pcms_error if the operator is not supported for `stored`
   [[nodiscard]] virtual ValueBasis NativeBasis(const ValueBasis& stored) const
   {
-    if (op_ == DifferentialOperator::Value) {
-      return stored;
-    }
-    if (op_ == DifferentialOperator::CovariantDerivative) {
-      return detail::GradientBasis(
-        stored, detail::LeafGeometry(*bound_).GetCoordinateSystem());
-    }
-    throw pcms_error(std::string("PointEvaluator::OutputBasis: ") +
-                     std::string(ToString(op_)) + " is not implemented");
+    return detail::DerivativeBasis(
+      op_, stored, detail::LeafGeometry(*bound_).GetCoordinateSystem());
   }
 
   /// @brief Writes the field's values at the BoundPoints's FoundPoints() in

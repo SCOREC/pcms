@@ -23,7 +23,7 @@ namespace pcms::detail
 /// @brief The evaluation at a set of points as CSR rows: row p * num_out + r
 ///        holds the (DOF holder, weight) entries of output r at point p, the
 ///        same for every component; num_out is 1 for Value and the dimension
-///        for CovariantDerivative. A holder indexes the layout's DOF holders,
+///        for PartialDerivative. A holder indexes the layout's DOF holders,
 ///        ghosts included, in mesh order.
 struct PointRows
 {

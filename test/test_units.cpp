@@ -356,9 +356,12 @@ TEST_CASE("A transfer keeps the target's units", "[units]")
   RequireAll(pcms::test::GetDofs(target), 1);
 }
 
-TEST_CASE("A gradient has no units", "[units]")
+TEST_CASE("A derivative has no units", "[units]")
 {
-  REQUIRE_FALSE(
-    pcms::detail::GradientBasis(Basis("T"), pcms::csys::CreateCartesian(1))
-      .units.has_value());
+  REQUIRE_FALSE(pcms::detail::CovariantDerivativeBasis(
+                  Basis("T"), pcms::csys::CreateCartesian(1))
+                  .units.has_value());
+  REQUIRE_FALSE(pcms::detail::PartialDerivativeBasis(
+                  Basis("T"), pcms::csys::CreateCartesian(1))
+                  .units.has_value());
 }

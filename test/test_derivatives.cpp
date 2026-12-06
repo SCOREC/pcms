@@ -217,24 +217,32 @@ TEST_CASE("Unsupported operators are refused by name")
     ContainsSubstring("Apply: Curl is not supported by the wrapped source"));
 }
 
-TEST_CASE("Gradients of vectors need Cartesian coordinates")
+TEST_CASE("Covariant derivatives of vectors are in their coordinate system")
 {
-  // GradientBasis directly: rank-1 stored basis
   auto cyl = pcms::csys::CreateCylindricalRThetaZ();
+  auto cart = pcms::csys::CreateCartesian(3);
   pcms::ValueBasis v{cyl, pcms::ComponentScaling::Physical,
                      pcms::values::Vector};
-  REQUIRE_THROWS_WITH(pcms::detail::GradientBasis(v, cyl),
-                      ContainsSubstring("connection"));
-  auto cart = pcms::csys::CreateCartesian(3);
+  REQUIRE(pcms::detail::CovariantDerivativeBasis(v, cyl).Rank() == 2);
+  REQUIRE(pcms::detail::CovariantDerivativeBasis(v, cyl).scaling ==
+          pcms::ComponentScaling::Physical);
+  REQUIRE_THROWS_WITH(pcms::detail::CovariantDerivativeBasis(v, cart),
+                      ContainsSubstring("their own coordinate system"));
+  // rank 3 is not supported
+  REQUIRE_THROWS_WITH(pcms::detail::CovariantDerivativeBasis(
+                        pcms::detail::CovariantDerivativeBasis(v, cyl), cyl),
+                      ContainsSubstring("above the supported 2"));
   pcms::ValueBasis w{cart, pcms::ComponentScaling::Physical,
                      pcms::values::Vector};
-  REQUIRE(pcms::detail::GradientBasis(w, cart).Rank() == 2);
+  REQUIRE(pcms::detail::CovariantDerivativeBasis(w, cart).Rank() == 2);
   // the parity of the stored basis is kept
   w.parity = pcms::Parity::Odd;
-  REQUIRE(pcms::detail::GradientBasis(w, cart).parity == pcms::Parity::Odd);
+  REQUIRE(pcms::detail::CovariantDerivativeBasis(w, cart).parity ==
+          pcms::Parity::Odd);
   pcms::ValueBasis s{cart, pcms::ComponentScaling::Physical,
                      pcms::values::Scalar, pcms::Parity::Odd};
-  REQUIRE(pcms::detail::GradientBasis(s, cart).parity == pcms::Parity::Odd);
+  REQUIRE(pcms::detail::CovariantDerivativeBasis(s, cart).parity ==
+          pcms::Parity::Odd);
 }
 
 namespace

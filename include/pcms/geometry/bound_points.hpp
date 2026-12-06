@@ -231,6 +231,7 @@ private:
   friend void detail::ConvertValues(const BoundPoints& bound,
                                     ValueView<const Real, DeviceMemorySpace> in,
                                     ValueView<Real, DeviceMemorySpace> out);
+  friend detail::BoundConnection detail::Connection(const BoundPoints& bound);
   friend void detail::ConvertValuesTranspose(
     const BoundPoints& bound, ValueView<const Real, DeviceMemorySpace> out_side,
     ValueView<Real, DeviceMemorySpace> in_side);

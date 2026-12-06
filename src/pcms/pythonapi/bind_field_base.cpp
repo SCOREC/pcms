@@ -9,6 +9,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include "pcms/field/analytic_function.hpp"
 #include "pcms/field/coordinate_map.hpp"
 #include "pcms/utility/coordinate_system.hpp"
 #include "pcms/utility/coordinate_systems/cartesian.hpp"
@@ -27,6 +28,7 @@
 #include "pcms/field/value_view.hpp"
 #include "pcms/geometry/geometry.hpp"
 #include "pcms/utility/arrays.hpp"
+#include "pcms/utility/detail/arrays.hpp"
 #include "pcms/utility/uniform_grid.hpp"
 #include "pcms/pythonapi/numpy_array_transform.hpp"
 #include "pcms/pythonapi/py_value_types.hpp"
@@ -90,6 +92,93 @@ void BindEvaluatorFactoryMethods(py::class_<Handle>& cls)
       },
       py::arg("op"), "Whether create_point_evaluator accepts `op`");
 }
+
+/// The PointFunction of a Python callable fn(x): one call per evaluation with
+/// the found points copied to the host as an (n, dim) float64 array; the
+/// (n,) or (n, num_components) result is copied back.
+class PyPointFunction final : public detail::PointFunction<Real>
+{
+public:
+  explicit PyPointFunction(py::function fn) : fn_(std::move(fn)) {}
+
+  PyPointFunction(const PyPointFunction&) = delete;
+  PyPointFunction& operator=(const PyPointFunction&) = delete;
+
+  ~PyPointFunction() noexcept override
+  {
+    py::gil_scoped_acquire gil;
+    fn_ = py::function();
+  }
+
+  void Evaluate(Rank2View<const Real, DeviceMemorySpace> x,
+                Rank1View<const LO, DeviceMemorySpace> found,
+                Rank2View<Real, DeviceMemorySpace> v) const override
+  {
+    const auto num_found = static_cast<py::ssize_t>(found.extent(0));
+    const auto dim = static_cast<py::ssize_t>(x.extent(1));
+    const auto num_components = static_cast<py::ssize_t>(v.extent(1));
+    Kokkos::View<Real**, DeviceMemorySpace> staged_points(
+      Kokkos::view_alloc(Kokkos::WithoutInitializing, "analytic_points"),
+      x.extent(0), x.extent(1));
+    detail::CopyDeviceRank2ViewToDeviceView(staged_points, x);
+    const auto points =
+      Kokkos::create_mirror_view_and_copy(HostMemorySpace{}, staged_points);
+    const auto rows = Kokkos::create_mirror_view_and_copy(
+      HostMemorySpace{}, Kokkos::View<const LO*, DeviceMemorySpace,
+                                      Kokkos::MemoryTraits<Kokkos::Unmanaged>>(
+                           found.data_handle(), found.extent(0)));
+
+    py::gil_scoped_acquire gil;
+    py::array_t<Real> x_host({num_found, dim});
+    auto x_out = x_host.mutable_unchecked<2>();
+    for (py::ssize_t k = 0; k < num_found; ++k) {
+      for (py::ssize_t d = 0; d < dim; ++d) {
+        x_out(k, d) = points(rows(k), d);
+      }
+    }
+    const py::object returned = fn_(x_host);
+    const py::array result = py::array::ensure(returned);
+    if (!result ||
+        (result.dtype().kind() != 'f' && result.dtype().kind() != 'i' &&
+         result.dtype().kind() != 'u')) {
+      throw py::type_error("create_analytic_function: fn(x) must return a "
+                           "real numeric array, got " +
+                           std::string(py::str(py::type::of(returned))));
+    }
+    const bool fits = (result.ndim() == 1 && num_components == 1) ||
+                      (result.ndim() == 2 && result.shape(1) == num_components);
+    if (!fits || result.shape(0) != num_found) {
+      throw py::value_error(
+        "create_analytic_function: fn(x) returned shape " +
+        detail::ShapeString(result) + " for " + std::to_string(num_found) +
+        " points, expected (" + std::to_string(num_found) + ", " +
+        std::to_string(num_components) + ")" +
+        (num_components == 1 ? " or (" + std::to_string(num_found) + ",)"
+                             : ""));
+    }
+    const auto values =
+      py::array_t<Real, py::array::c_style | py::array::forcecast>::ensure(
+        result);
+    const Real* data = values.data();
+    Kokkos::View<Real**, Kokkos::LayoutRight, HostMemorySpace> all(
+      "analytic_values", v.extent(0), v.extent(1));
+    for (py::ssize_t k = 0; k < num_found; ++k) {
+      for (py::ssize_t c = 0; c < num_components; ++c) {
+        all(rows(k), c) = data[k * num_components + c];
+      }
+    }
+    Kokkos::View<Real**, DeviceMemorySpace> staged_values(
+      Kokkos::view_alloc(Kokkos::WithoutInitializing, "analytic_values"),
+      v.extent(0), v.extent(1));
+    detail::CopyHostRank2ViewToDeviceView(staged_values,
+                                          MakeConstRank2View(all));
+    detail::CopyDeviceRank2ViewToRank2View(v,
+                                           MakeConstRank2View(staged_values));
+  }
+
+private:
+  py::function fn_;
+};
 
 } // namespace
 
@@ -538,6 +627,23 @@ void bind_create_field_module(py::module& m)
     "The fields of `space` seen from the source system of `to_source`: its "
     "geometry binds points in that system; use it as the source of a "
     "transfer across coordinate systems");
+
+  m.def(
+    "create_analytic_function",
+    [](py::function fn, const Immutable<CoordinateSystem>& system,
+       const std::optional<ValueBasis>& basis, int num_components) {
+      return pcms::detail::CreateAnalyticSpace<Real>(
+               std::make_shared<const PyPointFunction>(std::move(fn)),
+               system.ptr, num_components)
+        ->CreateFunction<Real>("analytic", basis.value_or(ValueBasis{}));
+    },
+    py::arg("fn"), py::arg("system"), py::arg("basis") = py::none(),
+    py::arg("num_components") = 1,
+    "An evaluation-only Function on all of `system`'s space: fn(x) takes the "
+    "points as an (n, dim) float64 array in `system` and returns their values "
+    "in `basis` (default scalar), shaped (n,) or (n, num_components). Called "
+    "once per evaluation, on the host. Transfer it with create_interpolator "
+    "or create_projection from its space (get_space()).");
 
   m.def(
     "create_spline_space",

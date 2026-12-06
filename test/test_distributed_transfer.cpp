@@ -292,13 +292,16 @@ KOKKOS_INLINE_FUNCTION Real F(const pcms::AnalyticPoint& x, Real t)
   return value;
 }
 
-// F at time t, in `field`'s coordinate system
-pcms::Function<Real> AnalyticF(const pcms::Field<Real>& field, Real t)
+// F at time t
+struct FAt
 {
-  return pcms::CreateAnalyticFunction(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return F(x, t); },
-    field.GetLayout().GetGeometry()->GetCoordinateSystem());
-}
+  Real t = 0;
+
+  KOKKOS_FUNCTION Real operator()(const pcms::AnalyticPoint& x) const
+  {
+    return F(x, t);
+  }
+};
 
 enum class Partition
 {
@@ -482,14 +485,6 @@ void SetOwned(pcms::Field<Real>& field, const Host2D& values)
     field.GetData().GetValueBasis(), pcms::MakeConstRank2View(values)));
 }
 
-// F at time t interpolated onto `field`
-void SetF(pcms::Function<Real>& field, Real t)
-{
-  const auto f = AnalyticF(field, t);
-  pcms::CreateInterpolator<Real>(f.GetSpacePtr(), field.GetSpacePtr())
-    ->Apply(f, field);
-}
-
 void SetUnwritten(pcms::Field<Real>& field)
 {
   Host2D values("unwritten", field.GetLayout().GetNumDofHolder(), 1);
@@ -572,15 +567,15 @@ Comparison Compare(const std::vector<Real>& distributed,
   return comparison;
 }
 
-// The L2 distance of `field` from F at time t, by a rule of order 2 (every
-// kind has one)
-Real ErrorToF(const pcms::Function<Real>& field, Real t)
+// The L2 distance of the functions of `space` from those of `f_space`, by a
+// rule of order 2 (every kind has one)
+pcms::L2Integral ErrorToF(std::shared_ptr<const pcms::FunctionSpace> space,
+                          std::shared_ptr<const pcms::FunctionSpace> f_space)
 {
-  const auto f = AnalyticF(field, t);
-  return pcms::L2Integral(
-           field.GetSpacePtr(), f.GetSpacePtr(),
-           pcms::CreateGaussQuadrature(field.GetLayout().GetGeometry(), 2))
-    .Distance(field, f);
+  auto quadrature =
+    pcms::CreateGaussQuadrature(space->GetLayout()->GetGeometry(), 2);
+  return pcms::L2Integral(std::move(space), std::move(f_space),
+                          std::move(quadrature));
 }
 
 // The binding of the target holders on the source's geometry, as an
@@ -1033,6 +1028,14 @@ void CheckInterpolation(CaseSetup& setup, const std::string& name)
                 name);
   const auto serial_interpolator =
     pcms::CreateInterpolator<Real>(setup.serial_source, setup.serial_target);
+  // F, its time set each step, and the interpolators setting the sources
+  const auto f_space =
+    pcms::CreateAnalyticSpace<FAt>(setup.source->GetCoordinateSystem());
+  auto f = f_space->CreateFunction(FAt{});
+  const auto set_source = pcms::CreateInterpolator<Real>(f_space, setup.source);
+  const auto set_serial_source =
+    pcms::CreateInterpolator<Real>(f_space, setup.serial_source);
+  const auto error_to_f_of = ErrorToF(setup.target, f_space);
 
   auto source = setup.source->CreateFunction<Real>("source");
   auto target = setup.target->CreateFunction<Real>("target");
@@ -1045,8 +1048,9 @@ void CheckInterpolation(CaseSetup& setup, const std::string& name)
   double apply_time = 0;
   std::vector<Real> previous;
   for (const Real t : Times) {
-    SetF(source, t);
-    SetF(serial_source, t);
+    pcms::AnalyticFunctor<FAt>(f).t = t;
+    set_source->Apply(f, source);
+    set_serial_source->Apply(f, serial_source);
     SetUnwritten(target);
     SetUnwritten(serial_target);
     MPI_Barrier(MPI_COMM_WORLD);
@@ -1082,7 +1086,7 @@ void CheckInterpolation(CaseSetup& setup, const std::string& name)
     }
     max_error = std::max(max_error, comparison.max_error);
     unmatched = std::max(unmatched, comparison.unmatched);
-    error_to_f = std::max(error_to_f, ErrorToF(target, t));
+    error_to_f = std::max(error_to_f, error_to_f_of.Distance(target, f));
     // the values of this step, not of the previous one
     if (t != Times.front()) {
       Real changed = 0;
@@ -1207,6 +1211,13 @@ void CheckProjection(CaseSetup& setup, bool nested, Rule rule,
   }
   const pcms::L2Integral target_integral(target_space);
   const pcms::L2Integral serial_target_integral(serial_target_space);
+  // F, its time set each step, and the interpolators setting the sources
+  const auto f_space =
+    pcms::CreateAnalyticSpace<FAt>(setup.source->GetCoordinateSystem());
+  auto f = f_space->CreateFunction(FAt{});
+  const auto set_source = pcms::CreateInterpolator<Real>(f_space, setup.source);
+  const auto set_serial_source =
+    pcms::CreateInterpolator<Real>(f_space, setup.serial_source);
 
   auto source = setup.source->CreateFunction<Real>("source");
   auto target = target_space->CreateFunction<Real>("target");
@@ -1219,8 +1230,9 @@ void CheckProjection(CaseSetup& setup, bool nested, Rule rule,
   long long unmatched = 0;
   double apply_time = 0;
   for (const Real t : {Times[1], Times[3]}) {
-    SetF(source, t);
-    SetF(serial_source, t);
+    pcms::AnalyticFunctor<FAt>(f).t = t;
+    set_source->Apply(f, source);
+    set_serial_source->Apply(f, serial_source);
     SetUnwritten(target);
     SetUnwritten(serial_target);
     MPI_Barrier(MPI_COMM_WORLD);

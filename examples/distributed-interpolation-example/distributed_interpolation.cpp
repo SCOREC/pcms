@@ -29,6 +29,18 @@ using namespace pcms;
 namespace
 {
 
+// the function to transfer at time t: linear in space, so P1 interpolation
+// reproduces it exactly
+struct Source
+{
+  Real t;
+
+  KOKKOS_FUNCTION Real operator()(const AnalyticPoint& x) const
+  {
+    return 1.0 + 2.0 * x(0) + 3.0 * x(1) + t;
+  }
+};
+
 // A simplex mesh of the unit square with nx x ny cells over all ranks: built
 // on rank 0, then split into blocks of consecutive elements of equal size, one
 // per rank.
@@ -82,22 +94,22 @@ int main(int argc, char** argv)
     const auto interpolator =
       CreateInterpolator<Real>(source_space, target_space);
 
+    // Once: the function to transfer, whose time each step updates, the
+    // interpolator that sets the source to it and the target's L2 error.
+    const auto f_space = CreateAnalyticSpace<Source>(system);
+    auto f = f_space->CreateFunction(Source{0.0});
+    const auto set_source = CreateInterpolator<Real>(f_space, source_space);
+    const L2Integral error_of(target_space, f_space);
+
     // Every step: new source values, then Apply, which only evaluates and
     // exchanges values along the plan made above.
     constexpr int num_steps = 10;
     Real error = 0.0;
     for (int step = 0; step < num_steps; ++step) {
-      // linear in space, so P1 interpolation reproduces it exactly
-      const Real t = 0.1 * step;
-      const auto f = CreateAnalyticFunction(
-        KOKKOS_LAMBDA(const AnalyticPoint& x) {
-          return 1.0 + 2.0 * x(0) + 3.0 * x(1) + t;
-        },
-        system);
-      CreateInterpolator<Real>(f.GetSpacePtr(), source_space)->Apply(f, source);
+      AnalyticFunctor<Source>(f).t = 0.1 * step;
+      set_source->Apply(f, source);
       interpolator->Apply(source, target);
-      error = std::max(
-        error, L2Integral(target_space, f.GetSpacePtr()).Distance(target, f));
+      error = std::max(error, error_of.Distance(target, f));
     }
     if (world->rank() == 0) {
       std::printf("interpolated on %d ranks: L2 |target - f| = %.2e\n",

@@ -1,5 +1,7 @@
 #include "pcms/field/embedding.hpp"
 #include "pcms/backends/uniform_grid/uniform_grid_geometry.hpp"
+#include "pcms/field/described_space.hpp"
+#include "pcms/field/detail/description.hpp"
 #include "pcms/field/detail/value_transform.hpp"
 #include "pcms/localization/candidate_map.hpp"
 #include "pcms/utility/assert.hpp"
@@ -715,6 +717,10 @@ public:
   {
     return space_->HasNodalDOFs();
   }
+  [[nodiscard]] int ReproducedPolynomialDegree() const noexcept override
+  {
+    return space_->ReproducedPolynomialDegree();
+  }
 
 protected:
   // the space's evaluator at the parameters of the points
@@ -741,6 +747,56 @@ void AndFound(Kokkos::View<bool*, DeviceMemorySpace> found,
   detail::ForEach(
     "embedded_found", static_cast<LO>(found.extent(0)),
     KOKKOS_LAMBDA(const LO p) { found(p) = found(p) && above(p); });
+}
+
+struct EmbeddedGeometryArguments
+{
+  std::shared_ptr<const Geometry> parameter;
+  std::shared_ptr<const Function<Real>> position;
+  std::shared_ptr<const Function<Real>> metric;
+  std::shared_ptr<const Function<Real>> volume;
+};
+
+template <typename V>
+void Fields(V& v, EmbeddedGeometryArguments& a)
+{
+  v("parameter", a.parameter);
+  v("position", a.position);
+  v("metric", a.metric);
+  v("volume", a.volume);
+}
+
+struct EmbeddedSpaceArguments
+{
+  std::shared_ptr<const Geometry> geometry;
+  std::shared_ptr<const FunctionSpace> space;
+};
+
+template <typename V>
+void Fields(V& v, EmbeddedSpaceArguments& a)
+{
+  v("geometry", a.geometry);
+  v("space", a.space);
+}
+
+std::shared_ptr<const Geometry> CreateEmbeddedGeometryKind(
+  detail::DescriptionReader& reader)
+{
+  EmbeddedGeometryArguments a;
+  Fields(reader, a);
+  return CreateEmbeddedGeometry(
+    std::move(a.parameter), std::move(a.position),
+    {.metric = std::move(a.metric), .volume = std::move(a.volume)});
+}
+
+std::shared_ptr<const FunctionSpace> CreateEmbeddedSpaceKind(
+  detail::DescriptionReader& reader)
+{
+  EmbeddedSpaceArguments a;
+  Fields(reader, a);
+  return CreateEmbeddedSpace(
+    std::dynamic_pointer_cast<const EmbeddedGeometry>(a.geometry),
+    std::move(a.space));
 }
 
 } // namespace
@@ -879,6 +935,24 @@ std::unique_ptr<BoundCoordinateSystem> EmbeddedGeometry::ParameterMetric(
                                                  volume);
 }
 
+Quadrature EmbeddedGeometry::CreateQuadrature(
+  const detail::QuadratureRule& rule) const
+{
+  return MapQuadrature(shared_from_this(),
+                       detail::CreateQuadrature(*parameter_, rule));
+}
+
+detail::DescriptionKind EmbeddedGeometry::DescribedKind() const
+{
+  return {"embedded", 1};
+}
+
+void EmbeddedGeometry::Describe(detail::DescriptionWriter& writer) const
+{
+  EmbeddedGeometryArguments a{parameter_, position_, metric_, volume_};
+  Fields(writer, a);
+}
+
 std::shared_ptr<const EmbeddedGeometry> CreateEmbeddedGeometry(
   std::shared_ptr<const Geometry> parameter_geometry,
   std::shared_ptr<const Function<Real>> position, EmbeddingOptions options)
@@ -964,11 +1038,19 @@ std::shared_ptr<const FunctionSpace> CreateEmbeddedSpace(
   }
   auto layout = space->GetLayout();
   auto evaluator = std::make_shared<EmbeddedEvaluatorFactory>(embedded, space);
-  return std::make_shared<FunctionSpace>(
-    std::move(layout), std::move(evaluator), std::move(embedded),
+  return std::make_shared<detail::DescribedSpace<EmbeddedSpaceArguments>>(
+    detail::DescriptionKind{"embedded", 1},
+    EmbeddedSpaceArguments{embedded, space}, std::move(layout),
+    std::move(evaluator), std::move(embedded),
     [space](const std::shared_ptr<const Geometry>& geometry) {
       return MapQuadrature(geometry, space->GetQuadrature());
     });
 }
 
 } // namespace pcms
+
+void pcms::detail::RegisterEmbeddingKinds()
+{
+  RegisterKind<Geometry>({"embedded", 1}, CreateEmbeddedGeometryKind);
+  RegisterKind<FunctionSpace>({"embedded", 1}, CreateEmbeddedSpaceKind);
+}

@@ -101,6 +101,7 @@ Program main
             fields(ix+1) = pcms_add_field(client, trim(name), adapters(ix+1), 0)
         end if
     end do
+    call pcms_setup(client)
     if(plane_rank .eq. 0) then
         do ix = 1, nverts
             data(ix) = ix

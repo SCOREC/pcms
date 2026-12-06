@@ -283,6 +283,10 @@ jobs:
     - name: Install fftw3
       run: sudo apt-get install -yq libfftw3-dev pkg-config
 
+    - name: Install nlohmann-json
+      if: matrix.coupler
+      run: sudo apt-get install -yq nlohmann-json3-dev
+
     # The preset selects the capabilities; the dependency locations of this
     # entry are added here. A static PETSc needs pkg-config --static.
     - name: Configure pcms
@@ -320,6 +324,12 @@ jobs:
 
     - name: Build and install pcms
       run: cmake --build ${{ runner.temp }}/build-pcms -j8 --target install
+
+    - name: Check that the install does not use nlohmann-json
+      if: matrix.coupler
+      run: |
+        ! grep -rIl nlohmann ${{ runner.temp }}/build-pcms/install/include \
+          ${{ runner.temp }}/build-pcms/install/lib*/cmake
 
     - name: Run CTest
       run: ctest --test-dir ${{ runner.temp }}/build-pcms --output-on-failure

@@ -3,10 +3,23 @@
 #include "pcms/field/coordinate_map.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/detail/common.hpp"
+#include "pcms/field/detail/description.hpp"
 #include "pcms/field/detail/simple_field_data.hpp"
 
 namespace pcms
 {
+
+detail::DescriptionKind FunctionSpace::DescribedKind() const
+{
+  throw pcms_error("Describe: the kind of the function space of layout '" +
+                   layout_->GetName() + "' cannot be described");
+}
+
+void FunctionSpace::Describe(detail::DescriptionWriter& /*writer*/) const
+{
+  throw pcms_error("Describe: the kind of the function space of layout '" +
+                   layout_->GetName() + "' cannot be described");
+}
 
 std::shared_ptr<const BoundPoints> FunctionSpace::BindDOFHolders() const
 {
@@ -133,3 +146,15 @@ FieldVariant FunctionSpace::CreateFieldImpl(FieldDataVariant data) const
 }
 
 } // namespace pcms
+
+void pcms::detail::RegisterBuiltinKinds()
+{
+  static const bool registered = [] {
+    RegisterSystemKinds();
+    RegisterUniformGridKinds();
+    RegisterEmbeddingKinds();
+    RegisterLagrangeKinds();
+    return true;
+  }();
+  (void)registered;
+}

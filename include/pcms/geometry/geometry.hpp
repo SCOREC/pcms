@@ -223,8 +223,17 @@ protected:
   ///        overrides it.
   virtual void MaxOverRanks(std::span<Real> /*values*/) const {}
 
+  /// @return the kind's name and version in a description
+  /// @throws pcms_error unless the kind is describable
+  [[nodiscard]] virtual detail::DescriptionKind DescribedKind() const;
+
+  /// @brief Writes the arguments the geometry was created with
+  /// @throws pcms_error unless the kind is describable
+  virtual void Describe(detail::DescriptionWriter& writer) const;
+
 private:
   friend class BoundPoints;
+  friend struct detail::DescriptionAccess;
   friend Quadrature detail::CreateQuadrature(
     const Geometry& geometry, const detail::QuadratureRule& rule);
   friend void detail::SumOverRanks(const Geometry& geometry,

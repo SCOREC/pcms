@@ -104,6 +104,13 @@ public:
     return evaluator_ != nullptr && evaluator_->HasNodalDOFs();
   }
 
+  /// @return the evaluator source's degree, or -1 without one
+  [[nodiscard]] int ReproducedPolynomialDegree() const noexcept override
+  {
+    return evaluator_ != nullptr ? evaluator_->ReproducedPolynomialDegree()
+                                 : -1;
+  }
+
   ~FunctionSpace() noexcept override = default;
 
   /// @brief Creates a Function whose values are in `basis`; an unset system
@@ -139,7 +146,17 @@ protected:
   /// @throws pcms_error if the data is not a field data of this space
   virtual void ValidateFieldData(const FieldDataVariant& data) const;
 
+  /// @return the kind's name and version in a description
+  /// @throws pcms_error unless the kind is describable
+  [[nodiscard]] virtual detail::DescriptionKind DescribedKind() const;
+
+  /// @brief Writes the arguments the space was created with
+  /// @throws pcms_error unless the kind is describable
+  virtual void Describe(detail::DescriptionWriter& writer) const;
+
 private:
+  friend struct detail::DescriptionAccess;
+
   /// @brief Creates the evaluator through the evaluator source.
   /// @throws pcms_error if the space has no evaluator source
   PointEvaluatorVariant CreatePointEvaluatorImpl(

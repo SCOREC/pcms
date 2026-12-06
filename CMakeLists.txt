@@ -208,6 +208,9 @@ if(PCMS_ENABLE_COUPLER)
   message(STATUS "Found redev: ${redev_DIR} (found version ${redev_VERSION})")
   # adios2 adds C and Fortran depending on how it was built
   pcms_find_package(COUPLER ADIOS2 CONFIG 2.10.2)
+  # the JSON of the coupler's descriptions; private to the coupler, never
+  # exported
+  pcms_find_package(COUPLER nlohmann_json CONFIG 3.11)
 endif()
 find_package(Kokkos CONFIG 4.5 REQUIRED)
 if(PCMS_ENABLE_OMEGA_H)

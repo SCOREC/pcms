@@ -1,4 +1,5 @@
 #include "pcms/backends/uniform_grid/uniform_grid_geometry.hpp"
+#include "pcms/field/detail/description.hpp"
 #include "pcms/geometry/detail/geometry.hpp"
 #include "pcms/utility/arrays.hpp"
 #include "pcms/utility/assert.hpp"
@@ -81,7 +82,73 @@ void FillCellRule(UniformGrid<Dim> grid, DeviceView<const Real*> nodes,
     });
 }
 
+struct UniformGridArguments
+{
+  std::shared_ptr<const CoordinateSystem> system;
+  std::vector<Real> bot_left;
+  std::vector<Real> edge_length;
+  std::vector<LO> divisions;
+};
+
+template <typename V>
+void Fields(V& v, UniformGridArguments& a)
+{
+  v("system", a.system);
+  v("bot_left", a.bot_left);
+  v("edge_length", a.edge_length);
+  v("divisions", a.divisions);
+}
+
+template <unsigned Dim>
+std::shared_ptr<const Geometry> CreateGrid(const UniformGridArguments& a)
+{
+  UniformGrid<Dim> grid{};
+  for (unsigned d = 0; d < Dim; ++d) {
+    grid.bot_left[d] = a.bot_left[d];
+    grid.edge_length[d] = a.edge_length[d];
+    grid.divisions[d] = a.divisions[d];
+  }
+  return CreateGeometry(grid, a.system);
+}
+
+std::shared_ptr<const Geometry> CreateUniformGridKind(
+  pcms::detail::DescriptionReader& reader)
+{
+  UniformGridArguments a;
+  Fields(reader, a);
+  const auto dim = a.bot_left.size();
+  if (a.edge_length.size() != dim || a.divisions.size() != dim) {
+    throw pcms_error("uniform_grid: bot_left, edge_length and divisions must "
+                     "have one entry per dimension");
+  }
+  switch (dim) {
+    case 1: return CreateGrid<1>(a);
+    case 2: return CreateGrid<2>(a);
+    case 3: return CreateGrid<3>(a);
+    default: throw pcms_error("uniform_grid: the dimension must be 1, 2 or 3");
+  }
+}
+
 } // namespace
+
+template <unsigned Dim>
+pcms::detail::DescriptionKind UniformGridGeometry<Dim>::DescribedKind() const
+{
+  return {"uniform_grid", 1};
+}
+
+template <unsigned Dim>
+void UniformGridGeometry<Dim>::Describe(
+  pcms::detail::DescriptionWriter& writer) const
+{
+  UniformGridArguments a{system_, {}, {}, {}};
+  for (unsigned d = 0; d < Dim; ++d) {
+    a.bot_left.push_back(grid_.bot_left[d]);
+    a.edge_length.push_back(grid_.edge_length[d]);
+    a.divisions.push_back(grid_.divisions[d]);
+  }
+  Fields(writer, a);
+}
 
 template <unsigned Dim>
 std::shared_ptr<BoundPoints> UniformGridGeometry<Dim>::BindImpl(
@@ -156,3 +223,9 @@ template std::shared_ptr<const Geometry> CreateGeometry(
   UniformGrid<3>, std::shared_ptr<const CoordinateSystem>);
 
 } // namespace pcms::uniform_grid
+
+void pcms::detail::RegisterUniformGridKinds()
+{
+  RegisterKind<Geometry>({"uniform_grid", 1},
+                         uniform_grid::CreateUniformGridKind);
+}

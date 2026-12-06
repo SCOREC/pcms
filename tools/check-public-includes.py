@@ -7,9 +7,9 @@ Every header below include/pcms/ may include the C++ standard library,
 Kokkos, MPI and other PCMS public headers. Headers below
 include/pcms/backends/<name>/ may in addition include the libraries of that
 backend. Headers below include/pcms/coupler/ may include redev (the coupler's
-transport). Any other include of a backend
-library (Omega_h, MFEM, MeshFields, PETSc, redev, ADIOS2) is reported, and the
-script exits with status 1. So is an include of a PCMS header that is not
+transport). Any other include of a backend library (Omega_h, MFEM,
+MeshFields, PETSc, redev, ADIOS2, nlohmann-json) is reported, and the script
+exits with status 1. So is an include of a PCMS header that is not
 public (not below include/pcms/ and not generated), e.g. the private
 pcms/discretization/discretization.hpp.
 
@@ -34,6 +34,7 @@ BACKEND_LIBS = {
     "PETSc": re.compile(r"^petsc"),
     "redev": re.compile(r"^redev"),
     "ADIOS2": re.compile(r"^adios2"),
+    "nlohmann": re.compile(r"^nlohmann"),
 }
 
 # which backend libraries a directory below include/pcms may use

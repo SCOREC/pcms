@@ -1,6 +1,8 @@
 #include <algorithm>
 #include "pcms/field/function_spaces.hpp"
 #include "pcms/configuration.hpp"
+#include "pcms/field/described_space.hpp"
+#include "pcms/field/detail/description.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/detail/common.hpp"
 #ifdef PCMS_ENABLE_OMEGA_H
@@ -223,6 +225,25 @@ std::shared_ptr<const FunctionSpace> CreateOmegaHLagrangeSpace(
 
 #endif // PCMS_ENABLE_OMEGA_H
 
+struct LagrangeArguments
+{
+  std::shared_ptr<const Geometry> geometry;
+  int order = 1;
+  int num_components = 1;
+  bool identify_seams = true;
+  std::string layout_name;
+};
+
+template <typename V>
+void Fields(V& v, LagrangeArguments& a)
+{
+  v("geometry", a.geometry);
+  v("order", a.order);
+  v("components", a.num_components);
+  v("identify_seams", a.identify_seams);
+  v("layout_name", a.layout_name);
+}
+
 /// A Lagrange space of order 0 or 1 on the grid of a uniform-grid geometry.
 template <unsigned Dim>
 std::shared_ptr<const FunctionSpace> CreateUniformGridLagrangeSpace(
@@ -238,9 +259,22 @@ std::shared_ptr<const FunctionSpace> CreateUniformGridLagrangeSpace(
     options.identify_seams);
   auto eval_factory = uniform_grid::CreateLagrangeEvaluatorFactory<Dim>(
     std::move(geometry), ug_layout);
-  return std::make_shared<FunctionSpace>(ug_layout, eval_factory,
-                                         eval_factory->GetGeometry(),
-                                         LagrangeQuadrature(order));
+  return std::make_shared<detail::DescribedSpace<LagrangeArguments>>(
+    detail::DescriptionKind{"lagrange", 1},
+    LagrangeArguments{eval_factory->GetGeometry(), order, num_components,
+                      options.identify_seams, options.layout_name},
+    ug_layout, eval_factory, eval_factory->GetGeometry(),
+    LagrangeQuadrature(order));
+}
+
+std::shared_ptr<const FunctionSpace> CreateLagrangeKind(
+  detail::DescriptionReader& reader)
+{
+  LagrangeArguments a;
+  Fields(reader, a);
+  return CreateLagrangeSpace(std::move(a.geometry), a.order, a.num_components,
+                             {.layout_name = std::move(a.layout_name),
+                              .identify_seams = a.identify_seams});
 }
 
 } // namespace
@@ -270,3 +304,8 @@ std::shared_ptr<const FunctionSpace> CreateLagrangeSpace(
 }
 
 } // namespace pcms
+
+void pcms::detail::RegisterLagrangeKinds()
+{
+  RegisterKind<FunctionSpace>({"lagrange", 1}, CreateLagrangeKind);
+}

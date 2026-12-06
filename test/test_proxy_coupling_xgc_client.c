@@ -75,6 +75,7 @@ int main(int argc, char** argv)
     field[i] =
       pcms_add_field(client, field_name, field_adapters[i], communicating_rank);
   }
+  pcms_setup(client);
   // only set the data on plane_rank 0 so that we can verify that XGC Adapter
   // properly broadcasting to the other ranks.
   if (plane_rank == 0) {

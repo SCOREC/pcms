@@ -84,6 +84,14 @@ protected:
   [[nodiscard]] std::unique_ptr<BoundCoordinateSystem> ParameterMetric(
     const BoundPoints& bound) const override;
 
+  /// @return `rule` on the parameter geometry, mapped (MapQuadrature)
+  [[nodiscard]] Quadrature CreateQuadrature(
+    const detail::QuadratureRule& rule) const override;
+
+  [[nodiscard]] detail::DescriptionKind DescribedKind() const override;
+
+  void Describe(detail::DescriptionWriter& writer) const override;
+
 private:
   friend std::shared_ptr<const EmbeddedGeometry> CreateEmbeddedGeometry(
     std::shared_ptr<const Geometry> parameter_geometry,

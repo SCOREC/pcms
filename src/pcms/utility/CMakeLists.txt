@@ -14,6 +14,7 @@ set(
         ../../../include/pcms/utility/detail/assert.hpp
         ../../../include/pcms/utility/detail/bounding_box.hpp
         ../../../include/pcms/utility/detail/coordinate_system.hpp
+        ../../../include/pcms/utility/detail/description.hpp
         ../../../include/pcms/utility/detail/memory_spaces.hpp
         ../../../include/pcms/utility/detail/print.hpp
         ../../../include/pcms/utility/detail/small_matrix.hpp
@@ -37,6 +38,7 @@ set(
         PCMS_UTILITY_SOURCES
         assert.cpp
         coordinate_system.cpp
+        description.cpp
         print.cpp
 )
 add_library(pcms_utility ${PCMS_UTILITY_SOURCES})

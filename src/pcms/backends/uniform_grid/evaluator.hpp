@@ -104,6 +104,14 @@ std::shared_ptr<const PointEvaluatorFactory> CreateLagrangeEvaluatorFactory(
   std::shared_ptr<const UniformGridFieldLayout<Dim>> layout)
 {
   using Bound = pcms::detail::UniformGridBinding<Dim>;
+  // an identified seam breaks the polynomials across it
+  int degree = layout->GetOrder();
+  for (unsigned d = 0; d < Dim; ++d) {
+    if (layout->GetOrder() == 1 &&
+        layout->NodesPerAxis()[d] != layout->GetGrid().divisions[d] + 1) {
+      degree = -1;
+    }
+  }
   return std::make_shared<pcms::detail::RowsEvaluatorFactory<Bound>>(
     std::move(geometry), layout, std::set{DifferentialOperator::Gradient},
     [grid = layout->GetGrid(), nodes = layout->NodesPerAxis(),
@@ -115,7 +123,7 @@ std::shared_ptr<const PointEvaluatorFactory> CreateLagrangeEvaluatorFactory(
           ? bound.MissingPoints()
           : Kokkos::View<const LO*, DeviceMemorySpace>{});
     },
-    true);
+    true, degree);
 }
 
 } // namespace pcms::uniform_grid

@@ -73,6 +73,7 @@ void xgc_coupler(MPI_Comm comm, Omega_h::Mesh& mesh, std::string_view cpn_file)
                             pcms::detail::make_array_view(data[i]), comm));
     fields.push_back(application->AddField(std::move(field)));
   }
+  application->Setup();
 
   do {
     application->ReceivePhase([&]() {
@@ -193,6 +194,7 @@ void omegah_coupler(MPI_Comm comm, Omega_h::Mesh& mesh,
                             factory->GetLayout(), pcms::ValueBasis{}));
     fields.push_back(application->AddField(std::move(field)));
   }
+  application->Setup();
   do {
     application->ReceivePhase([&]() {
       std::for_each(fields.begin(), fields.end(),

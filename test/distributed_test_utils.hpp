@@ -10,6 +10,7 @@
 #include <mpi.h>
 
 #include <Kokkos_Core.hpp>
+#include <Omega_h_mesh.hpp>
 
 #include "pcms/configuration.hpp"
 #include "pcms/backends/omega_h/field_data.hpp"
@@ -148,17 +149,27 @@ Kokkos::View<T**, pcms::HostMemorySpace> ValuesWithGhostsHost(
   throw std::runtime_error("ValuesWithGhostsHost: unsupported field data type");
 }
 
-// The index of each owned DOF holder among the DOF holders with ghosts.
-inline Kokkos::View<LO*, pcms::HostMemorySpace> OwnedIndicesHost(
-  const pcms::FieldLayout& layout)
+// Per mesh vertex, ghosts included: whether this rank owns it. For an order-1
+// layout, DOF holder i is mesh vertex i.
+inline Omega_h::HostRead<Omega_h::I8> OwnedVerticesHost(Omega_h::Mesh& mesh)
 {
-  const auto owned = layout.GetOwnedHost();
-  Kokkos::View<LO*, pcms::HostMemorySpace> indices("owned_indices",
-                                                   layout.GetNumDofHolder());
+  return Omega_h::HostRead<Omega_h::I8>(mesh.owned(0));
+}
+
+// The index of each owned vertex among the vertices with ghosts.
+inline Kokkos::View<LO*, pcms::HostMemorySpace> OwnedIndicesHost(
+  Omega_h::Mesh& mesh)
+{
+  const auto owned = OwnedVerticesHost(mesh);
+  LO n_owned = 0;
+  for (LO i = 0; i < owned.size(); ++i) {
+    n_owned += owned[i] ? 1 : 0;
+  }
+  Kokkos::View<LO*, pcms::HostMemorySpace> indices("owned_indices", n_owned);
   LO next = 0;
-  for (size_t i = 0; i < owned.size(); ++i) {
-    if (owned[i] && next < static_cast<LO>(indices.extent(0))) {
-      indices(next++) = static_cast<LO>(i);
+  for (LO i = 0; i < owned.size(); ++i) {
+    if (owned[i]) {
+      indices(next++) = i;
     }
   }
   return indices;

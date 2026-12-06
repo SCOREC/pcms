@@ -26,8 +26,9 @@ std::shared_ptr<FieldFactory> CreateFieldFactory(
   std::shared_ptr<const CoordinateSystem> coordinate_system,
   std::string layout_name = "");
 
-/// Per-vertex overlap mask (true where a vertex belongs to an element with
-/// the given attribute), for ApplicationComm::SetLayoutOverlapMask.
+/// Overlap mask with one entry per owned vertex, in local vertex order (true
+/// where the vertex belongs to an element with the given attribute), for
+/// ApplicationComm::SetLayoutOverlapMask.
 Kokkos::View<bool*, HostMemorySpace> OverlapMaskFromAttribute(
   ::mfem::ParMesh& pmesh, int attribute);
 

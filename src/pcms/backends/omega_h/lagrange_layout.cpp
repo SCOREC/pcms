@@ -1,4 +1,5 @@
 #include "pcms/backends/omega_h/lagrange_layout.hpp"
+#include "pcms/field/gid_permutation.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/mesh_geometry.hpp"
 #include "pcms/utility/omega_h_array_utils.hpp"
@@ -83,9 +84,6 @@ OmegaHLagrangeLayout::OmegaHLagrangeLayout(
   coords_ = get_entity_centroids(mesh_, entity_dim);
   coords_2d_ = ConvertCoordsTo2D(coords_, mesh_.nents(entity_dim), mesh_.dim());
   owned_ = detail::OwnedEntityFlags(*geometry, entity_dim);
-  owned_host_ =
-    Kokkos::View<bool*, HostMemorySpace>("owned_host", owned_.size());
-  Kokkos::deep_copy(owned_host_, owned_);
   BuildOwnedViews();
 
   class_ids_ = Omega_h::Read<Omega_h::ClassId>(
@@ -95,9 +93,7 @@ OmegaHLagrangeLayout::OmegaHLagrangeLayout(
 
   BuildOwnedClassification();
 
-  BuildGlobalToLocalPermutation(
-    Kokkos::View<const GO*, DeviceMemorySpace>(gids_.data(), gids_.size()),
-    EntOffsetsWithGhosts());
+  BuildGlobalToLocalPermutation();
   SetGeometry(std::move(geometry));
 }
 
@@ -111,20 +107,9 @@ LO OmegaHLagrangeLayout::GetNumDofHolder() const
   return num_owned_;
 }
 
-bool OmegaHLagrangeLayout::HasGhosts() const
-{
-  return num_owned_ != num_with_ghosts_;
-}
-
 GO OmegaHLagrangeLayout::GetNumGlobalDofHolder() const
 {
   return mesh_.nglobal_ents(EntityDimForOrder(order_, mesh_.dim()));
-}
-
-Rank1View<const bool, HostMemorySpace> OmegaHLagrangeLayout::GetOwnedHost()
-  const
-{
-  return pcms::detail::make_const_array_view(owned_host_);
 }
 
 GlobalIDView<HostMemorySpace> OmegaHLagrangeLayout::GetGidsHost() const
@@ -169,9 +154,10 @@ bool OmegaHLagrangeLayout::IsDistributed() const
 
 EntOffsetsArray OmegaHLagrangeLayout::GetEntOffsets() const
 {
-  return !HasGhosts() ? EntOffsetsWithGhosts()
-                      : pcms::detail::OwnedEntOffsets(EntOffsetsWithGhosts(),
-                                                      owned_indices_host_);
+  return num_owned_ == num_with_ghosts_
+           ? EntOffsetsWithGhosts()
+           : pcms::detail::OwnedEntOffsets(EntOffsetsWithGhosts(),
+                                           owned_indices_host_);
 }
 
 EntOffsetsArray OmegaHLagrangeLayout::EntOffsetsWithGhosts() const
@@ -226,6 +212,37 @@ int OmegaHLagrangeLayout::GetOrder() const
 Omega_h::Mesh& OmegaHLagrangeLayout::GetMesh() const
 {
   return mesh_;
+}
+
+void OmegaHLagrangeLayout::BuildGlobalToLocalPermutation()
+{
+  // The sort runs on the host; the GIDs are copied there only for it.
+  const auto gids_host = Kokkos::create_mirror_view_and_copy(
+    HostMemorySpace(),
+    Kokkos::View<const GO*, DeviceMemorySpace>(gids_.data(), gids_.size()));
+  const auto permutation = field::BuildSortedGidPermutation(
+    GlobalIDView<HostMemorySpace>(gids_host.data(), gids_host.size()),
+    EntOffsetsWithGhosts());
+  global_to_local_host_ = Kokkos::View<LO*, HostMemorySpace>(
+    "global_to_local_host", permutation.size());
+  for (size_t i = 0; i < permutation.size(); ++i)
+    global_to_local_host_(i) = permutation[i];
+
+  global_to_local_ =
+    Kokkos::View<LO*, DeviceMemorySpace>("global_to_local", permutation.size());
+  Kokkos::deep_copy(global_to_local_, global_to_local_host_);
+}
+
+Kokkos::View<const LO*, HostMemorySpace>
+OmegaHLagrangeLayout::GetGlobalToLocalPermutationHost() const
+{
+  return global_to_local_host_;
+}
+
+Kokkos::View<const LO*, DeviceMemorySpace>
+OmegaHLagrangeLayout::GetGlobalToLocalPermutation() const
+{
+  return global_to_local_;
 }
 
 } // namespace pcms::omega_h

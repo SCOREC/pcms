@@ -632,6 +632,58 @@ TEST_CASE("PointCloudGeometry::Neighbourhood takes the search of its sites")
       .Supports());
 }
 
+TEST_CASE("Neighbourhood supports of ghosted sites index the owned sites")
+{
+  auto lib = Omega_h::Library{};
+  auto mesh = pcms::test::BuildSquareMesh(lib, 8);
+  const auto system = pcms::csys::CreateCartesian(2);
+  // vertex 0 is a ghost: owned vertex k is vertex k + 1
+  Omega_h::Write<Omega_h::I8> mask(mesh.nverts(), 1);
+  Kokkos::deep_copy(Kokkos::View<Omega_h::I8*>(mask.data(), 1), 0);
+  const auto geometry = pcms::CreateGeometry(
+    mesh, system,
+    pcms::omega_h::OmegaHGeometryOptions{.owned_mask = Omega_h::Read(mask)});
+  auto vertices =
+    std::make_shared<pcms::OmegaHEntityLayout>(geometry, pcms::Vertex, 1);
+  REQUIRE(vertices->GetNumDofHolder() == mesh.nverts() - 1);
+  const auto sites = pcms::point_cloud::CreateGeometry(vertices);
+
+  const auto query_points =
+    pcms::ConvertCoordsTo2D(mesh.coords(), mesh.nverts(), 2);
+  const auto query = pcms::test::MakeCoords(query_points, system);
+  const pcms::NeighbourhoodOptions fixed{
+    .radius = 0.25, .min_supports = 8, .adapt_radius = false};
+
+  // the supports among all vertices, without vertex 0 and renumbered
+  const auto all = pcms::searchNeighbors(
+    mesh, 0, mesh.coords(), 2, StartElements(mesh, query_points),
+    fixed.radius * fixed.radius, 8, 24, false);
+  const auto all_ptr = Kokkos::create_mirror_view_and_copy(
+    pcms::HostMemorySpace(), all.supports_ptr);
+  const auto all_idx = Kokkos::create_mirror_view_and_copy(
+    pcms::HostMemorySpace(), all.supports_idx);
+  std::vector<LO> ptr{0};
+  std::vector<LO> idx;
+  for (size_t i = 0; i + 1 < all_ptr.size(); ++i) {
+    for (LO k = all_ptr(i); k < all_ptr(i + 1); ++k) {
+      if (all_idx(k) != 0) {
+        idx.push_back(all_idx(k) - 1);
+      }
+    }
+    ptr.push_back(static_cast<LO>(idx.size()));
+  }
+  Kokkos::View<LO*, DeviceMemorySpace> expected_ptr("expected_ptr", ptr.size());
+  Kokkos::View<LO*, DeviceMemorySpace> expected_idx("expected_idx", idx.size());
+  Kokkos::deep_copy(expected_ptr, Kokkos::View<LO*, pcms::HostMemorySpace>(
+                                    ptr.data(), ptr.size()));
+  Kokkos::deep_copy(expected_idx, Kokkos::View<LO*, pcms::HostMemorySpace>(
+                                    idx.data(), idx.size()));
+
+  pcms::test::CheckSupportResultsEquivalent(
+    sites->Neighbourhood(query, 0, fixed),
+    pcms::SupportResults{expected_ptr, expected_idx, {}});
+}
+
 TEST_CASE("OmegaHGeometry::Neighbourhood searches among vertices or cells")
 {
   auto lib = Omega_h::Library{};
@@ -746,7 +798,7 @@ TEST_CASE("DOFHolderOwners gives the entity of each DOF holder")
       geometry, 1, 1, LagrangeOptions{.backend = LagrangeBackend::MeshFields}),
     pcms::Vertex);
 #endif
-  // with ghosts, DOF holders are not the entities
+  // with ghosts, the hints are only guesses: the bind still finds every holder
   Omega_h::Write<Omega_h::I8> mask(mesh.nverts(), 1);
   Kokkos::deep_copy(Kokkos::View<Omega_h::I8*>(mask.data(), 1), 0);
   const auto ghosted = CreateLagrangeSpace(
@@ -754,8 +806,14 @@ TEST_CASE("DOFHolderOwners gives the entity of each DOF holder")
       mesh, pcms::csys::CreateCartesian(2),
       pcms::omega_h::OmegaHGeometryOptions{.owned_mask = Omega_h::Read(mask)}),
     1, 1, LagrangeOptions{.backend = LagrangeBackend::OmegaH});
-  REQUIRE(ghosted->GetLayout()->HasGhosts());
-  REQUIRE(pcms::DOFHolderOwners(*ghosted->GetLayout()).entities.extent(0) == 0);
+  const auto& ghosted_layout = *ghosted->GetLayout();
+  const auto ghosted_owners = pcms::DOFHolderOwners(ghosted_layout);
+  REQUIRE(ghosted_owners.entities.extent(0) ==
+          static_cast<size_t>(ghosted_layout.GetNumDofHolder()));
+  REQUIRE(ghosted->GetGeometry()
+            ->Bind(ghosted_layout.GetDOFHolderCoordinates(), ghosted_owners)
+            ->MissingPoints()
+            .extent(0) == 0);
   // without a geometry there are no owners to name: a bare point cloud
   // (whose DOF holders are not entities of a mesh) and an empty layout
   const pcms::PointCloudLayout cloud(2, Kokkos::View<Real**>("sites", 3, 2),

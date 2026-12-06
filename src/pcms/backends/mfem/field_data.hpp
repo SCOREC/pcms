@@ -7,6 +7,8 @@
 
 #include <mfem.hpp>
 
+#include <vector>
+
 namespace pcms::mfem
 {
 
@@ -35,6 +37,8 @@ private:
   ::mfem::ParFiniteElementSpace& pfes_;
   ::mfem::ParGridFunction& gf_;
   ValueBasis basis_;
+  // The true DOF of each row: the owned vertices in local vertex order.
+  std::vector<int> row_true_dofs_;
   mutable Kokkos::View<Real**, HostMemorySpace> host_data_;
   mutable Kokkos::View<Real**, DeviceMemorySpace> device_data_;
 };

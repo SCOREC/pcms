@@ -44,17 +44,6 @@ Omega_h::Write<Omega_h::GO> BuildGids(Omega_h::Mesh& mesh, int entity_dim,
   return gids;
 }
 
-Kokkos::View<bool*, DeviceMemorySpace> BuildOwned(Omega_h::Mesh& mesh,
-                                                  int entity_dim)
-{
-  Kokkos::View<bool*, DeviceMemorySpace> owned("owned", mesh.nents(entity_dim));
-  auto owned_h = Omega_h::Read<Omega_h::I8>(mesh.owned(entity_dim));
-  Kokkos::parallel_for(
-    mesh.nents(entity_dim),
-    OMEGA_H_LAMBDA(int i) { owned(i) = static_cast<bool>(owned_h[i]); });
-  return owned;
-}
-
 const OmegaHGeometry& OmegaHGeometryOf(
   const std::shared_ptr<const Geometry>& geometry)
 {
@@ -90,14 +79,12 @@ OmegaHEntityLayout::OmegaHEntityLayout(std::shared_ptr<const Geometry> geometry,
       ConvertCoordsTo2D(coords_, mesh_.nents(entity_dim), mesh_.dim())),
     class_ids_(mesh_.get_array<Omega_h::ClassId>(entity_dim, "class_id")),
     class_dims_(mesh_.get_array<Omega_h::I8>(entity_dim, "class_dim")),
-    owned_(BuildOwned(mesh_, entity_dim)),
-    owned_host_("owned_host", owned_.size())
+    owned_(detail::OwnedEntityFlags(OmegaHGeometryOf(geometry), entity_dim))
 {
   SetCoordinateSystem(geometry->GetCoordinateSystem());
   SetGeometry(std::move(geometry));
   PCMS_ALWAYS_ASSERT(entity_dim_ >= 0 && entity_dim_ <= dimension_);
 
-  Kokkos::deep_copy(owned_host_, owned_);
   BuildOwnedViews();
 
   class_dims_ = Omega_h::Read<Omega_h::I8>(class_dims_);
@@ -115,19 +102,9 @@ LO OmegaHEntityLayout::GetNumDofHolder() const
   return num_owned_;
 }
 
-bool OmegaHEntityLayout::HasGhosts() const
-{
-  return num_owned_ != num_with_ghosts_;
-}
-
 GO OmegaHEntityLayout::GetNumGlobalDofHolder() const
 {
   return num_global_dof_holder_;
-}
-
-Rank1View<const bool, HostMemorySpace> OmegaHEntityLayout::GetOwnedHost() const
-{
-  return pcms::detail::make_const_array_view(owned_host_);
 }
 
 GlobalIDView<HostMemorySpace> OmegaHEntityLayout::GetGidsHost() const
@@ -167,9 +144,10 @@ bool OmegaHEntityLayout::IsDistributed() const
 
 EntOffsetsArray OmegaHEntityLayout::GetEntOffsets() const
 {
-  return !HasGhosts() ? EntOffsetsWithGhosts()
-                      : pcms::detail::OwnedEntOffsets(EntOffsetsWithGhosts(),
-                                                      owned_indices_host_);
+  return num_owned_ == num_with_ghosts_
+           ? EntOffsetsWithGhosts()
+           : pcms::detail::OwnedEntOffsets(EntOffsetsWithGhosts(),
+                                           owned_indices_host_);
 }
 
 EntOffsetsArray OmegaHEntityLayout::EntOffsetsWithGhosts() const

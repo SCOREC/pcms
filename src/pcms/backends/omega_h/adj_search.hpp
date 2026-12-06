@@ -25,11 +25,15 @@ namespace pcms::omega_h
 ///        elements around it)
 /// @param seeds one seed per query point; a point with -1 gets no supports
 /// @param cutoffDistance initial squared radius of every query point
+/// @param site_numbering per site entity, its index in the returned supports,
+///        or -1 to skip it (it is still searched through); empty means the
+///        supports are the entity ids
 SupportResults searchNeighbors(
   Omega_h::Mesh& mesh, int site_dim, const Omega_h::Reals& target_coords,
   int seed_dim, Kokkos::View<const LO*, DeviceMemorySpace> seeds,
   Omega_h::Real cutoffDistance, Omega_h::LO min_req_support = 12,
-  Omega_h::LO max_allowed_support = 36, bool adapt_radius = true);
+  Omega_h::LO max_allowed_support = 36, bool adapt_radius = true,
+  Kokkos::View<const LO*, DeviceMemorySpace> site_numbering = {});
 } // namespace pcms::omega_h
 
 #endif // PCMS_BACKENDS_OMEGA_H_ADJ_SEARCH_HPP

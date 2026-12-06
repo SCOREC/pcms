@@ -29,9 +29,7 @@ PointCloudLayout::PointCloudLayout(
   std::shared_ptr<const CoordinateSystem> coordinate_system)
   : dim_(dim),
     coords_(coords),
-    owned_("", coords.extent(0)),
     gids_("", coords.extent(0)),
-    owned_host_("", coords.extent(0)),
     gids_host_("", coords.extent(0))
 {
   SetCoordinateSystem(pcms::detail::ResolveCoordinateSystem(
@@ -39,7 +37,6 @@ PointCloudLayout::PointCloudLayout(
   components_ = 1;
 
   namespace KE = Kokkos::Experimental;
-  KE::fill(Kokkos::DefaultExecutionSpace(), owned_, true);
   pcms::detail::iota_view(gids_);
 
   LO n = static_cast<LO>(coords.extent(0));
@@ -54,7 +51,6 @@ PointCloudLayout::PointCloudLayout(
   classification_ids_host_ =
     Kokkos::View<LO*, HostMemorySpace>("classification_ids", n);
 
-  Kokkos::deep_copy(owned_host_, owned_);
   Kokkos::deep_copy(gids_host_, gids_);
   Kokkos::deep_copy(classification_dims_host_, classification_dims_);
   Kokkos::deep_copy(classification_ids_host_, classification_ids_);
@@ -73,11 +69,6 @@ LO PointCloudLayout::GetNumDofHolder() const
 GO PointCloudLayout::GetNumGlobalDofHolder() const
 {
   return coords_.extent(0);
-}
-
-Rank1View<const bool, HostMemorySpace> PointCloudLayout::GetOwnedHost() const
-{
-  return pcms::detail::make_const_array_view(owned_host_);
 }
 
 GlobalIDView<HostMemorySpace> PointCloudLayout::GetGidsHost() const

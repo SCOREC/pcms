@@ -31,23 +31,14 @@ struct InitGridCoordsFunctor
   }
 };
 
-struct InitilizeGidsAndOwnedFunctor
+struct InitilizeGidsFunctor
 {
   Kokkos::View<GO*> gids_;
-  Kokkos::View<bool*> owned_;
 
-  InitilizeGidsAndOwnedFunctor(Kokkos::View<GO*> gids,
-                               Kokkos::View<bool*> owned)
-    : gids_(gids), owned_(owned)
-  {
-  }
+  InitilizeGidsFunctor(Kokkos::View<GO*> gids) : gids_(gids) {}
 
   KOKKOS_INLINE_FUNCTION
-  void operator()(LO i) const
-  {
-    gids_[i] = static_cast<GO>(i);
-    owned_[i] = true;
-  }
+  void operator()(LO i) const { gids_[i] = static_cast<GO>(i); }
 };
 
 } // anonymous namespace
@@ -75,9 +66,7 @@ UniformGridFieldLayout<Dim>::UniformGridFieldLayout(
     order_(order),
     gids_("gids", CountDofHolders()),
     gids_host_("gids_host", CountDofHolders()),
-    dof_holder_coords_("dof_holder_coords", CountDofHolders(), Dim),
-    owned_("owned", CountDofHolders()),
-    owned_host_("owned_host", CountDofHolders())
+    dof_holder_coords_("dof_holder_coords", CountDofHolders(), Dim)
 {
   PCMS_FUNCTION_TIMER;
   SetCoordinateSystem(geometry->GetCoordinateSystem());
@@ -86,12 +75,11 @@ UniformGridFieldLayout<Dim>::UniformGridFieldLayout(
   LO num_dofs = CountDofHolders();
 
   Kokkos::parallel_for(
-    "InitUniformGridGidsAndOwned",
+    "InitUniformGridGids",
     Kokkos::RangePolicy<DeviceMemorySpace::execution_space>(0, num_dofs),
-    InitilizeGidsAndOwnedFunctor(gids_, owned_));
+    InitilizeGidsFunctor(gids_));
 
   Kokkos::deep_copy(gids_host_, gids_);
-  Kokkos::deep_copy(owned_host_, owned_);
 
   Kokkos::parallel_for(
     "InitUniformGridCoords",
@@ -132,13 +120,6 @@ template <unsigned Dim>
 GO UniformGridFieldLayout<Dim>::GetNumGlobalDofHolder() const
 {
   return CountDofHolders();
-}
-
-template <unsigned Dim>
-Rank1View<const bool, HostMemorySpace>
-UniformGridFieldLayout<Dim>::GetOwnedHost() const
-{
-  return pcms::detail::make_const_array_view(owned_host_);
 }
 
 template <unsigned Dim>

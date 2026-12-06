@@ -45,14 +45,20 @@ runs:
       key: build-${{ inputs.repo-name }}-${{ steps.get-hash.outputs.commit-hash }}${{ inputs.cache-suffix }}
       path: ${{ runner.temp }}/build-${{ inputs.repo-name }}
 
+  # a partial key match restores another configuration's build
+  - name: Discard Partial Cache Match
+    if: ${{ steps.check-cache.outputs.cache-hit == 'false' }}
+    shell: bash
+    run: rm -rf ${{ runner.temp }}/build-${{ inputs.repo-name }}
+
   - name: Configure CMake
-    if: ${{ !steps.check-cache.outputs.cache-hit }}
+    if: ${{ steps.check-cache.outputs.cache-hit != 'true' }}
     shell: bash
     run: cmake -S $GITHUB_WORKSPACE/${{ inputs.repo-name }} -B ${{ runner.temp }}/build-${{ inputs.repo-name }}
       -DCMAKE_INSTALL_PREFIX=${{ runner.temp }}/build-${{ inputs.repo-name }}/install
       ${{ inputs.options }}
   
   - name: Build Cmake
-    if: ${{ !steps.check-cache.outputs.cache-hit }}
+    if: ${{ steps.check-cache.outputs.cache-hit != 'true' }}
     shell: bash
     run: cmake --build ${{ runner.temp }}/build-${{ inputs.repo-name }} -j8 --target install

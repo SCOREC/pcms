@@ -56,6 +56,10 @@ ValueConversion PlanConversion(const ValueBasis& in, const ValueBasis& out,
                      "re-expressed as each other");
   }
   if (in.Rank() == 0) {
+    if (in != out) {
+      throw pcms_error("ConvertValues: coordinates are points of one "
+                       "coordinate system and are never converted");
+    }
     return plan;
   }
   const bool in_located = *in.system == located;

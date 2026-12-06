@@ -44,7 +44,8 @@ struct ValueConversion
 /// @brief The conversion of values in `in` at points located in `located`
 ///        to the basis `out`.
 /// @param query the system of the level above `located`, or null
-/// @throws pcms_error if `in` and `out` differ in rank or parity, have rank
+/// @throws pcms_error if `in` and `out` differ in rank or parity, are
+///         coordinates that differ, have rank
 ///         above 1, are in a system other than `located` and `query` (or
 ///         `out` is in `located` and `in` in `query`), are vectors through a
 ///         map whose Jacobian is not square, or need the metric of a system

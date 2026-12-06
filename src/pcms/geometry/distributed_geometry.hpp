@@ -23,6 +23,12 @@ namespace pcms
 ///        communicator. Bind locates the points over the whole decomposition
 ///        and is collective, unless the hints name this geometry: then the
 ///        points are bound on this rank's part only, as on one rank.
+///
+/// A point within the search tolerance of a partition interface is located on
+/// the shared entity (face, edge or vertex), alike on both adjacent ranks.
+/// What a point on an entity evaluates to is the evaluator's rule; values
+/// discontinuous across the entity agree between ranks only when the adjacent
+/// elements are available (one ghost layer).
 class DistributedGeometry : public Geometry
 {
 public:

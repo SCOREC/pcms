@@ -118,6 +118,15 @@ Quadrature CreateIntersectionQuadrature(std::shared_ptr<const Geometry> source,
     throw pcms_error("CreateIntersectionQuadrature: the geometries must be "
                      "Omega_h geometries");
   }
+  auto& source_mesh = s->GetMesh();
+  auto& target_mesh = t->GetMesh();
+  // each rank intersects only its own parts of the two meshes
+  if (&source_mesh != &target_mesh &&
+      (source_mesh.comm()->size() > 1 || target_mesh.comm()->size() > 1)) {
+    throw pcms_error(
+      "CreateIntersectionQuadrature: meshes partitioned over several ranks "
+      "are only supported when source and target are the same mesh");
+  }
   // order 1 is the lowest rule; it is exact for order 0
   order = std::max(1, order);
   if (t->GetMesh().dim() == 3) {

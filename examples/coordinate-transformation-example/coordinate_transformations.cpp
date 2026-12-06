@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <exception>
 #include <memory>
+#include <numbers>
 #include <vector>
 
 using namespace pcms;
@@ -103,8 +104,8 @@ void CaseA()
   std::puts("(a) coordinate transformation");
   // e_theta on a cylindrical grid around the points
   UniformGrid<3> grid;
-  grid.bot_left = {0.0, -4.0, -2.0};
-  grid.edge_length = {3.0, 8.0, 4.0};
+  grid.bot_left = {0.0, -std::numbers::pi, -2.0};
+  grid.edge_length = {3.0, 2 * std::numbers::pi, 4.0};
   grid.divisions = {1, 1, 1};
   auto space = CreateLagrangeSpace(
     uniform_grid::CreateGeometry(grid, csys::CreateCylindricalRThetaZ()), 1, 3);

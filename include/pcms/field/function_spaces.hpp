@@ -40,6 +40,9 @@ struct LagrangeOptions
   LagrangeBackend backend = DefaultLagrangeBackend;
   /// name of the space's layout; "" is the default
   std::string layout_name;
+  /// uniform grids: the two end nodes along a periodic axis that the grid
+  /// spans are one node; false keeps both (the cover)
+  bool identify_seams = true;
 };
 
 /// A Lagrange space of order `order` with `num_components` components on
@@ -53,7 +56,8 @@ struct LagrangeOptions
   LagrangeOptions options = {});
 
 /// @brief A cubic (1D) or bicubic (2D) spline space on a uniform-grid
-///        geometry; each component is splined on its own.
+///        geometry; each component is splined on its own, over the cover of
+///        a periodic axis (as LagrangeOptions::identify_seams false).
 /// @throws pcms_error if `geometry` is null or not a 1D or 2D uniform-grid
 ///         geometry
 [[nodiscard]] std::shared_ptr<const FunctionSpace> CreateSplineSpace(

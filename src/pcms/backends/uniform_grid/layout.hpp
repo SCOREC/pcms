@@ -15,13 +15,15 @@ template <unsigned Dim = 2>
 class UniformGridFieldLayout : public FieldLayout
 {
 public:
-  /// The layout of order 0 (one DOF holder per cell) or 1 (one per vertex) on
-  /// the grid of `geometry`, which it is on; it takes the geometry's
-  /// coordinate system.
+  /// The layout of order 0 (one DOF holder per cell) or 1 (one per vertex of
+  /// NodesPerAxis) on the grid of `geometry`, which it is on; it takes the
+  /// geometry's coordinate system.
+  /// @param identify_seams LagrangeOptions::identify_seams
   /// @throws pcms_error if `geometry` is null
   UniformGridFieldLayout(
     std::shared_ptr<const UniformGridGeometry<Dim>> geometry,
-    int num_components, int order = 1, std::string name = "");
+    int num_components, int order = 1, std::string name = "",
+    bool identify_seams = false);
 
   int GetNumComponents() const override;
   LO GetNumDofHolder() const override;
@@ -47,10 +49,18 @@ public:
   LO GetNumVertices() const;
   int GetOrder() const;
 
+  /// @return the vertices along each axis: the cell boundaries, but one fewer
+  ///         along an identified seam, whose last vertex is its first
+  [[nodiscard]] const Kokkos::Array<LO, Dim>& NodesPerAxis() const noexcept
+  {
+    return nodes_;
+  }
+
 private:
   LO CountDofHolders() const;
 
   UniformGrid<Dim> grid_;
+  Kokkos::Array<LO, Dim> nodes_;
   int num_components_;
   int order_;
   Kokkos::View<GO*, DeviceMemorySpace> gids_;

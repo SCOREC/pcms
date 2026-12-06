@@ -9,6 +9,7 @@
 #include "pcms/geometry/geometry.hpp"
 #include "pcms/backends/uniform_grid/uniform_grid_search.hpp"
 #include "pcms/utility/memory_spaces.hpp"
+#include "pcms/utility/assert.hpp"
 #include "pcms/utility/types.hpp"
 #include "pcms/utility/uniform_grid.hpp"
 #include <Kokkos_Core.hpp>
@@ -124,6 +125,13 @@ public:
     : grid_(grid),
       system_(pcms::detail::ResolveCoordinateSystem(std::move(system), Dim))
   {
+    for (const auto& id : system_->PeriodicAxes()) {
+      if (grid_.edge_length[id.axis] > id.length * (1 + 1e-12)) {
+        throw pcms_error("uniform_grid::CreateGeometry: the grid along axis " +
+                         std::to_string(id.axis) +
+                         " is longer than its period");
+      }
+    }
   }
 
   [[nodiscard]] const std::shared_ptr<const CoordinateSystem>&
@@ -145,6 +153,12 @@ public:
 protected:
   [[nodiscard]] std::shared_ptr<BoundPoints> BindImpl(
     const BindRequest& request) const override;
+
+  /// @return the grid's lower corner along `axis`
+  [[nodiscard]] Real DomainStart(int axis) const override
+  {
+    return grid_.bot_left[axis];
+  }
 
   /// @brief The Gauss rule (CellRule), with the coordinate system's volume
   ///        factor in the weights if the coordinate system has a metric.

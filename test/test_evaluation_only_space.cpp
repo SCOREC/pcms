@@ -84,6 +84,8 @@ public:
   }
 
 protected:
+  Real DomainStart(int) const override { return -std::numbers::pi; }
+
   std::shared_ptr<pcms::BoundPoints> BindImpl(
     const pcms::BindRequest& request) const override
   {

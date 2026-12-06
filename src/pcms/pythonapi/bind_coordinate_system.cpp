@@ -1,7 +1,10 @@
 #include <functional>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
@@ -91,22 +94,32 @@ void bind_coordinate_system_module(py::module& m)
     py::arg("dim"), "The Cartesian coordinate system of dimension 1..3");
   csys.def(
     "create_cylindrical_r_theta_z",
-    []() {
-      return Immutable<CoordinateSystem>{csys::CreateCylindricalRThetaZ()};
+    [](Real phi_period) {
+      return Immutable<CoordinateSystem>{
+        csys::CreateCylindricalRThetaZ(phi_period)};
     },
-    "Cylindrical (r, theta, z) with theta = atan2(y, x); dimension 3");
+    py::arg("phi_period") = 2 * std::numbers::pi_v<Real>,
+    "Cylindrical (r, theta, z) with theta = atan2(y, x), periodic along "
+    "theta with period phi_period; dimension 3");
   csys.def(
     "create_cylindrical_rz",
     []() { return Immutable<CoordinateSystem>{csys::CreateCylindricalRZ()}; },
     "(R, Z) poloidal section; dimension 2");
   csys.def(
     "create_parameter_system",
-    [](std::string name, int dimension) {
-      return Immutable<CoordinateSystem>{
-        csys::CreateParameterSystem(std::move(name), dimension)};
+    [](std::string name, int dimension,
+       const std::vector<std::pair<int, Real>>& axes) {
+      std::vector<PeriodicAxis> periodic_axes;
+      for (const auto& [axis, length] : axes) {
+        periodic_axes.push_back({axis, length});
+      }
+      return Immutable<CoordinateSystem>{csys::CreateParameterSystem(
+        std::move(name), dimension, std::move(periodic_axes))};
     },
     py::arg("name"), py::arg("dimension"),
-    "Coordinates that are labels, of dimension 1..6, with no metric");
+    py::arg("periodic_axes") = std::vector<std::pair<int, Real>>{},
+    "Coordinates that are labels, of dimension 1..6, with no metric; "
+    "periodic_axes are (axis, length)");
 
   py::class_<PyCoordinateView>(m, "CoordinateView",
                                "Coordinates tagged with their coordinate "

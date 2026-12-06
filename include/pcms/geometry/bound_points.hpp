@@ -131,7 +131,8 @@ public:
   [[nodiscard]] const std::shared_ptr<const CoordinateSystem>&
   GetCoordinateSystem() const noexcept;
 
-  /// @return the bound points, in GetCoordinateSystem()
+  /// @return the bound points, in GetCoordinateSystem(), reduced into the
+  ///         domain of the geometry that keeps them along its periodic axes
   /// @throws pcms_error for a bind through a map, which does not keep them
   [[nodiscard]] CoordinateView<DeviceMemorySpace> LocatedPoints() const;
 
@@ -186,8 +187,9 @@ public:
   BoundPoints& operator=(const BoundPoints&) = delete;
 
 protected:
-  /// @brief Copies the request's query points and levels; the points the
-  ///        levels found count as found until SetFound is called.
+  /// @brief Copies the request's query points and levels and reduces the
+  ///        points into the geometry's domain; the points the levels found
+  ///        count as found until SetFound is called.
   /// @param geometry geometry the points are localized on
   /// @param request query points, levels and out-of-bounds policy
   BoundPoints(std::shared_ptr<const Geometry> geometry,

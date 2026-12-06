@@ -479,18 +479,21 @@ void bind_create_field_module(py::module& m)
   m.def(
     "create_lagrange_space",
     [](const Immutable<Geometry>& geometry, int order, int num_components,
-       LagrangeBackend backend, std::string layout_name) {
+       LagrangeBackend backend, std::string layout_name, bool identify_seams) {
       return Immutable<FunctionSpace>{CreateLagrangeSpace(
         geometry.ptr, order, num_components,
         LagrangeOptions{.backend = backend,
-                        .layout_name = std::move(layout_name)})};
+                        .layout_name = std::move(layout_name),
+                        .identify_seams = identify_seams})};
     },
     py::arg("geometry"), py::arg("order"), py::arg("num_components"),
     py::arg("backend") = DefaultLagrangeBackend, py::arg("layout_name") = "",
+    py::arg("identify_seams") = true,
     "Create a Lagrange FunctionSpace of order `order` on an Omega_h geometry "
     "(backend OmegaH: orders 0 and 1; MeshFields: orders 1 and 2) or a "
     "uniform-grid geometry (orders 0 and 1, `backend` ignored); spaces on one "
-    "geometry accept each other's BoundPoints.");
+    "geometry accept each other's BoundPoints. identify_seams: on a uniform "
+    "grid, the end nodes along a periodic axis it spans are one node.");
 
   m.def(
     "create_mapped_space",

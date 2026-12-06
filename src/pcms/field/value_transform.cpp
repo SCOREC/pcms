@@ -117,6 +117,13 @@ std::vector<ValueConversion> PlanConversion(const BoundPoints& bound,
                                             const ValueBasis& in,
                                             const ValueBasis& out)
 {
+  if (in.Rank() > 0 && out.Rank() > 0 && *in.system != *out.system &&
+      SameChart(*out.system, *in.system)) {
+    // a system whose periods are multiples of those of `in`: a translation
+    ValueBasis chart = out;
+    chart.system = in.system;
+    return PlanConversion(bound, in, chart);
+  }
   const auto& levels = Levels(bound);
   const auto from = in.Rank() > 0 ? bound.Level(*in.system) : std::nullopt;
   if (!from || in.Rank() != out.Rank() || in.parity != out.parity) {

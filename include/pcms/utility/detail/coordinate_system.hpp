@@ -3,6 +3,7 @@
 
 #include "pcms/utility/coordinate_system.hpp"
 #include <memory>
+#include <string>
 
 namespace pcms::detail
 {
@@ -16,6 +17,15 @@ namespace pcms::detail
   }
   return *a == *b;
 }
+
+/// @return whether points of `query` are points of `system`: the same system,
+///         or one of the same kind whose periods are integer multiples of
+///         those of `system` (`system` is a wedge of it)
+[[nodiscard]] bool SameChart(const CoordinateSystem& query,
+                             const CoordinateSystem& system) noexcept;
+
+/// @return the kind of `system` and its periodic axes
+[[nodiscard]] std::string Label(const CoordinateSystem& system);
 
 /// A Cartesian system whose dimension is not yet known ("cartesian
 /// (dimension deferred)"): ResolveCoordinateSystem replaces it by the

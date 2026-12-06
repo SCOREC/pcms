@@ -18,6 +18,7 @@
 
 #include "pcms/backends/omega_h/omega_h.hpp"
 #include "pcms/backends/omega_h/omega_h_geometry.hpp"
+#include "pcms/field/analytic_function.hpp"
 #include "pcms/field/field.hpp"
 #include "pcms/field/function_spaces.hpp"
 #include "pcms/geometry/distributed_geometry.hpp"
@@ -280,15 +281,23 @@ long long SumOverRanks(long long local)
 }
 
 // smooth, nonlinear in space and not separable in time
-Real F(const Real* x, int dim, Real t)
+KOKKOS_INLINE_FUNCTION Real F(const pcms::AnalyticPoint& x, Real t)
 {
   constexpr Real Pi = std::numbers::pi;
-  Real value = std::sin(Pi * x[0] * (1 + t)) * std::cos(Pi * x[1]) +
-               x[0] * x[0] * x[0] * t;
-  if (dim == 3) {
-    value = value * std::cos(0.5 * Pi * x[2]) + x[1] * x[2] * x[2] * t;
+  Real value = Kokkos::sin(Pi * x(0) * (1 + t)) * Kokkos::cos(Pi * x(1)) +
+               x(0) * x(0) * x(0) * t;
+  if (x.extent(0) == 3) {
+    value = value * Kokkos::cos(0.5 * Pi * x(2)) + x(1) * x(2) * x(2) * t;
   }
   return value;
+}
+
+// F at time t, in `field`'s coordinate system
+pcms::Function<Real> AnalyticF(const pcms::Field<Real>& field, Real t)
+{
+  return pcms::CreateAnalyticFunction(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return F(x, t); },
+    field.GetLayout().GetGeometry()->GetCoordinateSystem());
 }
 
 enum class Partition
@@ -473,15 +482,12 @@ void SetOwned(pcms::Field<Real>& field, const Host2D& values)
     field.GetData().GetValueBasis(), pcms::MakeConstRank2View(values)));
 }
 
-// F at time t at the owned DOF holders, then the ghost copies.
-void SetF(pcms::Field<Real>& field, const Host2D& holders, Real t)
+// F at time t interpolated onto `field`
+void SetF(pcms::Function<Real>& field, Real t)
 {
-  const int dim = static_cast<int>(holders.extent(1));
-  Host2D values("f", holders.extent(0), 1);
-  for (size_t i = 0; i < holders.extent(0); ++i) {
-    values(i, 0) = F(&holders(i, 0), dim, t);
-  }
-  SetOwned(field, values);
+  const auto f = AnalyticF(field, t);
+  pcms::CreateInterpolator<Real>(f.GetSpacePtr(), field.GetSpacePtr())
+    ->Apply(f, field);
 }
 
 void SetUnwritten(pcms::Field<Real>& field)
@@ -566,15 +572,15 @@ Comparison Compare(const std::vector<Real>& distributed,
   return comparison;
 }
 
-// Max over the ranks of |field - F(t)| at the owned holders.
-Real ErrorToF(const std::vector<Real>& values, const Host2D& holders, Real t)
+// The L2 distance of `field` from F at time t, by a rule of order 2 (every
+// kind has one)
+Real ErrorToF(const pcms::Function<Real>& field, Real t)
 {
-  const int dim = static_cast<int>(holders.extent(1));
-  Real error = 0;
-  for (size_t i = 0; i < values.size(); ++i) {
-    error = std::max(error, std::abs(values[i] - F(&holders(i, 0), dim, t)));
-  }
-  return MaxOverRanks(error);
+  const auto f = AnalyticF(field, t);
+  return pcms::L2Integral(
+           field.GetSpacePtr(), f.GetSpacePtr(),
+           pcms::CreateGaussQuadrature(field.GetLayout().GetGeometry(), 2))
+    .Distance(field, f);
 }
 
 // The binding of the target holders on the source's geometry, as an
@@ -1039,8 +1045,8 @@ void CheckInterpolation(CaseSetup& setup, const std::string& name)
   double apply_time = 0;
   std::vector<Real> previous;
   for (const Real t : Times) {
-    SetF(source, setup.source_holders, t);
-    SetF(serial_source, setup.serial_source_holders, t);
+    SetF(source, t);
+    SetF(serial_source, t);
     SetUnwritten(target);
     SetUnwritten(serial_target);
     MPI_Barrier(MPI_COMM_WORLD);
@@ -1076,8 +1082,7 @@ void CheckInterpolation(CaseSetup& setup, const std::string& name)
     }
     max_error = std::max(max_error, comparison.max_error);
     unmatched = std::max(unmatched, comparison.unmatched);
-    error_to_f =
-      std::max(error_to_f, ErrorToF(values, setup.target_holders, t));
+    error_to_f = std::max(error_to_f, ErrorToF(target, t));
     // the values of this step, not of the previous one
     if (t != Times.front()) {
       Real changed = 0;
@@ -1214,8 +1219,8 @@ void CheckProjection(CaseSetup& setup, bool nested, Rule rule,
   long long unmatched = 0;
   double apply_time = 0;
   for (const Real t : {Times[1], Times[3]}) {
-    SetF(source, setup.source_holders, t);
-    SetF(serial_source, setup.serial_source_holders, t);
+    SetF(source, t);
+    SetF(serial_source, t);
     SetUnwritten(target);
     SetUnwritten(serial_target);
     MPI_Barrier(MPI_COMM_WORLD);

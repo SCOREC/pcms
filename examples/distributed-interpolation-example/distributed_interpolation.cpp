@@ -15,61 +15,19 @@
 #include <Omega_h_mesh.hpp>
 #include <Omega_h_remotes.hpp>
 #include <pcms/backends/omega_h/omega_h.hpp>
+#include <pcms/field/analytic_function.hpp>
 #include <pcms/field/function_spaces.hpp>
 #include <pcms/transfer/interpolator.hpp>
+#include <pcms/transfer/l2_inner_product.hpp>
 #include <pcms/utility/coordinate_systems/cartesian.hpp>
-#include <cmath>
+#include <algorithm>
 #include <cstdio>
 #include <exception>
 
 using namespace pcms;
-using DeviceView = Kokkos::View<Real**, DeviceMemorySpace>;
-using HostView = Kokkos::View<Real**, HostMemorySpace>;
 
 namespace
 {
-
-// the function to transfer at time t: linear in space, so P1 interpolation
-// reproduces it exactly
-Real F(Real x, Real y, Real t)
-{
-  return 1.0 + 2.0 * x + 3.0 * y + t;
-}
-
-// The DOF holder coordinates of `field` on the host.
-HostView DOFHolderCoordinates(const Field<Real>& field)
-{
-  const auto coords = field.GetLayout().GetDOFHolderCoordinates().GetValues();
-  DeviceView dev("coords", coords.extent(0), coords.extent(1));
-  ConvertMismatchLayoutView2D(dev, coords);
-  HostView host("coords_host", coords.extent(0), coords.extent(1));
-  DeepCopyMismatchLayouts(host, dev);
-  return host;
-}
-
-// Sets F at time t at the DOF holders of `field`.
-void SetF(Function<Real>& field, Real t)
-{
-  const auto x = DOFHolderCoordinates(field);
-  HostView values("values", x.extent(0), 1);
-  for (size_t i = 0; i < x.extent(0); ++i) {
-    values(i, 0) = F(x(i, 0), x(i, 1), t);
-  }
-  field.SetDOFHolderDataHost(ValueView<const Real, HostMemorySpace>(
-    field.GetData().GetValueBasis(), MakeConstRank2View(values)));
-}
-
-// Max over this rank's DOF holders of |field - F| at time t.
-Real MaxError(const Field<Real>& field, Real t)
-{
-  const auto x = DOFHolderCoordinates(field);
-  const auto v = field.GetDOFHolderDataHost().GetValues();
-  Real error = 0.0;
-  for (size_t i = 0; i < x.extent(0); ++i) {
-    error = std::fmax(error, std::fabs(v(i, 0) - F(x(i, 0), x(i, 1), t)));
-  }
-  return error;
-}
 
 // A simplex mesh of the unit square with nx x ny cells over all ranks: built
 // on rank 0, then split into blocks of consecutive elements of equal size, one
@@ -129,14 +87,20 @@ int main(int argc, char** argv)
     constexpr int num_steps = 10;
     Real error = 0.0;
     for (int step = 0; step < num_steps; ++step) {
+      // linear in space, so P1 interpolation reproduces it exactly
       const Real t = 0.1 * step;
-      SetF(source, t);
+      const auto f = CreateAnalyticFunction(
+        KOKKOS_LAMBDA(const AnalyticPoint& x) {
+          return 1.0 + 2.0 * x(0) + 3.0 * x(1) + t;
+        },
+        system);
+      CreateInterpolator<Real>(f.GetSpacePtr(), source_space)->Apply(f, source);
       interpolator->Apply(source, target);
-      error = std::fmax(
-        error, world->allreduce(MaxError(target, t), Omega_h_Op::OMEGA_H_MAX));
+      error = std::max(
+        error, L2Integral(target_space, f.GetSpacePtr()).Distance(target, f));
     }
     if (world->rank() == 0) {
-      std::printf("interpolated on %d ranks: max |target - f| = %.2e\n",
+      std::printf("interpolated on %d ranks: L2 |target - f| = %.2e\n",
                   world->size(), error);
     }
     return error < 1e-10 ? 0 : 1;

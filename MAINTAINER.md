@@ -1,62 +1,52 @@
-## Creating a Release
-
-0. select the new version number following https://semver.org/:
-
-> Given a version number MAJOR.MINOR.PATCH, increment the:
->
->    - MAJOR version when you make incompatible API changes
->    - MINOR version when you add functionality in a backward compatible manner
->    - PATCH version when you make backward compatible bug fixes
-
-
-1. create a github issue documenting significant release changes; review the commit log and closed issues to find them
-
-```
-This issue is to document functionality and features added to pcms since the #.#.# release (SHA1 of prior release):
-
-New functionality or feature support:
-
-- <feature> (SHA1,issueNumber)
-- ...
-
-Bug Fixes:
-
-- <feature> (SHA1,issueNumber)
-- ...
-
-Other Updates and Improvements:
-
-- <feature> (SHA1,issueNumber)
-- ...
-```
-
-2. apply the issue/PR label 'v#.#.#' to significant issues and PR that are part of the release
-3. increase the pcms version # in [CMakeLists.txt](https://github.com/Sichao25/pcms/blob/yus/format_check_test/CMakeLists.txt#L4) in the `develop` branch
-4. commit; include the issue # in the commit message
-
-```
-pcms version #.#.#                                                                                                                                                        
-see issue #<###>
-```
-
-5. push
-6. create the tag `git tag -a v#.#.# -m "pcms version #.#.#"`
-7. push the tag `git push origin v#.#.#`
-
 ## Branch Management
 
-The `develop` branch is the main development branch where all new features and bug fixes are merged. The `master` branch is the stable release branch that reflects the latest released version of pcms. All changes should be made in the `develop` branch and then merged into `master` when ready for release. 
+- `develop` is the default branch. All feature and bug-fix pull requests
+  target it (or a `stack/**` branch of a stacked pull request).
+- `main` holds released versions only: every commit on it is a merge of a
+  release or hotfix branch and is tagged `vX.Y.Z`. Nothing else is merged into
+  `main`.
+- `release/X.Y` branches from `develop` to prepare a release; it takes only the
+  version bump, release notes and fixes.
+- `hotfix/<name>` branches from `main` for a patch release.
 
-It is generally recommended to use forks for development to keep the main repository clean and to facilitate code review. Contributors can create a fork of the repository, make their changes in a new branch, and then submit a pull request to the `develop` branch of the main repository. Ensure that the pull request includes a clear description of the changes made and references any relevant issues.
+Contributors should work in forks or in a branch of `develop` with a
+descriptive name (e.g. `feature/new-feature`, `bugfix/issue-123`) and open the
+pull request against `develop`, with a clear description and references to the
+relevant issues.
 
-When creating a new feature or fixing a bug in main repo, create a new branch from `develop` with a descriptive name (e.g., `feature/new-feature`, `bugfix/issue-123`).
+## Creating a Release
+
+0. Select the new version number following https://semver.org/ (while the
+   major version is 0, a minor-version bump marks breaking changes).
+1. Branch `release/X.Y` from `develop`.
+2. On it, set the version in `CMakeLists.txt` (`project(... VERSION X.Y.Z)`)
+   and `pyproject.toml` (`fallback_version`), and complete
+   `docs/release-notes/X.Y.md`.
+3. Open a pull request from `release/X.Y` into `main`; CI, including the
+   self-hosted GPU build, must pass. Merge it with a merge commit.
+4. Tag the merge commit on `main` and push the tag:
+
+```
+git tag -a vX.Y.Z -m "pcms version X.Y.Z"
+git push origin vX.Y.Z
+```
+
+5. Merge `main` back into `develop` so the version bump and release fixes are
+   not lost.
+
+### Patch releases
+
+1. Branch `hotfix/<name>` from `main`, fix, and bump the patch version.
+2. Pull request into `main`, merge, tag `vX.Y.Z+1` as above.
+3. Merge `main` back into `develop`.
 
 ## Maintain CI/CD
 
 Current CI/CD contains:
-- Cmake build and test using GitHub Actions triggered on pushes and pull requests to the `develop`,`main` branch. The workflow file is [`.github/workflows/cmake-test.yml`](https://github.com/SCOREC/pcms/blob/develop/.github/workflows/cmake-test.yml).
-- Format check using clang-format and cmake-format. Workflow file is [`.github/workflows/format-check.yml`](https://github.com/SCOREC/pcms/blob/develop/.github/workflows/format-check.yml).
+- Cmake build and test using GitHub Actions triggered on pushes and pull requests to the `develop` and `main` branches (and pull requests into `stack/**`). The workflow file is [`.github/workflows/cmake-test.yml`](https://github.com/SCOREC/pcms/blob/develop/.github/workflows/cmake-test.yml).
+- Format check using clang-format and cmake-format, on the same branches. Workflow file is [`.github/workflows/format-check.yml`](https://github.com/SCOREC/pcms/blob/develop/.github/workflows/format-check.yml).
 - Static code analysis using clang-tidy. Combined in the main cmake workflow at [`.github/workflows/cmake-test.yml`](https://github.com/SCOREC/pcms/blob/develop/.github/workflows/cmake-test.yml).
+- CUDA and OpenMP builds on the self-hosted asics runner for pull requests into `develop` and `main`, with the Spack environments in `spack/ci/`. Workflow file is [`.github/workflows/self-hosted.yml`](https://github.com/SCOREC/pcms/blob/develop/.github/workflows/self-hosted.yml).
 - Weekly globus build/test in supercomputer Perlmutter. Workflow file is in [`.github/workflows/perlmutter/`](https://github.com/SCOREC/pcms/tree/develop/.github/workflows/perlmutter) directory.
 - Nightly build in [CDash dashboard](https://my.cdash.org/index.php?project=SCOREC). The build script is in [`cdash/`](https://github.com/SCOREC/pcms/tree/develop/cdash) directory. The script is triggered by a cron job on a SCOREC workstation daily at early morning.
 

@@ -1,6 +1,13 @@
 # PCMS: Parallel Coupler For Multimodel Simulations
  PCMS provides infrastructure to couple multiple simulation codes at scale on exascale systems. It uses scalable methodologies for transferring data between distributed applications. PCMS takes a hierarchical approach to field transfer using as much information as possible, such as mesh topology, to accommodate conservation and other physical constraints. In the context of limited information, alternative strategies, such as radial basis functions, are used to support field transfer. PCMS has been demonstrated on coupled fusion simulations that make use of volume coupling of high-dimensional data and complex coordinate systems.
 
+## Versions
+
+Released versions are on the `main` branch, tagged `vX.Y.Z`; their changes are
+in [docs/release-notes](docs/release-notes). `develop` is the development
+branch: it has the latest features and may break APIs between releases. Pull
+requests go to `develop` (see [MAINTAINER.md](MAINTAINER.md)).
+
 ## Run PCMS in a container
 
 PCMS provides pre-built containers for x86\_64 and arm64. To use these containers, with docker you cand do the following:

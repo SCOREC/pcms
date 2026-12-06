@@ -39,8 +39,9 @@ public:
   using value_type = T;
 
   /// @brief Writes `source` transferred to `target`.
-  /// @throws pcms_error if a field is Dual, the value bases (units
-  ///         included) differ, or `source` and `target` share their data
+  /// @throws pcms_error if a field is Dual or of kind Components, the value
+  ///         bases (units included) differ, or `source` and `target` share
+  ///         their data
   void Apply(const Field<T>& source, Field<T>& target) const
   {
     if (&source.GetData() == &target.GetData()) {
@@ -48,6 +49,7 @@ public:
                        "their data");
     }
     detail::CheckDuality(source.GetMetadata(), target.GetMetadata(), false);
+    detail::RefuseComponents("TransferOperator::Apply", source, target);
     ApplyImpl(source, target);
   }
 
@@ -82,7 +84,8 @@ public:
   /// source is data on Apply's target layout (loads, sensitivities); its
   /// target is a functional on Apply's source layout, overwritten.
   /// @throws pcms_error unless SupportsTranspose(), or if a field is
-  ///         Primal or `source` and `target` share their data
+  ///         Primal or of kind Components or `source` and `target` share
+  ///         their data
   void ApplyTranspose(const Field<T>& source, Field<T>& target) const
   {
     TransposeChecked(source, target, T{});
@@ -115,6 +118,8 @@ private:
                        "share their data");
     }
     detail::CheckDuality(source.GetMetadata(), target.GetMetadata(), true);
+    detail::RefuseComponents("TransferOperator::ApplyTranspose", source,
+                             target);
     ApplyTransposeImpl(source, target, beta);
   }
 

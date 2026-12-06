@@ -59,6 +59,10 @@ inline void ValidateValueBasis(const ValueBasis& basis)
     throw pcms_error("ValidateValueBasis: coordinates are points of a "
                      "coordinate system, with no variance");
   }
+  if (basis.kind == ValueKind::Components && basis.Rank() == 0) {
+    throw pcms_error("ValidateValueBasis: components have a rank of at least "
+                     "1");
+  }
   if (basis.Rank() == 0) {
     return;
   }

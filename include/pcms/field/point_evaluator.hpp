@@ -185,7 +185,8 @@ public:
   /// @param stored value basis of the evaluated field
   /// @return value basis Evaluate writes for `stored`: `stored` with the
   ///         operator's indices, in the query points' coordinate system if
-  ///         it is in the system of a geometry of the bind
+  ///         it is in the system of a geometry of the bind and not of kind
+  ///         Components
   /// @throws pcms_error if the operator is not supported for `stored`
   [[nodiscard]] ValueBasis OutputBasis(const ValueBasis& stored) const
   {
@@ -194,7 +195,7 @@ public:
       return detail::SameCoordinateSystem(basis.system,
                                           geometry.GetCoordinateSystem());
     };
-    if (basis.Rank() > 0 &&
+    if (basis.Rank() > 0 && basis.kind != ValueKind::Components &&
         (on(detail::LeafGeometry(*bound_)) ||
          std::ranges::any_of(detail::Levels(*bound_),
                              [&](const auto& l) { return on(*l.geometry); }))) {

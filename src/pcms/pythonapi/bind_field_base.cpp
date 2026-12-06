@@ -93,18 +93,22 @@ void BindEvaluatorFactoryMethods(py::class_<Handle>& cls)
       py::arg("op"), "Whether create_point_evaluator accepts `op`");
 }
 
-/// The PointFunction of a Python callable fn(x): one call per evaluation with
-/// the found points copied to the host as an (n, dim) float64 array; the
-/// (n,) or (n, num_components) result is copied back.
-class PyPointFunction final : public detail::PointFunction<Real>
+/// The data of an analytic function given by a Python callable fn(x): one
+/// call per evaluation with the found points copied to the host as an
+/// (n, dim) float64 array; the (n,) or (n, num_components) result is copied
+/// back.
+class PyAnalyticData final : public detail::AnalyticDataBase<Real>
 {
 public:
-  explicit PyPointFunction(py::function fn) : fn_(std::move(fn)) {}
+  PyAnalyticData(py::function fn, ValueBasis basis)
+    : detail::AnalyticDataBase<Real>(std::move(basis)), fn_(std::move(fn))
+  {
+  }
 
-  PyPointFunction(const PyPointFunction&) = delete;
-  PyPointFunction& operator=(const PyPointFunction&) = delete;
+  PyAnalyticData(const PyAnalyticData&) = delete;
+  PyAnalyticData& operator=(const PyAnalyticData&) = delete;
 
-  ~PyPointFunction() noexcept override
+  ~PyAnalyticData() noexcept override
   {
     py::gil_scoped_acquire gil;
     fn_ = py::function();
@@ -632,10 +636,15 @@ void bind_create_field_module(py::module& m)
     "create_analytic_function",
     [](py::function fn, const Immutable<CoordinateSystem>& system,
        const std::optional<ValueBasis>& basis, int num_components) {
-      return pcms::detail::CreateAnalyticSpace<Real>(
-               std::make_shared<const PyPointFunction>(std::move(fn)),
-               system.ptr, num_components)
-        ->CreateFunction<Real>("analytic", basis.value_or(ValueBasis{}));
+      const auto space =
+        std::make_shared<const detail::AnalyticSpaceBase<Real>>(system.ptr,
+                                                                num_components);
+      return space->CreateFunction<Real>(
+        FieldMetadata{.name = "analytic"},
+        std::make_unique<PyAnalyticData>(
+          std::move(fn),
+          detail::CreationBasis(space->GetCoordinateSystem(), num_components,
+                                basis.value_or(ValueBasis{}))));
     },
     py::arg("fn"), py::arg("system"), py::arg("basis") = py::none(),
     py::arg("num_components") = 1,

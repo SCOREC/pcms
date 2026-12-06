@@ -1,3 +1,10 @@
 add_executable(distributed_interpolation distributed_interpolation.cpp)
 target_link_libraries(distributed_interpolation PRIVATE pcms::field
                                                         pcms::transfer Omega_h::omega_h)
+if(BUILD_TESTING)
+  mpi_test(distributed_interpolation_1p 1 distributed_interpolation)
+  cmake_host_system_information(RESULT nproc QUERY NUMBER_OF_LOGICAL_CORES)
+  if(nproc GREATER_EQUAL 4)
+    mpi_test(distributed_interpolation_4p 4 distributed_interpolation)
+  endif()
+endif()

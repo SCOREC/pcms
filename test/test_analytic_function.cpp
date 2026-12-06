@@ -19,6 +19,7 @@
 #include <pcms/backends/point_cloud/geometry.hpp>
 #endif
 #include "field_test_utils.hpp"
+#include <cstddef>
 #include <numbers>
 #include <utility>
 #include <vector>
@@ -165,7 +166,7 @@ TEST_CASE("An analytic function holds no values and evaluates at any point")
   const auto evaluator = f.GetSpace().CreatePointEvaluator<Real>(
     pcms::test::Bind(*f.GetSpace().GetGeometry(), points));
   const auto host = pcms::test::EvaluateToHost(*evaluator, f, ValueBasis{}, 2);
-  for (int p = 0; p < 2; ++p) {
+  for (std::size_t p = 0; p < 2; ++p) {
     for (int c = 0; c < 2; ++c) {
       REQUIRE_THAT(
         host(p, c),

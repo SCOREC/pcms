@@ -296,6 +296,37 @@ void DistributedBinding::Locate(const OwnerHints& owners)
   SetFound(found);
 }
 
+SupportResults DistributedGeometry::Neighbourhood(
+  CoordinateView<DeviceMemorySpace> /*coords*/, int /*site_dim*/,
+  const NeighbourhoodOptions& /*options*/, const OwnerHints& /*owners*/) const
+{
+  throw pcms_error("DistributedGeometry::Neighbourhood: not supported on a "
+                   "distributed geometry");
+}
+
+Quadrature DistributedGeometry::CreateQuadrature(
+  const detail::QuadratureRule& rule) const
+{
+  auto quadrature = detail::CreateQuadrature(*local_, rule);
+  quadrature.points = Bind(quadrature.points->LocatedPoints());
+  return quadrature;
+}
+
+Real DistributedGeometry::DomainStart(int axis) const
+{
+  return local_->DomainStart(axis);
+}
+
+void DistributedGeometry::SumOverRanks(std::span<Real> values) const
+{
+  detail::SumOverRanks(*local_, values);
+}
+
+void DistributedGeometry::MaxOverRanks(std::span<Real> values) const
+{
+  detail::MaxOverRanks(*local_, values);
+}
+
 std::shared_ptr<const Geometry> detail::UnwrapIfDistributed(
   std::shared_ptr<const Geometry> geometry)
 {

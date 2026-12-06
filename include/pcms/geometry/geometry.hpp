@@ -18,8 +18,9 @@
 namespace pcms
 {
 
-class CoordinateMap; // pcms/field/coordinate_map.hpp
-class FieldLayout;   // pcms/field/field_layout.hpp
+class CoordinateMap;       // pcms/field/coordinate_map.hpp
+class FieldLayout;         // pcms/field/field_layout.hpp
+class DistributedGeometry; // src/pcms/geometry/distributed_geometry.hpp
 
 /// @brief Options of the containing-cell search a geometry builds.
 struct SearchOptions
@@ -233,6 +234,7 @@ protected:
 
 private:
   friend class BoundPoints;
+  friend class DistributedGeometry;
   friend struct detail::DescriptionAccess;
   friend Quadrature detail::CreateQuadrature(
     const Geometry& geometry, const detail::QuadratureRule& rule);

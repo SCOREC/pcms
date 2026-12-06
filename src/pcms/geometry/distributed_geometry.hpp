@@ -10,6 +10,7 @@
 #include <mpi.h>
 
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace pcms
@@ -96,6 +97,12 @@ public:
   /** The dimension of the entities LocateOwners returns. */
   [[nodiscard]] virtual int OwnerEntityDim() const noexcept = 0;
 
+  /** \throws pcms_error: not supported on a distributed geometry */
+  [[nodiscard]] SupportResults Neighbourhood(
+    CoordinateView<DeviceMemorySpace> coords, int site_dim,
+    const NeighbourhoodOptions& options,
+    const OwnerHints& owners = {}) const override;
+
 protected:
   /**
    * Publishes this rank's part to the routing. Collective.
@@ -118,6 +125,19 @@ protected:
 
   [[nodiscard]] std::shared_ptr<BoundPoints> BindImpl(
     const BindRequest& request) const override;
+
+  /** The local geometry's quadrature, bound here. Collective. */
+  [[nodiscard]] Quadrature CreateQuadrature(
+    const detail::QuadratureRule& rule) const override;
+
+  /** The local geometry's. */
+  [[nodiscard]] Real DomainStart(int axis) const override;
+
+  /** The local geometry's. Collective. */
+  void SumOverRanks(std::span<Real> values) const override;
+
+  /** The local geometry's. Collective. */
+  void MaxOverRanks(std::span<Real> values) const override;
 
 private:
   struct Routing;

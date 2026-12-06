@@ -134,7 +134,7 @@ class MeshFieldsFieldData
 public:
   // Owned values are the stored data. The MeshFields backend holds the values
   // of every DOF holder, owned and ghost, which its evaluator reads: it
-  // shares the owned values and gets the ghost values from Synchronize.
+  // shares the owned values and gets the ghost values from their owners.
   MeshFieldsFieldData(std::shared_ptr<const MeshFieldsAdapterLayout> layout,
                       ValueBasis basis)
     : layout_(std::move(layout)),
@@ -168,7 +168,7 @@ public:
   void SetValues(Rank2View<const T, DeviceMemorySpace> values) override
   {
     pcms::detail::CopyDeviceRank2ViewToDeviceView(owned_data_, values);
-    SetBackendFromOwned();
+    PublishOwned();
   }
 
 protected:
@@ -176,25 +176,25 @@ protected:
                  const FieldData<T>& y) override
   {
     pcms::detail::LinearSumValues(owned_data_, a, Data(x), b, Data(y));
-    SetBackendFromOwned();
+    PublishOwned();
   }
 
   void Scale(T c, const FieldData<T>& x) override
   {
     pcms::detail::ScaleValues(owned_data_, c, Data(x));
-    SetBackendFromOwned();
+    PublishOwned();
   }
 
   void Const(T c) override
   {
     pcms::detail::ConstValues(owned_data_, c);
-    SetBackendFromOwned();
+    PublishOwned();
   }
 
   void Div(const FieldData<T>& x, const FieldData<T>& y) override
   {
     pcms::detail::DivValues(owned_data_, Data(x), Data(y));
-    SetBackendFromOwned();
+    PublishOwned();
   }
 
   [[nodiscard]] T DotProdLocal(const FieldData<T>& x) const override
@@ -231,8 +231,22 @@ protected:
   }
 
 public:
-  void Synchronize() override
+  std::shared_ptr<MeshFieldBackend<T>> GetMeshFieldBackend() const
   {
+    return mesh_field_;
+  }
+
+private:
+  static const Kokkos::View<T**, DeviceMemorySpace>& Data(const FieldData<T>& x)
+  {
+    return pcms::detail::OperandOfKind<MeshFieldsFieldData>(x).owned_data_;
+  }
+
+  // Writes the owned values into the backend and fills the ghosts from their
+  // owners. Collective.
+  void PublishOwned()
+  {
+    SetBackendFromOwned();
     const int nc = layout_->GetNumComponents();
     auto& mesh = layout_->GetMesh();
     const auto nodes_per_dim = layout_->GetNodesPerDim();
@@ -253,17 +267,6 @@ public:
         Rank1View<const T, DeviceMemorySpace>(flat.data(), len),
         nodes_per_dim[dim], nc, dim);
     }
-  }
-
-  std::shared_ptr<MeshFieldBackend<T>> GetMeshFieldBackend() const
-  {
-    return mesh_field_;
-  }
-
-private:
-  static const Kokkos::View<T**, DeviceMemorySpace>& Data(const FieldData<T>& x)
-  {
-    return pcms::detail::OperandOfKind<MeshFieldsFieldData>(x).owned_data_;
   }
 
   // Writes the owned values into the backend's values with ghosts, keeping

@@ -15,7 +15,7 @@ namespace pcms::detail
 // The coefficient algebra of the solvers and projections over Fields: each
 // function checks its operands, then calls the FieldData coefficient
 // operation of the same name. They act on the owned coefficients; those that
-// write synchronize the field, and the reductions are collective over the
+// write leave every copy current, and the reductions are collective over the
 // ranks the data is partitioned over.
 
 template <typename T>
@@ -52,7 +52,6 @@ void LinearSum(T a, const Field<T>& x, T b, const Field<T>& y, Field<T>& z)
   CheckOperands(x, z, "LinearSum");
   CheckOperands(y, z, "LinearSum");
   LinearSum(a, x.GetData(), b, y.GetData(), z.GetData());
-  z.Synchronize();
 }
 
 /// @brief z = c x
@@ -61,7 +60,6 @@ void Scale(T c, const Field<T>& x, Field<T>& z)
 {
   CheckOperands(x, z, "Scale");
   Scale(c, x.GetData(), z.GetData());
-  z.Synchronize();
 }
 
 /// @brief z = c
@@ -69,7 +67,6 @@ template <typename T>
 void Const(T c, Field<T>& z)
 {
   Const(c, z.GetData());
-  z.Synchronize();
 }
 
 /// @brief z = x / y, entry by entry
@@ -79,7 +76,6 @@ void Div(const Field<T>& x, const Field<T>& y, Field<T>& z)
   CheckOperands(x, z, "Div");
   CheckOperands(y, z, "Div");
   Div(x.GetData(), y.GetData(), z.GetData());
-  z.Synchronize();
 }
 
 /// @return the sum over the owned coefficients of every rank of x_i y_i

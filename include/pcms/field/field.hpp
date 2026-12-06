@@ -71,9 +71,8 @@ public:
   // The DOF-holder accessors below read and write the values of the DOF
   // holders this rank owns, shaped [GetNumDofHolder()][component] in owned
   // order, through the data's DOFAccess, and throw if the data has none (e.g.
-  // a field of an evaluation-only source). Writes synchronize the backend's
-  // other copies and are collective; see DOFAccess. Ghost copies are brought
-  // up to date by Synchronize.
+  // a field of an evaluation-only source). Writes bring every copy the
+  // backend keeps up to date and are collective; see DOFAccess.
 
   // Copies to the host unless device memory is host memory. The returned view
   // is valid until the next call or until the field is written or destroyed.
@@ -116,11 +115,6 @@ public:
   {
     RequireDOFAccess().SetValues(v);
   }
-
-  // Bring the backend's copies of DOF holders other ranks own (e.g. Omega_h
-  // ghosts) up to date with their owners' values. Collective; a no-op for
-  // non-distributed fields.
-  void Synchronize() { data_->Synchronize(); }
 
 protected:
   Field(FieldMetadata metadata, std::shared_ptr<const FieldLayout> layout,

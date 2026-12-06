@@ -191,7 +191,8 @@ GridPointSearchVariant MakeGridSearch(Omega_h::Mesh& mesh,
 OmegaHGeometry::OmegaHGeometry(Omega_h::Mesh& mesh,
                                std::shared_ptr<const CoordinateSystem> system,
                                OmegaHGeometryOptions options)
-  : mesh_(mesh),
+  : DistributedGeometry(mesh.comm()->get_impl()),
+    mesh_(mesh),
     global_id_name_(std::move(options.global_id_name)),
     owned_mask_(std::move(options.owned_mask)),
     system_(
@@ -250,12 +251,34 @@ const GridPointSearchVariant& OmegaHGeometry::Search() const
   return *search_;
 }
 
-std::shared_ptr<BoundPoints> OmegaHGeometry::BindImpl(
+DistributedGeometry::LocalBindResult OmegaHGeometry::BindLocally(
   const BindRequest& request) const
 {
   PCMS_FUNCTION_TIMER;
-  return std::make_shared<pcms::detail::OmegaHMeshBinding>(
-    shared_from_this(), request, Search(), mesh_);
+  // a found point is inside an element, within the search tolerance
+  return {std::make_shared<pcms::detail::OmegaHMeshBinding>(
+            shared_from_this(), request, Search(), mesh_),
+          {}};
+}
+
+std::optional<DistributedGeometry::Bounds> OmegaHGeometry::LocalBounds() const
+{
+  if (mesh_.nverts() == 0) {
+    return std::nullopt;
+  }
+  Bounds bounds;
+  const auto grow = [&](const auto& box) {
+    for (int d = 0; d < mesh_.dim(); ++d) {
+      bounds.lower[d] = box.min[d] - search_options_.tolerance;
+      bounds.upper[d] = box.max[d] + search_options_.tolerance;
+    }
+  };
+  if (mesh_.dim() == 2) {
+    grow(Omega_h::find_bounding_box<2>(mesh_.coords()));
+  } else {
+    grow(Omega_h::find_bounding_box<3>(mesh_.coords()));
+  }
+  return bounds;
 }
 
 Kokkos::View<const LO*, DeviceMemorySpace> OmegaHGeometry::FindElementSeeds(

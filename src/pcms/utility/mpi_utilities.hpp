@@ -1,24 +1,21 @@
 #ifndef PCMS_UTILITY_MPI_UTILITIES_HPP
 #define PCMS_UTILITY_MPI_UTILITIES_HPP
 
+#include "pcms/utility/assert.hpp"
 #include "pcms/utility/mpi_type.hpp"
 
 #include <mpi.h>
 
 #include <cstddef>
 #include <numeric>
+#include <string>
 #include <type_traits>
 #include <vector>
 
-namespace pcms
+namespace pcms::detail
 {
 
-/**
- * The displacements matching per-rank counts, for the `v` collectives
- * (`MPI_Allgatherv`, `MPI_Alltoallv`).
- * \param counts how many entries each rank contributes, indexed by rank
- * \return the offset of each rank's block in the concatenated buffer
- */
+/// @return the offset of each rank's block for per-rank `counts`
 [[nodiscard]] inline std::vector<int> DisplacementsOf(
   const std::vector<int>& counts)
 {
@@ -29,28 +26,18 @@ namespace pcms
   return displs;
 }
 
-/**
- * Gathers one scalar from every rank, on every rank. Collective.
- * \param value the value this rank contributes
- * \return one value per rank, indexed by rank
- */
-template <typename T>
-[[nodiscard]] std::vector<T> AllGatherAllRanks(MPI_Comm comm, const T& value)
+/// @return `counts` times `factor`
+[[nodiscard]] inline std::vector<int> Scaled(const std::vector<int>& counts,
+                                             int factor)
 {
-  int size = 0;
-  MPI_Comm_size(comm, &size);
-  std::vector<T> gathered(static_cast<size_t>(size));
-  MPI_Allgather(&value, 1, utility::GetMPIType(value), gathered.data(), 1,
-                utility::GetMPIType(value), comm);
-  return gathered;
+  std::vector<int> out(counts.size());
+  for (size_t r = 0; r < counts.size(); ++r) {
+    out[r] = counts[r] * factor;
+  }
+  return out;
 }
 
-/**
- * Gathers `count` scalars from every rank, on every rank. Collective.
- * \param values the `count` values this rank contributes
- * \param count how many values each rank contributes, the same on every rank
- * \return `count` values per rank, rank-major
- */
+/// @brief Gathers `count` values from every rank, rank-major. Collective.
 template <typename T>
 [[nodiscard]] std::vector<T> AllGatherAllRanks(MPI_Comm comm, const T* values,
                                                int count)
@@ -64,39 +51,32 @@ template <typename T>
   return gathered;
 }
 
-/**
- * Gathers a varying number of scalars from every rank, on every rank.
- * Collective.
- * \param values the values this rank contributes; may be empty
- * \param counts if not null, set to the number of values each rank sent
- * \return every rank's values, concatenated in rank order
- */
+/// @brief Gathers a varying number of values from every rank, in rank order.
+///        Collective.
+/// @param counts if not null, set to the number of values of each rank
 template <typename T>
 [[nodiscard]] std::vector<T> AllGatherVAllRanks(
   MPI_Comm comm, const std::vector<T>& values,
   std::vector<int>* counts = nullptr)
 {
-  const auto per_rank =
-    AllGatherAllRanks(comm, static_cast<int>(values.size()));
+  const int count = static_cast<int>(values.size());
+  const auto per_rank = AllGatherAllRanks(comm, &count, 1);
   const auto displs = DisplacementsOf(per_rank);
   std::vector<T> gathered(
     static_cast<size_t>(std::accumulate(per_rank.begin(), per_rank.end(), 0)));
-  MPI_Allgatherv(values.data(), static_cast<int>(values.size()),
-                 utility::GetMPIType(T{}), gathered.data(), per_rank.data(),
-                 displs.data(), utility::GetMPIType(T{}), comm);
+  MPI_Allgatherv(values.data(), count, utility::GetMPIType(T{}),
+                 gathered.data(), per_rank.data(), displs.data(),
+                 utility::GetMPIType(T{}), comm);
   if (counts != nullptr) {
     *counts = per_rank;
   }
   return gathered;
 }
 
-/**
- * Sends `send_counts[r]` records to each rank `r` and receives
- * `recv_counts[r]` from it, when both sides already know the counts.
- * Collective.
- * \param send the records to send, grouped by destination rank in rank order
- * \return the records received, grouped by source rank in rank order
- */
+/// @brief Sends `send_counts[r]` records to each rank r and receives
+///        `recv_counts[r]` from it. Collective.
+/// @param send the records, grouped by destination rank in rank order
+/// @return the records received, grouped by source rank in rank order
 template <typename Rec>
 [[nodiscard]] std::vector<Rec> ExchangeRecordsWithKnownCounts(
   MPI_Comm comm, const std::vector<int>& send_counts,
@@ -104,18 +84,10 @@ template <typename Rec>
 {
   static_assert(std::is_trivially_copyable_v<Rec>,
                 "ExchangeRecords sends records as raw bytes");
-  const auto to_bytes = [](const std::vector<int>& counts) {
-    std::vector<int> bytes(counts.size());
-    for (size_t r = 0; r < counts.size(); ++r) {
-      bytes[r] = counts[r] * static_cast<int>(sizeof(Rec));
-    }
-    return bytes;
-  };
-  const auto send_bytes = to_bytes(send_counts);
-  const auto recv_bytes = to_bytes(recv_counts);
+  const auto send_bytes = Scaled(send_counts, static_cast<int>(sizeof(Rec)));
+  const auto recv_bytes = Scaled(recv_counts, static_cast<int>(sizeof(Rec)));
   const auto send_displs = DisplacementsOf(send_bytes);
   const auto recv_displs = DisplacementsOf(recv_bytes);
-
   std::vector<Rec> recv(static_cast<size_t>(
     std::accumulate(recv_counts.begin(), recv_counts.end(), 0)));
   MPI_Alltoallv(send.data(), send_bytes.data(), send_displs.data(), MPI_BYTE,
@@ -124,11 +96,9 @@ template <typename Rec>
   return recv;
 }
 
-/**
- * As ExchangeRecordsWithKnownCounts, first telling each rank how many records
- * to expect. Collective.
- * \param recv_counts set to the number of records received from each rank
- */
+/// @brief ExchangeRecordsWithKnownCounts, telling each rank first how many
+///        records to expect. Collective.
+/// @param recv_counts set to the number of records from each rank
 template <typename Rec>
 [[nodiscard]] std::vector<Rec> ExchangeRecords(
   MPI_Comm comm, const std::vector<int>& send_counts,
@@ -140,6 +110,20 @@ template <typename Rec>
   return ExchangeRecordsWithKnownCounts(comm, send_counts, send, recv_counts);
 }
 
-} // namespace pcms
+/// @brief Throws on every rank if `error` is not empty on some rank.
+///        Collective.
+inline void ThrowIfAnyRankFailed(MPI_Comm comm, const std::string& context,
+                                 const std::string& error)
+{
+  const int local = error.empty() ? 0 : 1;
+  int failed = 0;
+  MPI_Allreduce(&local, &failed, 1, MPI_INT, MPI_MAX, comm);
+  if (failed != 0) {
+    throw pcms_error(context + ": " +
+                     (error.empty() ? "failed on another rank" : error));
+  }
+}
+
+} // namespace pcms::detail
 
 #endif // PCMS_UTILITY_MPI_UTILITIES_HPP

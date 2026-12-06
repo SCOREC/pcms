@@ -72,6 +72,7 @@ private:
     }
     detail::CheckCopyCompatible(source, target);
     target.SetDOFHolderData(source.GetDOFHolderData());
+    target.Synchronize();
   }
 
   // `values` re-expressed in `declared` at the DOF holders, into converted_

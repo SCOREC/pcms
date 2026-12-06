@@ -15,14 +15,14 @@ set(
         bound_points.cpp
         distributed_geometry.cpp
         distributed_geometry.hpp
-        distributed_binding.hpp
-        distributed_routing_plan.hpp
-        owner_routing.hpp
         # Geometry::Bind binds coordinate maps; the map sits below the geometry
         # (its header stays in pcms/field), so it is compiled here
         ../field/coordinate_map.cpp
         ../field/value_transform.cpp
         ../field/units.cpp
+        # the evaluators of distributed bound points, which
+        # PointEvaluatorFactory::CreatePointEvaluator creates
+        ../field/distributed_point_evaluator.cpp
 )
 add_library(pcms_geometry ${PCMS_GEOMETRY_SOURCES})
 add_library(pcms::geometry ALIAS pcms_geometry)
@@ -47,8 +47,8 @@ target_link_libraries(
 if(PCMS_ENABLE_UNITS)
   target_link_libraries(pcms_geometry PRIVATE units::units)
 endif()
-# the distributed geometry exchanges points over MPI
-target_link_libraries(pcms_geometry PUBLIC MPI::MPI_CXX)
+# the distributed geometry routes points over MPI
+target_link_libraries(pcms_geometry PRIVATE MPI::MPI_CXX)
 # Omega_h is used by the implementation only (no public header includes it)
 if(PCMS_ENABLE_OMEGA_H)
   target_link_libraries(pcms_geometry PRIVATE Omega_h::omega_h)

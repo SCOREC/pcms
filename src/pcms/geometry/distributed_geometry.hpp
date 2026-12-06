@@ -1,6 +1,8 @@
 #ifndef PCMS_GEOMETRY_DISTRIBUTED_GEOMETRY_HPP
 #define PCMS_GEOMETRY_DISTRIBUTED_GEOMETRY_HPP
 
+// Private: geometries partitioned over ranks and their routed bound points.
+
 #include "pcms/geometry/bound_points.hpp"
 #include "pcms/geometry/geometry.hpp"
 #include "pcms/utility/memory_spaces.hpp"
@@ -9,150 +11,156 @@
 #include <Kokkos_Core.hpp>
 #include <mpi.h>
 
+#include <array>
 #include <memory>
-#include <span>
+#include <optional>
 #include <vector>
 
 namespace pcms
 {
 
-/** Where a query point lies in a partitioned domain. */
-struct PointOwner
-{
-  /** The rank that answers for the point, -1 if no rank contains it. */
-  int rank = -1;
-  /**
-   * The entity of `rank`'s local geometry containing the point, in that
-   * rank's numbering, or -1 if unknown.
-   */
-  LO entity = -1;
-};
-
-/** This rank's part of a partitioned domain, as routing points needs it. */
-struct LocalPartition
-{
-  /** The spatial dimension, 2 or 3. */
-  int dim = 0;
-  /**
-   * Lower and upper corners of a box containing this rank's part, `dim`
-   * entries each; both empty when the rank holds nothing.
-   */
-  std::vector<Real> lower;
-  std::vector<Real> upper;
-  /** Entities this rank owns; summed over ranks, it sizes the routing grid. */
-  GO num_owned_entities = 0;
-  /** How far outside its part this rank's search still accepts a point. */
-  Real tolerance = 0;
-};
-
-/**
- * \brief The geometry of a partitioned domain: binds query points anywhere in
- * the whole decomposition, not only in this rank's part.
- *
- * Wraps the geometry of this rank's part. A kind of partition supplies only
- * what this rank owns (LocateOwnedEntities); finding the owner of a point on
- * another rank is done here. Its Bind is collective: every rank calls it, with
- * its own points (possibly none).
- *
- * Fields are evaluated over it by wrapping the evaluator source of a space on
- * the local geometry, see CreateDistributedEvaluator.
- */
+/// @brief A geometry whose entities are partitioned over the ranks of a
+///        communicator. Bind locates the points over the whole decomposition
+///        and is collective, unless the hints name this geometry: then the
+///        points are bound on this rank's part only, as on one rank.
 class DistributedGeometry : public Geometry
 {
 public:
-  [[nodiscard]] const std::shared_ptr<const CoordinateSystem>&
-  GetCoordinateSystem() const noexcept override
+  /// A bind on this rank's part.
+  struct LocalBindResult
   {
-    return local_->GetCoordinateSystem();
+    std::shared_ptr<BoundPoints> bound;
+    /// per point, whether it lies strictly inside this rank's part, not only
+    /// within the tolerance of the search; empty if every found point does
+    Kokkos::View<const bool*, DeviceMemorySpace> strictly_inside;
+  };
+
+  /// An axis-aligned box, the first dimension entries of each corner used.
+  struct Bounds
+  {
+    std::array<Real, 3> lower{};
+    std::array<Real, 3> upper{};
+  };
+
+  /// @return whether `owners` names this geometry, one entity per point (also
+  ///         for no points)
+  [[nodiscard]] bool TakesHints(const OwnerHints& owners,
+                                LO num_points) const noexcept override
+  {
+    return owners.geometry.get() == this &&
+           static_cast<LO>(owners.entities.extent(0)) == num_points;
   }
 
-  /** The geometry of this rank's part. */
-  [[nodiscard]] const std::shared_ptr<const Geometry>& GetLocalGeometry()
+  /// @return whether a rebind of `bound`, bound on this geometry, routes the
+  ///         points: on several ranks, unless `bound` is a DistributedBinding
+  [[nodiscard]] bool RoutesRebind(const BoundPoints& bound) const;
+
+protected:
+  explicit DistributedGeometry(MPI_Comm comm) : comm_(comm) {}
+
+  /// @brief The kind's bind of `request` on this rank's part. Not collective.
+  [[nodiscard]] virtual LocalBindResult BindLocally(
+    const BindRequest& request) const = 0;
+
+  /// @return a box containing every point BindLocally finds, or none if this
+  ///         rank holds nothing
+  [[nodiscard]] virtual std::optional<Bounds> LocalBounds() const = 0;
+
+private:
+  friend class DistributedBinding;
+
+  [[nodiscard]] std::shared_ptr<BoundPoints> BindImpl(
+    const BindRequest& request) const final;
+
+  MPI_Comm comm_;
+};
+
+/// @brief Bound points of a DistributedGeometry with points another rank
+///        answers for.
+///
+/// Holds a local bind of every query point and a local bind of the points
+/// other ranks sent here, and which rows the ranks exchange. A point lying
+/// strictly inside this rank's part is answered here; any other point by the
+/// lowest rank it lies strictly inside, else by the lowest rank that finds it
+/// within its tolerance, else here if this rank does. Rebind routes the new
+/// points again (collective).
+class DistributedBinding final : public BoundPoints
+{
+public:
+  /// Collective.
+  DistributedBinding(std::shared_ptr<const DistributedGeometry> geometry,
+                     const BindRequest& request,
+                     DistributedGeometry::LocalBindResult local);
+
+  [[nodiscard]] MPI_Comm GetComm() const noexcept { return geometry_.comm_; }
+
+  /// @return whether some rank answers for points of another: evaluation is
+  ///         then collective
+  [[nodiscard]] bool Routed() const noexcept { return routed_; }
+
+  /// @return the local bind of every query point, in their order
+  [[nodiscard]] const std::shared_ptr<const BoundPoints>& LocalBound()
     const noexcept
   {
     return local_;
   }
 
-  /** The communicator of the partition. */
-  [[nodiscard]] MPI_Comm GetComm() const noexcept { return comm_; }
-
-  /** Hints naming the local geometry: its entities are the ones bound. */
-  [[nodiscard]] bool TakesHints(const OwnerHints& owners,
-                                LO num_points) const noexcept override
+  /// @return the local bind of the points other ranks sent, grouped by rank
+  [[nodiscard]] const std::shared_ptr<const BoundPoints>& IncomingBound()
+    const noexcept
   {
-    return owners.Names(*local_, num_points);
+    return incoming_;
   }
 
-  /**
-   * The owner of each of `points` (one row per point, in the local
-   * geometry's coordinate system). Collective.
-   * \param owners claimed owners of `points` naming the local geometry, or
-   *        empty; a kind may start its search from them (verified)
-   * \return one owner per point
-   */
-  [[nodiscard]] std::vector<PointOwner> LocateOwners(
-    Kokkos::View<const Real**, DeviceMemorySpace> points,
-    const OwnerHints& owners) const;
+  /// @return the query points another rank answers for, grouped by that rank
+  [[nodiscard]] Kokkos::View<const LO*, DeviceMemorySpace> RemoteRows()
+    const noexcept
+  {
+    return remote_rows_;
+  }
 
-  /** The dimension of the entities LocateOwners returns. */
-  [[nodiscard]] virtual int OwnerEntityDim() const noexcept = 0;
+  /// @return per rank, how many of RemoteRows() it answers for
+  [[nodiscard]] const std::vector<int>& RemoteCounts() const noexcept
+  {
+    return remote_counts_;
+  }
 
-  /** \throws pcms_error: not supported on a distributed geometry */
-  [[nodiscard]] SupportResults Neighbourhood(
-    CoordinateView<DeviceMemorySpace> coords, int site_dim,
-    const NeighbourhoodOptions& options,
-    const OwnerHints& owners = {}) const override;
+  /// @return the rows of IncomingBound() this rank answers for, grouped by
+  ///         the rank that sent them
+  [[nodiscard]] Kokkos::View<const LO*, DeviceMemorySpace> AcceptedRows()
+    const noexcept
+  {
+    return accepted_rows_;
+  }
+
+  /// @return per rank, how many of AcceptedRows() it sent
+  [[nodiscard]] const std::vector<int>& AcceptedCounts() const noexcept
+  {
+    return accepted_counts_;
+  }
 
 protected:
-  /**
-   * Publishes this rank's part to the routing. Collective.
-   * \param grid_divisions cells per axis of the routing grid, 0 for about one
-   *        owned entity per cell; the same on every rank
-   * \throws pcms_error if `local` is null or `partition.dim` is not 2 or 3
-   * \throws std::invalid_argument if `grid_divisions` differs between ranks
-   */
-  DistributedGeometry(std::shared_ptr<const Geometry> local, MPI_Comm comm,
-                      const LocalPartition& partition, LO grid_divisions = 0);
-
-  /**
-   * Per point, the entity of dimension OwnerEntityDim() this rank owns that
-   * contains it, or -1. Not collective.
-   * \param owners claimed owners naming the local geometry, or empty
-   */
-  [[nodiscard]] virtual std::vector<LO> LocateOwnedEntities(
-    Kokkos::View<const Real**, DeviceMemorySpace> points,
-    const OwnerHints& owners) const = 0;
-
-  [[nodiscard]] std::shared_ptr<BoundPoints> BindImpl(
-    const BindRequest& request) const override;
-
-  /** The local geometry's quadrature, bound here. Collective. */
-  [[nodiscard]] Quadrature CreateQuadrature(
-    const detail::QuadratureRule& rule) const override;
-
-  /** The local geometry's. */
-  [[nodiscard]] Real DomainStart(int axis) const override;
-
-  /** The local geometry's. Collective. */
-  void SumOverRanks(std::span<Real> values) const override;
-
-  /** The local geometry's. Collective. */
-  void MaxOverRanks(std::span<Real> values) const override;
+  void RebindImpl() override;
 
 private:
-  struct Routing;
+  // routes the points `local` does not find strictly inside, if `routed`
+  void Route(DistributedGeometry::LocalBindResult local, bool routed);
 
-  std::shared_ptr<const Geometry> local_;
-  MPI_Comm comm_;
-  std::shared_ptr<const Routing> routing_;
+  const DistributedGeometry& geometry_;
+  bool routed_ = false;
+  std::shared_ptr<const BoundPoints> local_;
+  std::shared_ptr<const BoundPoints> incoming_;
+  Kokkos::View<LO*, DeviceMemorySpace> remote_rows_;
+  std::vector<int> remote_counts_;
+  Kokkos::View<LO*, DeviceMemorySpace> accepted_rows_;
+  std::vector<int> accepted_counts_;
 };
 
 namespace detail
 {
 
-// The local geometry `geometry` wraps if it is distributed, else `geometry`.
-[[nodiscard]] std::shared_ptr<const Geometry> UnwrapIfDistributed(
-  std::shared_ptr<const Geometry> geometry);
+/// @return whether Geometry::Rebind may reuse `bound` in place
+[[nodiscard]] bool RebindsInPlace(const BoundPoints& bound);
 
 } // namespace detail
 

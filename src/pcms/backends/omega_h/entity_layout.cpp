@@ -1,5 +1,4 @@
 #include "pcms/backends/omega_h/entity_layout.hpp"
-#include "pcms/geometry/distributed_geometry.hpp"
 
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/mesh_geometry.hpp"
@@ -51,8 +50,8 @@ const OmegaHGeometry& OmegaHGeometryOf(
   if (geometry == nullptr) {
     throw pcms_error("OmegaHEntityLayout: the geometry must not be null");
   }
-  const auto* mesh_geometry = dynamic_cast<const OmegaHGeometry*>(
-    pcms::detail::UnwrapIfDistributed(geometry).get());
+  const auto* mesh_geometry =
+    dynamic_cast<const OmegaHGeometry*>(geometry.get());
   if (mesh_geometry == nullptr) {
     throw pcms_error(
       "OmegaHEntityLayout: the geometry must be an Omega_h geometry");
@@ -83,7 +82,7 @@ OmegaHEntityLayout::OmegaHEntityLayout(std::shared_ptr<const Geometry> geometry,
     owned_(detail::OwnedEntityFlags(OmegaHGeometryOf(geometry), entity_dim))
 {
   SetCoordinateSystem(geometry->GetCoordinateSystem());
-  SetGeometry(pcms::detail::UnwrapIfDistributed(std::move(geometry)));
+  SetGeometry(std::move(geometry));
   PCMS_ALWAYS_ASSERT(entity_dim_ >= 0 && entity_dim_ <= dimension_);
 
   BuildOwnedViews();

@@ -1,6 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
-#include <pcms/backends/omega_h/distributed_omega_h_geometry.hpp>
 #include <pcms/backends/omega_h/point_search.hpp>
 #include <pcms/localization/candidate_map.hpp>
 #include "pcms/localization/candidate_map_reference.hpp"
@@ -1736,50 +1735,6 @@ TEST_CASE("ghost-free search localizes every element centroid")
   for (Omega_h::LO i = 0; i < n_elems; ++i) {
     REQUIRE(owners_h(i) == i);
   }
-}
-
-// A distributed Omega_h geometry answers for a point only when this rank owns
-// the element the local search reports. On a mesh with no ghost layer every
-// local element is owned, so every located point is answerable here -- the
-// baseline the multi-rank test builds on.
-TEST_CASE("distributed Omega_h geometry locates owned elements locally")
-{
-  auto lib = Omega_h::Library{};
-  auto world = lib.world();
-  auto mesh =
-    Omega_h::build_box(world, OMEGA_H_SIMPLEX, 1, 1, 0, 4, 4, 0, false);
-  REQUIRE(mesh.nghost_layers() == 0);
-  const auto geometry = pcms::test::MakeOmegaHGeometry(mesh);
-
-  // Query the centroid of every element plus one point outside the domain.
-  const auto n_elems = mesh.nelems();
-  const auto centroids =
-    Omega_h::HostRead<Omega_h::Real>(pcms::get_entity_centroids(mesh, 2));
-  Kokkos::View<pcms::Real**> points("query points", n_elems + 1, 2);
-  auto points_h = Kokkos::create_mirror_view(points);
-  for (Omega_h::LO i = 0; i < n_elems; ++i) {
-    points_h(i, 0) = centroids[i * 2 + 0];
-    points_h(i, 1) = centroids[i * 2 + 1];
-  }
-  points_h(n_elems, 0) = 2.0;
-  points_h(n_elems, 1) = 2.0;
-  Kokkos::deep_copy(points, points_h);
-
-  const auto owned =
-    pcms::omega_h::detail::LocateOwnedElements(*geometry, points);
-  REQUIRE(owned.size() == static_cast<size_t>(n_elems + 1));
-  // An element centroid lies strictly inside its element.
-  for (Omega_h::LO i = 0; i < n_elems; ++i) {
-    REQUIRE(owned[static_cast<size_t>(i)] == i);
-  }
-  REQUIRE(owned[static_cast<size_t>(n_elems)] == -1);
-
-  // the part the routing publishes: the mesh's box and every element
-  const auto partition = pcms::omega_h::detail::PartitionOf(*geometry);
-  REQUIRE(partition.dim == 2);
-  REQUIRE(partition.num_owned_entities == n_elems);
-  REQUIRE(partition.lower == std::vector<pcms::Real>{0.0, 0.0});
-  REQUIRE(partition.upper == std::vector<pcms::Real>{1.0, 1.0});
 }
 
 // The 3D search takes a division count per axis. Unequal counts must locate

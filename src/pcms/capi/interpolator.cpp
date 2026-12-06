@@ -7,7 +7,6 @@
 #include <pcms/backends/point_cloud/geometry.hpp>
 #include <pcms/field/function_spaces.hpp>
 #include <pcms/field/point_evaluator.hpp>
-#include <pcms/geometry/distributed_geometry.hpp>
 #include <pcms/backends/omega_h/entity_layout.hpp>
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/utility/arrays.hpp>
@@ -64,8 +63,8 @@ PcmsInterpolatorHandle pcms_create_interpolator(PcmsOmegaHMeshHandle oh_mesh,
   auto& mesh = *reinterpret_cast<Omega_h::Mesh*>(oh_mesh.mesh_handle);
   OMEGA_H_CHECK_PRINTF(
     mesh.dim() == 2, "Only 2D meshes are supported but found %d\n", mesh.dim());
-  const auto mesh_geometry = pcms::detail::UnwrapIfDistributed(
-    pcms::CreateGeometry(mesh, pcms::csys::CreateCartesian(2)));
+  const auto mesh_geometry =
+    pcms::CreateGeometry(mesh, pcms::csys::CreateCartesian(2));
   auto space =
     pcms::CreatePolynomialReconstructionSpace(pcms::point_cloud::CreateGeometry(
       std::make_shared<pcms::OmegaHEntityLayout>(mesh_geometry, pcms::Face, 1),

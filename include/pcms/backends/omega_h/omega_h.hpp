@@ -34,9 +34,10 @@ namespace pcms::omega_h
 ///
 /// On a mesh partitioned over ranks (its communicator has more than one rank)
 /// the geometry covers the whole decomposition: it binds query points
-/// anywhere in it, and fields of its spaces are evaluated there. Then this,
-/// Bind and evaluation are collective: every rank calls them, with its own
-/// points (possibly none).
+/// anywhere in it, and fields of its spaces are evaluated there, from
+/// synchronized ghost values. Then Bind and evaluation are collective: every
+/// rank calls them, with its own points (possibly none); a Bind with owner
+/// hints of this geometry binds on this rank's part only.
 /// @param mesh the mesh; must outlive the geometry and everything created
 ///        from it
 /// @param system the mesh's coordinate system, or null for Cartesian

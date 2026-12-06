@@ -1,8 +1,7 @@
 #ifndef PCMS_TEST_DISTRIBUTED_TEST_UTILS_HPP
 #define PCMS_TEST_DISTRIBUTED_TEST_UTILS_HPP
 
-// Shared helpers for the MPI tests of distributed fields, search and
-// evaluation.
+// Shared helpers for the MPI tests of distributed fields and evaluation.
 //
 // These tests run under mpirun without Catch2, so a failed check aborts every
 // rank: a rank that just returned would leave the others blocked in the next
@@ -13,6 +12,7 @@
 #include <Kokkos_Core.hpp>
 #include <Omega_h_build.hpp>
 #include <Omega_h_mesh.hpp>
+#include <Omega_h_remotes.hpp>
 
 #include "pcms/configuration.hpp"
 #include "pcms/backends/omega_h/field_data.hpp"
@@ -25,18 +25,13 @@
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/value_view.hpp"
 #include "pcms/transfer/interpolator.hpp"
-#include "pcms/backends/omega_h/point_search.hpp"
 #include "pcms/utility/mesh_geometry.hpp"
 #include "pcms/utility/mpi_utilities.hpp"
 
-#include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
 #include <stdexcept>
-#include <string>
 #include <type_traits>
-#include <variant>
 #include <vector>
 
 namespace distributed_test
@@ -67,51 +62,16 @@ inline void require(bool condition, const char* message)
   std::abort(); // MPI_Abort does not return, but is not declared noreturn
 }
 
-// Abort unless every rank holds the same integer value.
-inline void require_same_on_all_ranks(Omega_h::CommPtr comm, LO value,
-                                      const char* message)
-{
-  const auto gathered = pcms::AllGatherAllRanks(comm->get_impl(), value);
-  for (size_t i = 0; i < gathered.size(); ++i) {
-    if (gathered[i] != gathered[0]) {
-      std::fprintf(
-        stderr, "[rank %d] %s: rank %zu holds %lld, rank 0 holds %lld\n",
-        comm->rank(), message, i, static_cast<long long>(gathered[i]),
-        static_cast<long long>(gathered[0]));
-      MPI_Abort(MPI_COMM_WORLD, 1);
-    }
-  }
-}
-
-// Abort unless every rank holds the same real value, to `tolerance`.
-inline void require_same_real_on_all_ranks(Omega_h::CommPtr comm, Real value,
-                                           Real tolerance, const char* message)
-{
-  const auto gathered = pcms::AllGatherAllRanks(comm->get_impl(), value);
-  for (size_t i = 0; i < gathered.size(); ++i) {
-    if (std::fabs(gathered[i] - gathered[0]) > tolerance) {
-      std::fprintf(stderr,
-                   "[rank %d] %s: rank %zu holds %.17g, rank 0 holds %.17g\n",
-                   comm->rank(), message, i, gathered[i], gathered[0]);
-      MPI_Abort(MPI_COMM_WORLD, 1);
-    }
-  }
-}
-
 // The unit square (2D) or cube (3D) as a simplex mesh, partitioned over
 // `world` with one ghost layer. The resolution grows with the rank count so
-// every rank holds some elements.
-//
-// `world` must have a power-of-two size: `Omega_h::build_box` partitions by
-// recursive bisection. A debug Omega_h asserts on any other size; a release
-// one silently produces a broken partition.
+// every rank holds some elements. `world` must have a power-of-two size:
+// `Omega_h::build_box` partitions by recursive bisection.
 template <int Dim>
 Omega_h::Mesh BuildGhostedBox(Omega_h::CommPtr world)
 {
   const int size = world->size();
   require(size > 0 && (size & (size - 1)) == 0,
-          "BuildGhostedBox needs a power-of-two rank count (Omega_h::build_box "
-          "partitions by recursive bisection)");
+          "BuildGhostedBox needs a power-of-two rank count");
   const LO n = (Dim == 2 ? 4 : 2) * world->size();
   const Real z = Dim == 2 ? 0.0 : 1.0;
   const LO nz = Dim == 2 ? 0 : n;
@@ -121,36 +81,50 @@ Omega_h::Mesh BuildGhostedBox(Omega_h::CommPtr world)
   return mesh;
 }
 
-// Points gathered from every rank onto every rank, in a deterministic order
-// (contributing rank, then local index).
+// The unit square as an n x n simplex mesh, split into blocks of consecutive
+// elements over the first `num_parts` ranks of `library`'s world; the other
+// ranks hold nothing.
+inline Omega_h::Mesh BuildSquareOnSomeRanks(Omega_h::Library& library, LO n,
+                                            int num_parts)
+{
+  const auto world = library.world();
+  Omega_h::Mesh mesh(&library);
+  if (world->rank() == 0) {
+    mesh = Omega_h::build_box(library.self(), OMEGA_H_SIMPLEX, 1.0, 1.0, 0.0, n,
+                              n, 0);
+  }
+  mesh.set_comm(world);
+  LO total = mesh.nelems();
+  world->bcast(total);
+  const int rank = world->rank();
+  const LO begin = rank < num_parts ? rank * total / num_parts : 0;
+  const LO end = rank < num_parts ? (rank + 1) * total / num_parts : 0;
+  // the elements this rank will own, by their current rank (0) and index
+  Omega_h::Remotes owners(Omega_h::Write<Omega_h::I32>(end - begin, 0),
+                          Omega_h::Write<Omega_h::LO>(end - begin, begin, 1));
+  mesh.migrate(owners);
+  return mesh;
+}
+
+// Points gathered from every rank onto every rank, in rank order.
 struct GatheredPoints
 {
-  std::vector<Real> coords;        // [total * dim], interleaved
-  std::vector<int> contributor;    // [total], the rank each point came from
-  std::vector<pcms::GO> global_id; // [total], when gathered per element
-  std::vector<LO> local_id; // [total], its element on the contributor, ditto
+  std::vector<Real> coords; // [total * dim], interleaved
   int total = 0;
 };
 
-// Gather `local` (interleaved, `dim` values per point) from every rank.
+// `local` (interleaved, `dim` values per point) gathered from every rank.
 inline GatheredPoints GatherGlobalPoints(Omega_h::Mesh& mesh,
                                          const std::vector<Real>& local,
                                          int dim)
 {
   GatheredPoints out;
-  std::vector<int> value_counts;
-  out.coords =
-    pcms::AllGatherVAllRanks(mesh.comm()->get_impl(), local, &value_counts);
+  out.coords = pcms::detail::AllGatherVAllRanks(mesh.comm()->get_impl(), local);
   out.total = static_cast<int>(out.coords.size()) / dim;
-  for (size_t r = 0; r < value_counts.size(); ++r) {
-    out.contributor.insert(out.contributor.end(),
-                           static_cast<size_t>(value_counts[r] / dim),
-                           static_cast<int>(r));
-  }
   return out;
 }
 
-// Every owned element centroid in the decomposition, with its global id.
+// Every owned element centroid in the decomposition.
 inline GatheredPoints GatherOwnedCentroids(Omega_h::Mesh& mesh)
 {
   const auto dim = mesh.dim();
@@ -158,12 +132,6 @@ inline GatheredPoints GatherOwnedCentroids(Omega_h::Mesh& mesh)
   const auto centroids =
     Omega_h::HostRead<Real>(pcms::utility::get_entity_centroids(mesh, dim));
   std::vector<Real> local;
-  std::vector<pcms::GO> local_globals;
-  std::vector<LO> local_ids;
-  const bool has_globals = mesh.has_tag(dim, "global");
-  const auto globals = has_globals
-                         ? Omega_h::HostRead<pcms::GO>(mesh.globals(dim))
-                         : Omega_h::HostRead<pcms::GO>();
   for (LO e = 0; e < mesh.nelems(); ++e) {
     if (owned[e] == 0) {
       continue;
@@ -171,18 +139,8 @@ inline GatheredPoints GatherOwnedCentroids(Omega_h::Mesh& mesh)
     for (int d = 0; d < dim; ++d) {
       local.push_back(centroids[e * dim + d]);
     }
-    local_ids.push_back(e);
-    if (has_globals) {
-      local_globals.push_back(globals[e]);
-    }
   }
-  auto out = GatherGlobalPoints(mesh, local, dim);
-  out.local_id = pcms::AllGatherVAllRanks(mesh.comm()->get_impl(), local_ids);
-  if (has_globals) {
-    out.global_id =
-      pcms::AllGatherVAllRanks(mesh.comm()->get_impl(), local_globals);
-  }
-  return out;
+  return GatherGlobalPoints(mesh, local, dim);
 }
 
 // Every vertex of every owned element, so the points land on the faces and
@@ -206,22 +164,6 @@ inline GatheredPoints GatherOwnedElementVertices(Omega_h::Mesh& mesh)
     }
   }
   return GatherGlobalPoints(mesh, local, dim);
-}
-
-// Interleaved coordinates as a device point view, `[n][Dim]`.
-template <int Dim>
-Kokkos::View<Real* [Dim]> ToPointView(const std::vector<Real>& interleaved,
-                                      const char* label = "points") {
-  const auto n = static_cast<LO>(interleaved.size() / Dim);
-  Kokkos::View<Real* [Dim]> points(std::string(label), n);
-  auto points_h = Kokkos::create_mirror_view(points);
-  for (LO i = 0; i < n; ++i) {
-    for (int d = 0; d < Dim; ++d) {
-      points_h(i, d) = interleaved[static_cast<size_t>(i) * Dim + d];
-    }
-  }
-  Kokkos::deep_copy(points, points_h);
-  return points;
 }
 
 /// `values` tagged with `field`'s stored value basis: what a field's checked

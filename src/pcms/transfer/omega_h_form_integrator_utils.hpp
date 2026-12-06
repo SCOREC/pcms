@@ -5,7 +5,6 @@
 #include "pcms/backends/omega_h/omega_h_geometry.hpp"
 #include "pcms/field/function_space.hpp"
 #include "pcms/backends/omega_h/lagrange_layout.hpp"
-#include "pcms/geometry/distributed_geometry.hpp"
 #include "pcms/geometry/geometry.hpp"
 #include "pcms/backends/omega_h/mesh_intersection.hpp"
 #include "pcms/backends/omega_h/simplex_quadrature.hpp"
@@ -44,7 +43,7 @@ inline OmegaHLagrangeSpace ResolveOmegaHLagrangeSpace(
     throw pcms_error(prefix + "space must use OmegaHLagrangeLayout");
   }
   auto geometry = std::dynamic_pointer_cast<const omega_h::OmegaHGeometry>(
-    pcms::detail::UnwrapIfDistributed(space.GetGeometry()));
+    space.GetGeometry());
   if (geometry == nullptr || &geometry->GetMesh() != &layout->GetMesh()) {
     throw pcms_error(prefix +
                      "space must be on the Omega_h geometry of its layout's "

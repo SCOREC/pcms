@@ -4,6 +4,7 @@
 // Private: the Omega_h geometry class, its binding and search helpers.
 
 #include "pcms/backends/omega_h/geometry.hpp"
+#include "pcms/geometry/distributed_geometry.hpp"
 #include "pcms/geometry/geometry.hpp"
 #include "pcms/backends/omega_h/point_search.hpp"
 #include "pcms/utility/memory_spaces.hpp"
@@ -293,7 +294,7 @@ namespace pcms::omega_h
 /// bind: create one geometry per mesh and share it, so that every layout and
 /// space on the mesh is on the same entities. Create it with
 /// CreateGeometry.
-class OmegaHGeometry final : public Geometry
+class OmegaHGeometry final : public DistributedGeometry
 {
 public:
   /// Own it by std::shared_ptr, as CreateGeometry
@@ -360,18 +361,14 @@ public:
     const NeighbourhoodOptions& options,
     const OwnerHints& owners = {}) const override;
 
-  /// The containing-element search, built on first use.
-  const GridPointSearchVariant& Search() const;
-
-  /// @return the options of the containing-element search
-  [[nodiscard]] const SearchOptions& GetSearchOptions() const noexcept
-  {
-    return search_options_;
-  }
-
 protected:
-  [[nodiscard]] std::shared_ptr<BoundPoints> BindImpl(
+  /// @brief The search over this rank's part; every found point is strictly
+  ///        inside it.
+  [[nodiscard]] LocalBindResult BindLocally(
     const BindRequest& request) const override;
+
+  /// @return the box of the vertices, grown by the search tolerance
+  [[nodiscard]] std::optional<Bounds> LocalBounds() const override;
 
   /// @brief Quadrature over the elements: MeshFields' reference rule of the
   ///        order (Gauss) or uniform random samples on each element.
@@ -390,6 +387,9 @@ protected:
   void MaxOverRanks(std::span<Real> values) const override;
 
 private:
+  /// The containing-element search, built on first use.
+  const GridPointSearchVariant& Search() const;
+
   // The library must outlive the mesh and the cached search data.
   std::shared_ptr<Omega_h::Library> library_owner_;
   std::shared_ptr<Omega_h::Mesh> mesh_owner_;

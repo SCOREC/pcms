@@ -60,9 +60,8 @@ inline std::string NextOmegaHFieldDataTagName()
 // It creates a tag of its own on the mesh, named by
 // detail::NextOmegaHFieldDataTagName(), and removes it on destruction, so the
 // mesh must outlive it.
-// SetValues replaces the tag with the owned values (ghosts zero, local to this
-// rank); Synchronize (collective) fills the ghosts from their owners. Ghost
-// values are correct only after Synchronize.
+// SetValues (collective) replaces the tag with the owned values and fills the
+// ghosts from their owners.
 template <typename T>
 class OmegaHFieldData
   : public FieldData<T>
@@ -130,6 +129,7 @@ public:
   {
     pcms::detail::CopyDeviceRank2ViewToDeviceView(device_data_, values);
     SetTagFromOwned();
+    Synchronize();
   }
 
 protected:
@@ -233,8 +233,7 @@ public:
 
   // Name of the Omega_h tag holding the values of every DOF holder, owned and
   // ghost, on entity dimension layout.GetDOFHolderEntityDim() (one value per
-  // component per entity). Its owned entries
-  // are always current; its ghost entries are correct only after Synchronize.
+  // component per entity).
   [[nodiscard]] const std::string& GetTagName() const noexcept
   {
     return tag_name_;

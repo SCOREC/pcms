@@ -319,7 +319,6 @@ public:
       Check(VecRestoreArrayReadAndMemType(solution_.get(), &result_array));
     }
     solution.SetDOFHolderDataUnchecked(MakeConstRank2View(x));
-    solution.Synchronize();
   }
 
 private:

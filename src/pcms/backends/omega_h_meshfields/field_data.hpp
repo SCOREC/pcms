@@ -134,7 +134,7 @@ class MeshFieldsFieldData
 public:
   // Owned values are the stored data. The MeshFields backend holds the values
   // of every DOF holder, owned and ghost, which its evaluator reads: it
-  // shares the owned values and gets the ghost values from Synchronize.
+  // shares the owned values and gets the ghost values from their owners.
   MeshFieldsFieldData(std::shared_ptr<const MeshFieldsAdapterLayout> layout,
                       ValueBasis basis)
     : layout_(std::move(layout)),
@@ -169,6 +169,7 @@ public:
   {
     pcms::detail::CopyDeviceRank2ViewToDeviceView(owned_data_, values);
     SetBackendFromOwned();
+    Synchronize();
   }
 
 protected:

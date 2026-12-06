@@ -158,7 +158,6 @@ public:
     }
     ApplyTranspose(rows_, values, total);
     functional.SetDOFHolderDataUnchecked(MakeConstRank2View(total));
-    functional.Synchronize();
   }
 
   [[nodiscard]] const PointRows& Rows() const noexcept override

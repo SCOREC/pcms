@@ -166,7 +166,6 @@ void Scale(pcms::Function<Real>& field, Real scale)
   }
   field.SetDOFHolderDataHost(pcms::ValueView<const Real, pcms::HostMemorySpace>(
     field.GetData().GetValueBasis(), pcms::MakeConstRank2View(values)));
-  field.Synchronize();
 }
 
 // Every owned centroid, bound on every rank: equals the evaluation on this
@@ -369,9 +368,9 @@ void CheckBoundaryTolerance(Omega_h::Mesh& mesh)
   }
 }
 
-// The evaluator reads ghost values: correct only after Synchronize.
+// The evaluator reads ghost values, which the write keeps current.
 template <int Dim>
-void CheckGhostsMustBeSynchronized(Omega_h::Mesh& mesh)
+void CheckGhostsCurrentAfterWrite(Omega_h::Mesh& mesh)
 {
   const auto comm = mesh.comm();
   const auto space = MakeSpace(MakeGeometry(mesh), 1);
@@ -386,17 +385,9 @@ void CheckGhostsMustBeSynchronized(Omega_h::Mesh& mesh)
   const auto coords = MakeQueryCoords(gathered.coords, Dim);
   const auto evaluator =
     space->CreatePointEvaluator<Real>(space->GetGeometry()->Bind(coords.view));
-  const LO before = Sum(
+  const LO wrong = Sum(
     comm, CountWrong(EvaluateToHost(*evaluator, field), gathered.coords, Dim));
-  field.Synchronize();
-  const LO after = Sum(
-    comm, CountWrong(EvaluateToHost(*evaluator, field), gathered.coords, Dim));
-  if (comm->rank() == 0) {
-    std::printf("%dD ghost sync: %lld wrong with stale ghosts, %lld after\n",
-                Dim, static_cast<long long>(before),
-                static_cast<long long>(after));
-  }
-  require(after == 0, "the evaluation is wrong after Synchronize");
+  require(wrong == 0, "the evaluation read a stale ghost value");
 }
 
 // One bound points serves the spaces of the geometry, as one-shot binds do.
@@ -633,7 +624,7 @@ void RunAll(Omega_h::Library& library)
   CheckLocalPointsStayLocal<Dim>(mesh);
   CheckOutOfBoundsPolicy<Dim>(mesh);
   CheckBoundaryTolerance<Dim>(mesh);
-  CheckGhostsMustBeSynchronized<Dim>(mesh);
+  CheckGhostsCurrentAfterWrite<Dim>(mesh);
   CheckSharedBoundPoints<Dim>(mesh);
   CheckTranspose<Dim>(mesh);
   CheckRebind<Dim>(mesh);

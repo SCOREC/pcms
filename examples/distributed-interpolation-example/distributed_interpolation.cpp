@@ -57,8 +57,6 @@ void SetF(Function<Real>& field, Real t)
   }
   field.SetDOFHolderDataHost(ValueView<const Real, HostMemorySpace>(
     field.GetData().GetValueBasis(), MakeConstRank2View(values)));
-  // the copies other ranks hold of these values
-  field.Synchronize();
 }
 
 // Max over this rank's DOF holders of |field - F| at time t.

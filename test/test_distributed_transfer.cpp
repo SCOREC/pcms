@@ -238,7 +238,6 @@ void SetF(pcms::Field<Real>& field, const Host2D& holders, Real t)
     values(i, 0) = F(&holders(i, 0), dim, t);
   }
   SetOwned(field, values);
-  field.Synchronize();
 }
 
 void SetUnwritten(pcms::Field<Real>& field)

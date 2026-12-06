@@ -96,26 +96,6 @@ detail::JacobianView Matrices(
                                                 j.extent(1), j.extent(2));
 }
 
-/// Moves coordinate `axis` of the finite points outside
-/// [start, start + length] by whole lengths into [start, start + length).
-void ReduceAxis(Rank2View<Real, DeviceMemorySpace> points, int axis, Real start,
-                Real length)
-{
-  pcms::detail::ForEach(
-    "ReduceAxis", static_cast<LO>(points.extent(0)), KOKKOS_LAMBDA(const LO p) {
-      const Real x = points(p, axis);
-      if (!Kokkos::isfinite(x) || (x >= start && x <= start + length)) {
-        return;
-      }
-      Real y = x - Kokkos::floor((x - start) / length) * length;
-      // rounding can leave y at the upper end or just below the start
-      if (y >= start + length) {
-        y -= length;
-      }
-      points(p, axis) = Kokkos::fmax(y, start);
-    });
-}
-
 } // namespace
 
 BoundPoints::BoundPoints(std::shared_ptr<const Geometry> geometry,
@@ -131,6 +111,7 @@ void BoundPoints::Reset(const BindRequest& request)
   levels_ = request.levels;
   levels_found_ = request.found;
   charts_.clear();
+  parameter_ = nullptr;
   const auto coords = request.query_coords.GetValues();
   num_points_ = static_cast<LO>(coords.extent(0));
   detail::ReserveRows(points_, "bound_points", num_points_, coords.extent(1));
@@ -142,7 +123,8 @@ void BoundPoints::Reset(const BindRequest& request)
   const Rank2View<Real, DeviceMemorySpace> located(points_.data(), num_points_,
                                                    system.Dimension());
   for (const auto& id : system.PeriodicAxes()) {
-    ReduceAxis(located, id.axis, geometry_->DomainStart(id.axis), id.length);
+    detail::ReduceAxis(located, id.axis, geometry_->DomainStart(id.axis),
+                       id.length);
   }
   detail::ReserveRows(point_indices_, "bound_point_indices", num_points_);
   num_found_ = num_points_;
@@ -240,6 +222,13 @@ BoundPoints::ChartMetric& BoundPoints::Chart(std::size_t level) const
   if (slot != nullptr) {
     return *slot;
   }
+  // a system without a metric: that of the parameters of the level above
+  if (level > 0 && !System(level).HasMetric()) {
+    if (auto metric = levels_[level - 1].geometry->ParameterMetric(*this)) {
+      slot = std::make_shared<ChartMetric>(ChartMetric{std::move(metric), {}});
+      return *slot;
+    }
+  }
   const auto points =
     level < levels_.size() ? levels_[level].points : LocatedPointValues();
   const auto& system = System(level);
@@ -274,12 +263,26 @@ const detail::MetricFactors& BoundPoints::Factors(std::size_t level) const
 
 BoundCoordinateSystem::MetricView BoundPoints::Metric() const
 {
-  return Chart(0).system->Metric();
+  if (parameter_ == nullptr) {
+    auto metric = levels_.empty()
+                    ? nullptr
+                    : levels_.front().geometry->ParameterMetric(*this);
+    parameter_ =
+      metric != nullptr
+        ? std::make_shared<ChartMetric>(ChartMetric{std::move(metric), {}})
+        : nullptr;
+    if (parameter_ == nullptr) {
+      Chart(0);
+      parameter_ = charts_[0];
+    }
+  }
+  return parameter_->system->Metric();
 }
 
 BoundCoordinateSystem::FactorView BoundPoints::VolumeFactor() const
 {
-  return Chart(0).system->VolumeFactor();
+  Metric();
+  return parameter_->system->VolumeFactor();
 }
 
 void BoundPoints::Convert(const ValueBasis& in, const ValueBasis& out,
@@ -340,6 +343,24 @@ void BoundPoints::Convert(const ValueBasis& in, const ValueBasis& out,
                             transpose);
     source = target;
   }
+}
+
+void detail::ReduceAxis(Rank2View<Real, DeviceMemorySpace> points, int axis,
+                        Real start, Real length)
+{
+  pcms::detail::ForEach(
+    "ReduceAxis", static_cast<LO>(points.extent(0)), KOKKOS_LAMBDA(const LO p) {
+      const Real x = points(p, axis);
+      if (!Kokkos::isfinite(x) || (x >= start && x <= start + length)) {
+        return;
+      }
+      Real y = x - Kokkos::floor((x - start) / length) * length;
+      // rounding can leave y at the upper end or just below the start
+      if (y >= start + length) {
+        y -= length;
+      }
+      points(p, axis) = Kokkos::fmax(y, start);
+    });
 }
 
 void detail::ConvertValues(const BoundPoints& bound,

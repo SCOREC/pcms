@@ -24,9 +24,12 @@ std::string Kind(const CoordinateSystem& system)
 // throws unless the metric of `system` is known at the points: its own, or
 // for the query system the one the map pulls back from the located system
 void RequireMetric(const char* what, const CoordinateSystem& system,
-                   bool query_side, const CoordinateSystem& located)
+                   bool query_side, const CoordinateSystem& located,
+                   const CoordinateSystem* query)
 {
-  if (query_side ? located.HasMetric() : system.HasMetric()) {
+  if (query_side
+        ? located.HasMetric()
+        : system.HasMetric() || (query != nullptr && query->HasMetric())) {
     return;
   }
   throw pcms_error(std::string("ConvertValues: ") + what + " in " +
@@ -104,11 +107,11 @@ ValueConversion PlanConversion(const ValueBasis& in, const ValueBasis& out,
       out.scaling == ComponentScaling::Physical && !out_system.IsOrthonormal();
   }
   if (plan.to_natural) {
-    RequireMetric("physical components", *in.system, in_query, located);
+    RequireMetric("physical components", *in.system, in_query, located, query);
   }
   if (plan.flip || plan.to_physical) {
     RequireMetric(plan.flip ? "vectors and covectors" : "physical components",
-                  out_system, plan.pull_back || in_query, located);
+                  out_system, plan.pull_back || in_query, located, query);
   }
   return plan;
 }
@@ -138,7 +141,11 @@ std::vector<ValueConversion> PlanConversion(const BoundPoints& bound,
                      "them");
   }
   if (*to == *from) {
-    return {PlanConversion(in, out, bound.System(*from), nullptr)};
+    // a system without a metric takes the parameter metric of the level above
+    const auto* above = *from > 0 && !bound.System(*from).HasMetric()
+                          ? &bound.System(*from - 1)
+                          : nullptr;
+    return {PlanConversion(in, out, bound.System(*from), above)};
   }
   std::vector<ValueConversion> plans;
   ValueBasis step = in;

@@ -250,35 +250,15 @@ private:
 
 // The Fourier space: its natural quadrature integrates the product of two of
 // its functions, the trigonometric polynomials of degree 2N.
-class FourierSpace final : public pcms::FunctionSpace
-{
-public:
-  FourierSpace(std::shared_ptr<const pcms::FieldLayout> layout,
-               std::shared_ptr<const pcms::PointEvaluatorFactory> evaluator,
-               std::shared_ptr<const pcms::Geometry> geometry, int harmonics)
-    : pcms::FunctionSpace(std::move(layout), std::move(evaluator), geometry),
-      geometry_(std::move(geometry)),
-      harmonics_(harmonics)
-  {
-  }
-
-  [[nodiscard]] pcms::Quadrature CreateQuadrature() const override
-  {
-    return pcms::CreateGaussQuadrature(geometry_, 2 * harmonics_);
-  }
-
-private:
-  std::shared_ptr<const pcms::Geometry> geometry_;
-  int harmonics_;
-};
-
 std::shared_ptr<const pcms::FunctionSpace> MakeFourierSpace(
   const std::shared_ptr<const pcms::Geometry>& geometry, int harmonics)
 {
   const auto layout = std::make_shared<FourierLayout>(geometry, harmonics);
-  return std::make_shared<FourierSpace>(
+  return std::make_shared<pcms::FunctionSpace>(
     layout, std::make_shared<FourierEvaluatorFactory>(geometry, layout),
-    geometry, harmonics);
+    geometry, [harmonics](const std::shared_ptr<const pcms::Geometry>& g) {
+      return pcms::CreateGaussQuadrature(g, 2 * harmonics);
+    });
 }
 
 void SetCoefficients(pcms::Field<Real>& field, const std::vector<Real>& c)

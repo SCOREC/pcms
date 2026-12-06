@@ -1,8 +1,10 @@
 #include "evaluator_test_utils.hpp"
-#include "field_test_utils.hpp"
+#include "embedding_test_utils.hpp"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <pcms/backends/uniform_grid/geometry.hpp>
+#include <pcms/field/embedding.hpp>
+#include <pcms/transfer/interpolator.hpp>
 #include <pcms/transfer/l2_inner_product.hpp>
 #include <pcms/transfer/projection.hpp>
 #include <pcms/utility/coordinate_systems/cartesian.hpp>
@@ -197,6 +199,131 @@ TEST_CASE("Uniform-grid Lagrange spaces: the rows of the gradient are those "
 namespace
 {
 
+/// @brief A multilinear BOUT++-like position (R, z + shift(x, y), Z) of the
+///        index coordinates xi.
+const Real Wedge = TwoPi / 5;
+
+void Shifted(const Real* xi, Real* x)
+{
+  x[0] = 3.5 + 0.4 * xi[0] + 0.1 * xi[1] + 0.05 * xi[0] * xi[1];
+  x[1] = xi[2] + 0.5 * xi[0] + 0.3 * xi[1] + 0.4 * xi[0] * xi[1];
+  x[2] = 0.1 * xi[0] + 0.3 * xi[1] + 0.05 * xi[0] * xi[1];
+}
+
+// constant, so that every grid represents it exactly
+constexpr Real GInv[9] = {0.25, 0.1, 0.0, 0.1, 4.0, 0.0, 0.0, 0.0, 1.0};
+
+// the parameter system the grids of the run share
+const std::shared_ptr<const pcms::CoordinateSystem>& BoutIndex()
+{
+  static const auto system = pcms::csys::CreateParameterSystem("bout_index", 3);
+  return system;
+}
+
+struct Bout
+{
+  std::shared_ptr<const pcms::CoordinateSystem> logical = BoutIndex();
+  std::shared_ptr<const pcms::Geometry> grid;
+  std::shared_ptr<const pcms::EmbeddedGeometry> geometry;
+  std::shared_ptr<const pcms::FunctionSpace> fields;
+
+  explicit Bout(int n)
+  {
+    pcms::UniformGrid<3> g;
+    g.bot_left = {0.0, 0.0, 0.0};
+    g.edge_length = {1.0, 1.0, Wedge};
+    g.divisions = {n, n, 2 * n};
+    grid = pcms::uniform_grid::CreateGeometry(g, logical);
+    const auto space = pcms::CreateLagrangeSpace(grid, 1, 1);
+    const auto position = pcms::test::MakePositionFunction(
+      pcms::CreateLagrangeSpace(grid, 1, 3), Shifted,
+      pcms::csys::CreateCylindricalRThetaZ(Wedge));
+    auto g_inv = std::make_shared<pcms::Function<Real>>(
+      pcms::CreateLagrangeSpace(grid, 1, 9)
+        ->CreateFunction<Real>(
+          "g^ij", pcms::ValueBasis{logical, pcms::ComponentScaling::Natural,
+                                   pcms::values::Tensor}));
+    pcms::test::SetFieldComponents(*g_inv, [](Real, Real, Real, Real* out) {
+      for (int k = 0; k < 9; ++k) {
+        out[k] = GInv[k];
+      }
+    });
+    geometry = pcms::CreateEmbeddedGeometry(grid, position, {.metric = g_inv});
+    fields = pcms::CreateEmbeddedSpace(geometry, space);
+  }
+};
+
+/// @return E x for the evaluator of `space` at `bound`
+std::vector<Real> Apply(const pcms::FunctionSpace& space,
+                        std::shared_ptr<const pcms::BoundPoints> bound,
+                        const std::vector<Real>& x)
+{
+  auto u = space.CreateFunction<Real>("u");
+  SetDofs(u, x);
+  const auto values = pcms::test::EvaluateToHost(
+    *space.CreatePointEvaluator<Real>(std::move(bound)), u,
+    u.GetData().GetValueBasis());
+  return std::vector<Real>(values.data(), values.data() + values.size());
+}
+
+} // namespace
+
+TEST_CASE("BOUT++-like embedded grid: the transpose at points translated by "
+          "the symmetry loads the same DOFs, and filled points load none",
+          "[uniform_grid][embedding][adjoint]")
+{
+  const Bout bout(3);
+  const std::vector<Real> parameters = {0.3, 0.6, 0.5, 0.7, 0.2, 0.2,
+                                        0.9, 0.9, 1.1, 0.5, 0.5, 0.05};
+  const auto num_dofs =
+    static_cast<std::size_t>(bout.fields->GetLayout()->GetNumDofHolder());
+  const auto x = Pseudo(num_dofs, 9);
+  const auto y = Pseudo(5, 10);
+  std::vector<Real> reference;
+  for (const int periods : {0, 1, -3, 7}) {
+    CAPTURE(periods);
+    std::vector<Real> points;
+    for (std::size_t i = 0; i < parameters.size(); i += 3) {
+      Real p[3];
+      Shifted(&parameters[i], p);
+      points.insert(points.end(), {p[0], p[1] + periods * Wedge, p[2]});
+    }
+    points.insert(points.end(), {10.0, 0.0, 10.0});
+    const auto bound = pcms::test::Bind(
+      *bout.geometry, points,
+      pcms::OutOfBoundsPolicy{pcms::OutOfBoundsMode::FILL, -7.0});
+    REQUIRE(bound->MissingPoints().extent(0) == 1);
+    auto ex = Apply(*bout.fields, bound, x);
+    CHECK(ex.back() == -7.0);
+    ex.back() = 0;
+    const auto ety = Transpose(*bout.fields, bound, y);
+    CHECK(Dot(ex, y) ==
+          Catch::Approx(Dot(x, ety)).epsilon(1e-12).margin(1e-12));
+    if (reference.empty()) {
+      reference = ety;
+    }
+    for (std::size_t i = 0; i < num_dofs; ++i) {
+      CHECK(ety[i] == Catch::Approx(reference[i]).margin(1e-9));
+    }
+  }
+}
+
+TEST_CASE("Interpolation targets spaces whose DOFs are values at points",
+          "[uniform_grid][interpolation]")
+{
+  const auto plane = pcms::CreateLagrangeSpace(Grid2(), 1, 1);
+  const Bout bout(3);
+  for (const auto& nodal :
+       {plane, pcms::CreateSplineSpace(Grid2()),
+        pcms::CreateSplineSpace(pcms::test::PeriodicGrid(5)), bout.fields}) {
+    CHECK(nodal->HasNodalDOFs());
+    CHECK_NOTHROW(pcms::CreateInterpolator(nodal, nodal));
+  }
+}
+
+namespace
+{
+
 /// @return the integral of x^a over [lo, hi]
 Real MonomialIntegral(int a, Real lo, Real hi)
 {
@@ -216,6 +343,15 @@ Real Integrate(const pcms::Quadrature& quadrature, F f)
     sum += w(p) * f(&x(p, 0));
   }
   return sum;
+}
+
+/// @return sqrt(det g_ij) of GInv
+Real VolumeFactor()
+{
+  const Real det = GInv[0] * (GInv[4] * GInv[8] - GInv[5] * GInv[7]) -
+                   GInv[1] * (GInv[3] * GInv[8] - GInv[5] * GInv[6]) +
+                   GInv[2] * (GInv[3] * GInv[7] - GInv[4] * GInv[6]);
+  return 1 / std::sqrt(det);
 }
 
 } // namespace
@@ -300,5 +436,45 @@ TEST_CASE("Galerkin projection into a uniform grid keeps the integral",
         ->Apply(source, target);
       CHECK(integral.Apply(target) == Catch::Approx(expected).epsilon(1e-12));
     }
+  }
+}
+
+TEST_CASE("BOUT++-like embedded grid with a given metric: quadrature and "
+          "conservative projection",
+          "[uniform_grid][embedding][projection]")
+{
+  const Bout coarse(4);
+  const Bout fine(8);
+  const auto quadrature = fine.fields->GetQuadrature();
+  CHECK(quadrature.points->GetGeometry() == fine.geometry);
+  CHECK(Integrate(quadrature, [](const Real*) { return 1.0; }) ==
+        Catch::Approx(Wedge * VolumeFactor()).epsilon(1e-12));
+  const auto gauss =
+    pcms::CreateGaussQuadrature(fine.geometry->GetParameterGeometry(), 2);
+  const auto rule = pcms::MapQuadrature(fine.geometry, gauss);
+  // the mapped weights at the parameter coordinates of the points
+  CHECK(
+    Integrate({gauss.points, rule.weights},
+              [](const Real* x) { return x[0] * x[0] * x[1] * x[2] * x[2]; }) ==
+    Catch::Approx(VolumeFactor() / 3 / 2 * Wedge * Wedge * Wedge / 3)
+      .epsilon(1e-12));
+
+  auto source = coarse.fields->CreateFunction<Real>("P");
+  SetDofs(source, Pseudo(static_cast<std::size_t>(
+                           coarse.fields->GetLayout()->GetNumDofHolder()),
+                         8));
+  const Real expected = pcms::L2Integral(coarse.fields).Apply(source);
+  for (const auto mass :
+       {pcms::MassMatrixType::Consistent, pcms::MassMatrixType::Lumped}) {
+    CAPTURE(static_cast<int>(mass));
+    pcms::detail::ProjectionOptions options;
+    options.mass_matrix_type = mass;
+    options.solve.relative_tolerance = 1e-14;
+    options.quadrature = quadrature;
+    auto target = fine.fields->CreateFunction<Real>("P");
+    pcms::detail::CreateProjection(coarse.fields, fine.fields, options)
+      ->Apply(source, target);
+    CHECK(pcms::L2Integral(fine.fields).Apply(target) ==
+          Catch::Approx(expected).epsilon(1e-12));
   }
 }

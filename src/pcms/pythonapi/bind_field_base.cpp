@@ -230,9 +230,9 @@ void bind_create_field_module(py::module& m)
       "bind",
       [](const Immutable<Geometry>& g, const Immutable<FunctionSpace>& space,
          OutOfBoundsPolicy policy) {
-        auto layout = space.ptr->GetLayout();
-        return Immutable<BoundPoints>{g.ptr->Bind(
-          layout->GetDOFHolderCoordinates(), DOFHolderOwners(*layout), policy)};
+        return Immutable<BoundPoints>{
+          g.ptr->Bind(space.ptr->GetDOFHolderCoordinates(),
+                      DOFHolderOwners(*space.ptr->GetLayout()), policy)};
       },
       py::arg("space"), py::arg("policy") = OutOfBoundsPolicy{},
       "Bind the DOF-holder coordinates of `space`; a space whose DOF holders "

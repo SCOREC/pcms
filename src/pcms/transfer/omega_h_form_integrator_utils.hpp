@@ -9,9 +9,6 @@
 #include "pcms/backends/omega_h/mesh_intersection.hpp"
 #include "pcms/backends/omega_h/simplex_quadrature.hpp"
 #include "pcms/utility/assert.hpp"
-#include <MeshField_Integrate.hpp>
-#include <MeshField_Shape.hpp>
-#include <MeshField_Config.hpp>
 #include <Omega_h_shape.hpp>
 #include <Kokkos_MathematicalFunctions.hpp>
 

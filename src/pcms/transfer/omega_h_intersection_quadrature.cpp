@@ -1,7 +1,5 @@
 #include "pcms/transfer/omega_h_intersection_quadrature.hpp"
-#include "pcms/configuration.hpp"
 #include "pcms/utility/assert.hpp"
-#ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
 #include "pcms/backends/omega_h/omega_h_geometry.hpp"
 #include "pcms/geometry/detail/geometry.hpp"
 #include "pcms/transfer/omega_h_form_integrator_utils.hpp"
@@ -9,12 +7,10 @@
 #include <Omega_h_for.hpp>
 #include <Omega_h_shape.hpp>
 #include <algorithm>
-#endif
 
 namespace pcms::omega_h
 {
 
-#ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
 namespace
 {
 
@@ -105,13 +101,11 @@ Quadrature CreateIntersectionQuadratureImpl(
 }
 
 } // namespace
-#endif
 
 Quadrature CreateIntersectionQuadrature(std::shared_ptr<const Geometry> source,
                                         std::shared_ptr<const Geometry> target,
                                         int order)
 {
-#ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
   auto s = std::dynamic_pointer_cast<const OmegaHGeometry>(std::move(source));
   auto t = std::dynamic_pointer_cast<const OmegaHGeometry>(std::move(target));
   if (s == nullptr || t == nullptr) {
@@ -134,13 +128,6 @@ Quadrature CreateIntersectionQuadrature(std::shared_ptr<const Geometry> source,
                                                order);
   }
   return CreateIntersectionQuadratureImpl<2>(std::move(s), std::move(t), order);
-#else
-  (void)source;
-  (void)target;
-  (void)order;
-  throw pcms_error("CreateIntersectionQuadrature: not available in this build "
-                   "(needs PCMS_ENABLE_OMEGA_H_MESHFIELDS)");
-#endif
 }
 
 } // namespace pcms::omega_h

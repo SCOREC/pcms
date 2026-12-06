@@ -28,16 +28,11 @@ if(PCMS_ENABLE_OMEGA_H)
   # the Omega_h mesh intersection and its quadrature
   list(APPEND PCMS_FIELD_TRANSFER_HEADERS
       ../backends/omega_h/mesh_intersection.hpp
-      ../../../include/pcms/transfer/omega_h_intersection_quadrature.hpp)
+      ../../../include/pcms/transfer/omega_h_intersection_quadrature.hpp
+      omega_h_form_integrator_utils.hpp)
   list(APPEND PCMS_FIELD_TRANSFER_SOURCES
       ../backends/omega_h/mesh_intersection.cpp
       omega_h_intersection_quadrature.cpp)
-endif()
-
-if(PCMS_ENABLE_OMEGA_H_MESHFIELDS)
-  # MeshFields' reference rules of the intersection quadrature
-  list(APPEND PCMS_FIELD_TRANSFER_HEADERS
-      omega_h_form_integrator_utils.hpp)
 endif()
 
 if(PCMS_ENABLE_PETSC)
@@ -69,10 +64,6 @@ target_link_libraries(pcms_transfer PUBLIC
     pcms::localization)
 if(PCMS_ENABLE_OMEGA_H)
   target_link_libraries(pcms_transfer PRIVATE Omega_h::omega_h)
-endif()
-
-if(PCMS_ENABLE_OMEGA_H_MESHFIELDS)
-  target_link_libraries(pcms_transfer PRIVATE meshfields::meshfields)
 endif()
 
 if(PCMS_ENABLE_PETSC)

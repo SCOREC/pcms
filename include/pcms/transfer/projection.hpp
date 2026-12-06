@@ -3,7 +3,7 @@
 
 // Factories for the Galerkin projections. They are always built;
 // CreateConservativeProjection throws pcms_error in a build without
-// PCMS_ENABLE_OMEGA_H_MESHFIELDS.
+// PCMS_ENABLE_OMEGA_H.
 
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
@@ -50,7 +50,7 @@ struct ConservativeProjectionOptions
 /// on Omega_h discretizations. The operator holds both spaces.
 /// @throws pcms_error if a space is null, if the spaces are on different
 ///         meshes and one is partitioned over several ranks (not supported
-///         yet), or in a build without PCMS_ENABLE_OMEGA_H_MESHFIELDS
+///         yet), or in a build without PCMS_ENABLE_OMEGA_H
 std::unique_ptr<TransferOperator<Real>> CreateConservativeProjection(
   std::shared_ptr<const FunctionSpace> source_space,
   std::shared_ptr<const FunctionSpace> target_space,

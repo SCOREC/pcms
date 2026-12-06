@@ -206,7 +206,7 @@ void bind_transfer_field_module(py::module& m)
     "source is evaluated in the target's coordinate system. Setup is cached; "
     "call apply() repeatedly.");
 
-#if defined(PCMS_ENABLE_OMEGA_H_MESHFIELDS)
+#ifdef PCMS_ENABLE_OMEGA_H
 
   m.def(
     "create_conservative_projection",

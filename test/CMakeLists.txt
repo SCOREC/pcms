@@ -48,10 +48,15 @@ if(PCMS_ENABLE_OMEGA_H AND TARGET pcms::coupler)
              $<TARGET_FILE:test_distributed_field>)
   endif()
   add_exe(test_distributed_coupling)
+  add_exe(test_distributed_evaluation)
+  target_link_libraries(test_distributed_evaluation pcms::transfer)
+  add_exe(test_distributed_forms)
+  target_link_libraries(test_distributed_forms pcms::transfer)
   if(PCMS_ENABLE_OMEGA_H_MESHFIELDS)
     # distributed_test_utils.hpp includes the (private) MeshFields field data
     foreach(t test_distributed_layout test_distributed_field
-              test_distributed_coupling)
+              test_distributed_coupling test_distributed_evaluation
+              test_distributed_forms)
       target_link_libraries(${t} meshfields::meshfields)
     endforeach()
   endif()
@@ -59,30 +64,21 @@ if(PCMS_ENABLE_OMEGA_H AND TARGET pcms::coupler)
     mpi_test(test_distributed_coupling_2p 2
              $<TARGET_FILE:test_distributed_coupling>)
   endif()
-  if(PCMS_ENABLE_OMEGA_H_MESHFIELDS)
-    # the Gauss rules on Omega_h meshes need MeshFields
-    add_exe(test_distributed_evaluation)
-    target_link_libraries(test_distributed_evaluation meshfields::meshfields
-                          pcms::transfer)
-    if(HOST_NPROC GREATER_EQUAL 2)
-      mpi_test(test_distributed_evaluation_2p 2
-               $<TARGET_FILE:test_distributed_evaluation>)
-    endif()
-    if(HOST_NPROC GREATER_EQUAL 4)
-      mpi_test(test_distributed_evaluation_4p 4
-               $<TARGET_FILE:test_distributed_evaluation>)
-    endif()
-    add_exe(test_distributed_forms)
-    target_link_libraries(test_distributed_forms meshfields::meshfields
-                          pcms::transfer)
-    if(HOST_NPROC GREATER_EQUAL 2)
-      mpi_test(test_distributed_forms_2p 2
-               $<TARGET_FILE:test_distributed_forms>)
-    endif()
-    if(HOST_NPROC GREATER_EQUAL 4)
-      mpi_test(test_distributed_forms_4p 4
-               $<TARGET_FILE:test_distributed_forms>)
-    endif()
+  if(HOST_NPROC GREATER_EQUAL 2)
+    mpi_test(test_distributed_evaluation_2p 2
+             $<TARGET_FILE:test_distributed_evaluation>)
+  endif()
+  if(HOST_NPROC GREATER_EQUAL 4)
+    mpi_test(test_distributed_evaluation_4p 4
+             $<TARGET_FILE:test_distributed_evaluation>)
+  endif()
+  if(HOST_NPROC GREATER_EQUAL 2)
+    mpi_test(test_distributed_forms_2p 2
+             $<TARGET_FILE:test_distributed_forms>)
+  endif()
+  if(HOST_NPROC GREATER_EQUAL 4)
+    mpi_test(test_distributed_forms_4p 4
+             $<TARGET_FILE:test_distributed_forms>)
   endif()
   add_exe(test_ohClassPtn_appRibPtn)
   set(cyclone2p ${PCMS_TEST_DATA_DIR}/cyclone/23elements/2p.osh/)
@@ -589,9 +585,7 @@ if(Catch2_FOUND)
       test_polynomial_reconstruction_function_space.cpp)
   endif()
 
-  # the reference rules of Omega_h meshes and the mesh-intersection quadrature
-  # are MeshFields'
-  if(PCMS_ENABLE_OMEGA_H_MESHFIELDS)
+  if(PCMS_ENABLE_OMEGA_H)
     list(APPEND PCMS_UNIT_TEST_SOURCES
       test_omega_h_form_integrator_utils.cpp
       test_quadrature.cpp

@@ -2,9 +2,9 @@ name: Format Check
 
 on:
   push:
-    branches: [ develop ]
+    branches: [ main, develop ]
   pull_request:
-    branches: [ develop, 'stack/**' ]
+    branches: [ main, develop, 'stack/**' ]
   # Manual trigger
   workflow_dispatch:
 

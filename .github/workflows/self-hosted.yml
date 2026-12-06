@@ -3,6 +3,7 @@ name: self-hosted.yml
 on:
   pull_request:
     branches:
+      - main
       - develop
   # Manual trigger
   workflow_dispatch:

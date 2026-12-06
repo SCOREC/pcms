@@ -119,11 +119,13 @@ enum class ValueKind : std::uint8_t
 
 /// Basis the components of a value are expressed in: coordinate system,
 /// component scaling, index variance, parity and kind. Curl produces Odd
-/// output; reflections negate Odd values.
+/// output; reflections negate Odd values. Vectors and tensors state their
+/// scaling; scalars have none. At creation an unset system is the space's and
+/// an unset scaling is Physical on an orthonormal system.
 struct ValueBasis
 {
   std::shared_ptr<const CoordinateSystem> system = nullptr;
-  ComponentScaling scaling = ComponentScaling::Physical;
+  std::optional<ComponentScaling> scaling = std::nullopt;
   VarianceSignature variance{};
   Parity parity = Parity::Even;
   ValueKind kind = ValueKind::Tensor;

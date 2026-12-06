@@ -2,11 +2,16 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <Omega_h_build.hpp>
 #include <Omega_h_library.hpp>
+#include <pcms/backends/uniform_grid/geometry.hpp>
+#include <pcms/field/detail/simple_field_data.hpp>
 #include <pcms/field/field_metadata.hpp>
 #include <pcms/field/function_spaces.hpp>
 #include <pcms/transfer/copy.hpp>
 #include <pcms/transfer/interpolator.hpp>
 #include <pcms/transfer/projection.hpp>
+#include <pcms/utility/coordinate_systems/cartesian.hpp>
+#include <pcms/utility/coordinate_systems/cylindrical.hpp>
+#include <pcms/utility/coordinate_systems/parameter.hpp>
 #include "field_test_utils.hpp"
 #include <optional>
 #include <utility>
@@ -53,6 +58,50 @@ struct Transfers
   std::shared_ptr<const pcms::FunctionSpace> target_space;
 };
 
+// P1 on 8 cells of [0, 1]
+std::shared_ptr<const pcms::FunctionSpace> LineSpace()
+{
+  pcms::UniformGrid<1> grid;
+  grid.bot_left = {0.0};
+  grid.edge_length = {1.0};
+  grid.divisions = {8};
+  return pcms::CreateLagrangeSpace(
+    pcms::uniform_grid::CreateGeometry(grid, pcms::csys::CreateCartesian(1)), 1,
+    1);
+}
+
+// A FieldFactory (no evaluation, no space) with no DOF holders
+class TestFieldFactory : public pcms::FieldFactory
+{
+public:
+  [[nodiscard]] std::shared_ptr<const pcms::FieldLayout> GetLayout()
+    const noexcept override
+  {
+    return layout_;
+  }
+
+protected:
+  [[nodiscard]] pcms::FieldVariant CreateFieldImpl(
+    pcms::Type /*storage_type*/, pcms::ValueBasis basis) const override
+  {
+    return WrapField<Real>(
+      layout_,
+      std::make_unique<pcms::detail::SimpleFieldData<Real>>(layout_, basis));
+  }
+
+  [[nodiscard]] pcms::FieldVariant CreateFieldImpl(
+    pcms::FieldDataVariant data) const override
+  {
+    return WrapField<Real>(
+      layout_,
+      std::move(std::get<std::unique_ptr<pcms::FieldData<Real>>>(data)));
+  }
+
+private:
+  std::shared_ptr<const pcms::FieldLayout> layout_ =
+    pcms::CreateEmptyLayout(pcms::csys::CreateCartesian(1), 1);
+};
+
 void SetOnes(pcms::Field<Real>& field)
 {
   pcms::test::SetField(field, OMEGA_H_LAMBDA(Real, Real) { return 1.0; });
@@ -76,6 +125,80 @@ TEST_CASE("fields carry metadata, which travels with them", "[metadata]")
   const auto moved = std::move(field);
   REQUIRE(moved.GetName() == "n");
   REQUIRE(moved.GetMetadata().duality == Duality::Primal);
+}
+
+TEST_CASE("creation takes metadata and a value basis", "[metadata]")
+{
+  const auto space = LineSpace();
+
+  SECTION("metadata with the default scalar basis")
+  {
+    const auto f = space->CreateFunction<Real>(
+      FieldMetadata{.name = "p", .duality = Duality::Dual});
+    REQUIRE(f.GetName() == "p");
+    REQUIRE(f.GetMetadata().duality == Duality::Dual);
+    REQUIRE(f.GetData().GetValueBasis().Rank() == 0);
+    REQUIRE_FALSE(f.GetData().GetValueBasis().scaling.has_value());
+  }
+  SECTION("a vector on the space's Cartesian system has physical components")
+  {
+    const auto f = space->CreateFunction<Real>(
+      FieldMetadata{.name = "v"}, {.variance = pcms::values::Vector});
+    const auto& basis = f.GetData().GetValueBasis();
+    REQUIRE(pcms::detail::SameCoordinateSystem(basis.system,
+                                               space->GetCoordinateSystem()));
+    REQUIRE(basis.scaling == pcms::ComponentScaling::Physical);
+  }
+  SECTION("a vector on a system that is not orthonormal states its scaling")
+  {
+    for (const auto& system : {pcms::csys::CreateCylindricalRThetaZ(),
+                               pcms::csys::CreateParameterSystem("xi", 1)}) {
+      CAPTURE(system->Kind());
+      REQUIRE_THROWS_WITH(
+        space->CreateFunction<Real>(
+          "v", {.system = system, .variance = pcms::values::Vector}),
+        ContainsSubstring("scaling must be stated"));
+    }
+  }
+  SECTION("a value view of vectors states its scaling")
+  {
+    Kokkos::View<Real**, pcms::HostMemorySpace> values("v", 2, 1);
+    REQUIRE_THROWS_WITH((pcms::ValueView<Real, pcms::HostMemorySpace>(
+                          {.system = space->GetCoordinateSystem(),
+                           .variance = pcms::values::Vector},
+                          pcms::MakeRank2View(values))),
+                        ContainsSubstring("state their scaling"));
+  }
+  SECTION("wrapped data takes metadata")
+  {
+    const auto f = space->CreateFunction<Real>(
+      FieldMetadata{.name = "w", .duality = Duality::Primal},
+      std::make_unique<pcms::detail::SimpleFieldData<Real>>(
+        space->GetLayout(), pcms::ValueBasis{}));
+    REQUIRE(f.GetName() == "w");
+    REQUIRE(f.GetMetadata().duality == Duality::Primal);
+  }
+}
+
+TEST_CASE("a FieldFactory takes metadata and a value basis", "[metadata]")
+{
+  const TestFieldFactory factory;
+  const auto f = factory.CreateField<Real>(
+    FieldMetadata{.name = "q", .duality = Duality::Dual});
+  REQUIRE(f.GetName() == "q");
+  REQUIRE(f.GetMetadata().duality == Duality::Dual);
+
+  const auto vector =
+    factory.CreateField<Real>("e", {.variance = pcms::values::Vector});
+  REQUIRE(vector.GetName() == "e");
+  REQUIRE(vector.GetData().GetValueBasis().scaling ==
+          pcms::ComponentScaling::Physical);
+
+  const auto wrapped = factory.CreateField<Real>(
+    FieldMetadata{.name = "w", .duality = Duality::Primal},
+    std::make_unique<pcms::detail::SimpleFieldData<Real>>(factory.GetLayout(),
+                                                          pcms::ValueBasis{}));
+  REQUIRE(wrapped.GetMetadata().duality == Duality::Primal);
 }
 
 TEST_CASE("transfers check the duality", "[metadata]")

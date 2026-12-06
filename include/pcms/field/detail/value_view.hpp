@@ -48,6 +48,10 @@ inline void ValidateValueBasis(const ValueBasis& basis)
   if (basis.Rank() == 0) {
     return;
   }
+  if (!basis.scaling) {
+    throw pcms_error("ValidateValueBasis: vector and tensor values state "
+                     "their scaling");
+  }
   if (basis.Rank() > 2) {
     throw pcms_error("ValidateValueBasis: rank-" +
                      std::to_string(basis.Rank()) +
@@ -86,32 +90,34 @@ inline void ValidateValueSemantics(const ValueBasis& basis, int num_components)
   }
 }
 
-inline ValueBasis MakeValueBasis(
+/// @brief The basis of a new field of `num_components` components: an unset
+///        system is the space's; an unset scaling is Physical where the
+///        system is orthonormal. Scalars have no scaling.
+/// @throws pcms_error if a vector or tensor on a system that is not
+///         orthonormal does not state its scaling, or as
+///         ValidateValueSemantics
+inline ValueBasis CreationBasis(
   const std::shared_ptr<const CoordinateSystem>& space_system,
-  VarianceSignature variance,
-  std::shared_ptr<const CoordinateSystem> system, // null == the space's own
-  std::optional<ComponentScaling> scaling)
+  int num_components, ValueBasis basis)
 {
-  if (variance.Rank() == 0) {
-    return ValueBasis{};
+  if (basis.Rank() == 0) {
+    basis.scaling.reset();
+  } else if (basis.system == nullptr) {
+    basis.system = space_system;
   }
-  if (system == nullptr) {
-    system = space_system;
+  if (basis.Rank() > 0 && !basis.scaling) {
+    if (!basis.system->IsOrthonormal()) {
+      throw pcms_error(
+        "CreateFunction: physical and natural components differ on coordinate "
+        "system '" +
+        std::string(basis.system->Kind()) +
+        "', so the scaling must be stated (set ValueBasis::scaling to "
+        "ComponentScaling::Physical or ComponentScaling::Natural)");
+    }
+    basis.scaling = ComponentScaling::Physical;
   }
-  ComponentScaling resolved;
-  if (scaling.has_value()) {
-    resolved = *scaling;
-  } else if (system->IsOrthonormal()) {
-    resolved = ComponentScaling::Physical;
-  } else {
-    throw pcms_error(
-      "CreateFunction: physical and natural components differ on coordinate "
-      "system '" +
-      std::string(system->Kind()) +
-      "', so the scaling must be stated (pass ComponentScaling::Physical or "
-      "ComponentScaling::Natural)");
-  }
-  return ValueBasis{std::move(system), resolved, variance};
+  ValidateValueSemantics(basis, num_components);
+  return basis;
 }
 
 /// @brief Basis of the gradient of values stored in `stored`.
@@ -133,24 +139,21 @@ inline ValueBasis MakeValueBasis(
   if (system == nullptr) {
     throw pcms_error("GradientBasis: derivatives require a coordinate system");
   }
-  const ComponentScaling scaling = system->IsOrthonormal()
-                                     ? ComponentScaling::Physical
-                                     : ComponentScaling::Natural;
-  if (stored.Rank() == 0) {
-    return ValueBasis{std::move(system), scaling, values::Covector,
-                      stored.parity};
-  }
-  const bool cartesian = detail::IsCartesian(*system) &&
-                         detail::SameCoordinateSystem(stored.system, system);
-  if (!cartesian) {
+  if (stored.Rank() > 0 &&
+      !(detail::IsCartesian(*system) &&
+        detail::SameCoordinateSystem(stored.system, system))) {
     throw pcms_error("GradientBasis: the gradient of a rank-" +
                      std::to_string(stored.Rank()) +
                      " field needs the coordinate system's connection, which "
                      "is not implemented");
   }
-  return ValueBasis{std::move(system), scaling,
-                    stored.variance.WithCovariantIndexAppended(),
-                    stored.parity};
+  ValueBasis basis = stored;
+  basis.scaling = system->IsOrthonormal() ? ComponentScaling::Physical
+                                          : ComponentScaling::Natural;
+  basis.system = std::move(system);
+  basis.variance = stored.variance.WithCovariantIndexAppended();
+  basis.kind = ValueKind::Tensor;
+  return basis;
 }
 
 } // namespace pcms::detail

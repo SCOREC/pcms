@@ -6,11 +6,13 @@
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/point_evaluator.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
+#include "pcms/field/preserve.hpp"
 #include "pcms/geometry/quadrature.hpp"
 #include "pcms/utility/types.hpp"
 #include <Kokkos_Core.hpp>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace pcms
 {
@@ -80,16 +82,28 @@ template <typename F>
   return L2NormDifference(u, detail::AnalyticLike(fn, u));
 }
 
-/// @return the 2-norm of the differences of the moments (integral of u m)
-///         of the source and the target over the monomials m of degree at
-///         most `degree` in the coordinates of their coordinate system (1, R,
-///         theta, Z for degree 1 in cylindrical (R, theta, Z)), each integral
-///         by its function space's quadrature, over all components. Collective
-///         over the ranks of each geometry.
-/// @throws pcms_error if the coordinate systems or the numbers of components
-///         differ, `degree` is not 0, 1 or 2, or a space has no quadrature
-[[nodiscard]] Real MomentError(const Function<Real>& source,
-                               const Function<Real>& target, int degree = 1);
+/// @return the differences of the moments of the source and the target,
+///        [monomial * components + component]: the integrals of each
+///        component of u times each monomial of `moments`, the source's by
+///        its space's quadrature and the target's by its own. Interpolated
+///        monomials of a degree the target space does not reproduce are
+///        evaluated at the source's quadrature points, which must lie in the
+///        target's geometry. Collective over the ranks of each geometry.
+/// @throws pcms_error if the coordinate systems, the numbers of components or
+///         the value bases of the source and the target differ,
+///         `moments.degree` is below -1, a space has no quadrature, or
+///         interpolated monomials do not interpolate into the target space
+[[nodiscard]] std::vector<Real> MomentResiduals(
+  const Function<Real>& source, const Function<Real>& target,
+  const Moments& moments = {},
+  MomentMonomials monomials = MomentMonomials::Interpolated);
+
+/// @return the 2-norm of MomentResiduals
+/// @throws pcms_error as MomentResiduals
+[[nodiscard]] Real MomentError(
+  const Function<Real>& source, const Function<Real>& target,
+  const Moments& moments = {},
+  MomentMonomials monomials = MomentMonomials::Interpolated);
 
 } // namespace pcms
 

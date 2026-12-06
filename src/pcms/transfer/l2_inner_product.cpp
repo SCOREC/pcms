@@ -1,8 +1,10 @@
 #include "pcms/transfer/l2_inner_product.hpp"
 #include "pcms/geometry/detail/quadrature.hpp"
+#include "pcms/field/analytic_function.hpp"
 #include "pcms/transfer/forms.hpp"
+#include "pcms/transfer/interpolator.hpp"
 #include "pcms/utility/assert.hpp"
-#include <array>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <span>
@@ -53,59 +55,101 @@ Real SumOfWeights(const Quadrature& quadrature)
   return sum;
 }
 
-// the monomials of degree at most `degree` in `dimension` coordinates, each
-// the product of two coordinates, -1 standing for 1
-std::vector<std::array<int, 2>> Monomials(int dimension, int degree)
+// the exponents of the monomials of degree at most `degree` in `dimension`
+// coordinates, [monomial][coordinate] in graded order, and their degrees
+struct Monomials
 {
-  if (degree < 0 || degree > 2) {
-    throw pcms_error("MomentError: the degree must be 0, 1 or 2, not " +
-                     std::to_string(degree));
+  Kokkos::View<int**, DeviceMemorySpace> exponents;
+  std::vector<int> degrees;
+};
+
+// appends the exponents of `exponent.size()` coordinates from `coordinate` on
+// that sum to `remaining`, the first coordinate's highest first
+void AppendExponents(int remaining, std::size_t coordinate,
+                     std::vector<int>& exponent,
+                     std::vector<std::vector<int>>& out)
+{
+  if (coordinate + 1 == exponent.size()) {
+    exponent[coordinate] = remaining;
+    out.push_back(exponent);
+    return;
   }
-  std::vector<std::array<int, 2>> monomials{{-1, -1}};
-  for (int i = 0; degree >= 1 && i < dimension; ++i) {
-    monomials.push_back({-1, i});
+  for (int e = remaining; e >= 0; --e) {
+    exponent[coordinate] = e;
+    AppendExponents(remaining - e, coordinate + 1, exponent, out);
   }
-  for (int i = 0; degree >= 2 && i < dimension; ++i) {
-    for (int j = i; j < dimension; ++j) {
-      monomials.push_back({i, j});
+}
+
+Monomials CreateMonomials(int dimension, int degree)
+{
+  std::vector<std::vector<int>> exponents;
+  std::vector<int> exponent(dimension);
+  Monomials monomials;
+  for (int d = 0; d <= degree; ++d) {
+    AppendExponents(d, 0, exponent, exponents);
+    monomials.degrees.resize(exponents.size(), d);
+  }
+  monomials.exponents = Kokkos::View<int**, DeviceMemorySpace>(
+    "pcms_monomial_exponents", exponents.size(), dimension);
+  auto host = Kokkos::create_mirror_view(monomials.exponents);
+  for (std::size_t k = 0; k < exponents.size(); ++k) {
+    for (int d = 0; d < dimension; ++d) {
+      host(k, d) = exponents[k][d];
     }
   }
+  Kokkos::deep_copy(monomials.exponents, host);
   return monomials;
 }
 
-// the integral of each component of `u` times each monomial, by the
-// quadrature of its space, over the ranks of its geometry;
-// [component * monomials + monomial]
-std::vector<Real> Moments(const Function<Real>& u,
-                          const std::vector<std::array<int, 2>>& monomials)
+// v(c) = monomial c at x, or monomial `monomial` in every component if it
+// is not -1
+struct MonomialValues
 {
-  const transfer::detail::BilinearForm form(u.GetSpacePtr());
-  const auto values = form.EvaluateTest(u).GetValues();
+  Kokkos::View<const int**, DeviceMemorySpace> exponents;
+  int monomial = -1;
+
+  KOKKOS_FUNCTION void operator()(const AnalyticPoint& x,
+                                  const AnalyticValue& v) const
+  {
+    for (std::size_t c = 0; c < v.extent(0); ++c) {
+      const int k = monomial < 0 ? static_cast<int>(c) : monomial;
+      Real m = 1;
+      for (std::size_t d = 0; d < exponents.extent(1); ++d) {
+        for (int e = 0; e < exponents(k, d); ++e) {
+          m *= x(d);
+        }
+      }
+      v(c) = m;
+    }
+  }
+};
+
+// the integrals of u(c) g(j) by the form's quadrature, [j * components + c],
+// over the ranks of its geometry
+std::vector<Real> Integrals(const transfer::detail::BilinearForm& form,
+                            Rank2View<const Real, DeviceMemorySpace> u,
+                            Rank2View<const Real, DeviceMemorySpace> g)
+{
   const auto& quadrature = form.GetQuadrature();
   const auto weights = quadrature.weights;
-  const auto x = quadrature.points->LocatedPoints().GetValues();
-  const auto num_components = static_cast<int>(values.extent(1));
-  std::vector<Real> moments;
-  moments.reserve(num_components * monomials.size());
-  for (int c = 0; c < num_components; ++c) {
-    for (const auto& monomial : monomials) {
-      const int a = monomial[0];
-      const int b = monomial[1];
+  std::vector<Real> integrals;
+  integrals.reserve(g.extent(1) * u.extent(1));
+  for (std::size_t j = 0; j < g.extent(1); ++j) {
+    for (std::size_t c = 0; c < u.extent(1); ++c) {
       Real sum = 0;
       Kokkos::parallel_reduce(
-        "pcms::MomentError",
+        "pcms::MomentResiduals",
         Kokkos::RangePolicy<DeviceMemorySpace::execution_space>(
           0, weights.extent(0)),
         KOKKOS_LAMBDA(const std::size_t p, Real& partial) {
-          const Real m = (a < 0 ? 1.0 : x(p, a)) * (b < 0 ? 1.0 : x(p, b));
-          partial += weights(p) * values(p, c) * m;
+          partial += weights(p) * u(p, c) * g(p, j);
         },
         sum);
-      moments.push_back(sum);
+      integrals.push_back(sum);
     }
   }
-  pcms::detail::SumOverRanks(*quadrature.points->GetGeometry(), moments);
-  return moments;
+  pcms::detail::SumOverRanks(*quadrature.points->GetGeometry(), integrals);
+  return integrals;
 }
 
 } // namespace
@@ -184,26 +228,93 @@ Real L2Integral::RMS(const Field<Real>& u, const Field<Real>& v) const
   return Distance(u, v) / std::sqrt(Measure());
 }
 
-Real MomentError(const Function<Real>& source, const Function<Real>& target,
-                 int degree)
+std::vector<Real> MomentResiduals(const Function<Real>& source,
+                                  const Function<Real>& target,
+                                  const Moments& moments,
+                                  MomentMonomials monomials)
 {
-  const auto& system = source.GetSpace().GetCoordinateSystem();
+  const auto& system = target.GetSpace().GetCoordinateSystem();
   if (!pcms::detail::SameCoordinateSystem(
-        system, target.GetSpace().GetCoordinateSystem())) {
-    throw pcms_error("MomentError: the source and the target must be in the "
-                     "same coordinate system");
+        system, source.GetSpace().GetCoordinateSystem())) {
+    throw pcms_error("MomentResiduals: the source and the target must be in "
+                     "the same coordinate system");
   }
-  if (source.GetLayout().GetNumComponents() !=
-      target.GetLayout().GetNumComponents()) {
-    throw pcms_error("MomentError: the source and the target must have the "
-                     "same number of components");
+  const int components = target.GetLayout().GetNumComponents();
+  if (source.GetLayout().GetNumComponents() != components) {
+    throw pcms_error("MomentResiduals: the source and the target must have "
+                     "the same number of components");
   }
-  const auto monomials = Monomials(system->Dimension(), degree);
-  const auto source_moments = Moments(source, monomials);
-  const auto target_moments = Moments(target, monomials);
+  if (moments.degree < -1) {
+    throw pcms_error("MomentResiduals: the degree must be -1 or more, not " +
+                     std::to_string(moments.degree));
+  }
+  const int reproduced = target.GetSpace().ReproducedPolynomialDegree();
+  const int degree =
+    moments.degree >= 0 ? moments.degree : std::max(reproduced, 0);
+  const auto set = CreateMonomials(system->Dimension(), degree);
+  const int count = static_cast<int>(set.degrees.size());
+
+  const transfer::detail::BilinearForm source_form(source.GetSpacePtr());
+  const transfer::detail::BilinearForm target_form(target.GetSpacePtr());
+  const auto u = source_form.EvaluateTest(source);
+  const auto t = target_form.EvaluateTest(target);
+  if (u.GetBasis() != t.GetBasis()) {
+    throw pcms_error("MomentResiduals: the source and the target must have "
+                     "the same value basis");
+  }
+
+  // the monomials themselves, which interpolate to themselves up to the
+  // reproduced degree
+  const auto exact = CreateAnalyticFunction<Real>(
+    MonomialValues{set.exponents}, system, ValueBasis::Scalar(), count);
+  const auto source_exact = source_form.WithTrial(exact.GetSpacePtr());
+  const auto target_exact = target_form.WithTrial(exact.GetSpacePtr());
+  auto residuals = Integrals(source_form, u.GetValues(),
+                             source_exact.EvaluateTrial(exact).GetValues());
+  const auto target_moments = Integrals(
+    target_form, t.GetValues(), target_exact.EvaluateTrial(exact).GetValues());
+  for (std::size_t i = 0; i < residuals.size(); ++i) {
+    residuals[i] -= target_moments[i];
+  }
+  if (monomials == MomentMonomials::Exact || degree <= reproduced) {
+    return residuals;
+  }
+
+  // the others interpolated in the target space, in every component
+  const auto source_on_target = source_form.WithTrial(target.GetSpacePtr());
+  const auto target_on_target = target_form.WithTrial(target.GetSpacePtr());
+  auto interpolated = target.GetSpace().CreateFunction<Real>();
+  const auto space = CreateAnalyticSpace<MonomialValues>(
+    system, ValueBasis::Scalar(), components);
+  auto m = space->CreateFunction(MonomialValues{set.exponents, 0});
+  const auto interpolate =
+    CreateInterpolator<Real>(space, target.GetSpacePtr());
+  for (int k = 0; k < count; ++k) {
+    if (set.degrees[k] <= reproduced) {
+      continue;
+    }
+    AnalyticFunctor<MonomialValues>(m).monomial = k;
+    interpolate->Apply(m, interpolated);
+    const auto s =
+      Integrals(source_form, u.GetValues(),
+                source_on_target.EvaluateTrial(interpolated).GetValues());
+    const auto r =
+      Integrals(target_form, t.GetValues(),
+                target_on_target.EvaluateTrial(interpolated).GetValues());
+    // component c against component c of the interpolated monomial
+    for (int c = 0; c < components; ++c) {
+      residuals[k * components + c] =
+        s[c * components + c] - r[c * components + c];
+    }
+  }
+  return residuals;
+}
+
+Real MomentError(const Function<Real>& source, const Function<Real>& target,
+                 const Moments& moments, MomentMonomials monomials)
+{
   Real sum = 0;
-  for (std::size_t i = 0; i < source_moments.size(); ++i) {
-    const Real d = source_moments[i] - target_moments[i];
+  for (const Real d : MomentResiduals(source, target, moments, monomials)) {
     sum += d * d;
   }
   return std::sqrt(sum);

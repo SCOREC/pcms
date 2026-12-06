@@ -253,12 +253,31 @@ void bind_transfer_field_module(py::module& m)
     .def("rms", &L2Integral::RMS, py::arg("u"), py::arg("v"),
          "sqrt of the integral of |u - v|^2 over the measure");
 
+  py::class_<Moments>(m, "Moments",
+                      "The moments of a function: the integrals of u m over "
+                      "the monomials m of degree at most `degree` in the "
+                      "coordinates of the target, in graded order")
+    .def(py::init([](int degree) { return Moments{degree}; }),
+         py::arg("degree") = -1,
+         "-1: the polynomial degree the target space reproduces, or 0")
+    .def_readwrite("degree", &Moments::degree);
+
+  py::enum_<MomentMonomials>(m, "MomentMonomials")
+    .value("Interpolated", MomentMonomials::Interpolated,
+           "The monomials interpolated in the target space: the functionals "
+           "a constraint on a transfer into it preserves")
+    .value("Exact", MomentMonomials::Exact, "The monomials themselves");
+
+  m.def("moment_residuals", &MomentResiduals, py::arg("source"),
+        py::arg("target"), py::arg("moments") = Moments{},
+        py::arg("monomials") = MomentMonomials::Interpolated,
+        "The differences of the moments of the source and the target, "
+        "[monomial * components + component], each integral by its space's "
+        "quadrature");
   m.def("moment_error", &MomentError, py::arg("source"), py::arg("target"),
-        py::arg("degree") = 1,
-        "The 2-norm of the differences of the moments (integral of u m) of "
-        "the source and the target over the monomials m of degree at most "
-        "`degree` (0, 1 or 2) in their coordinates, each integral by its "
-        "space's quadrature, over all components");
+        py::arg("moments") = Moments{},
+        py::arg("monomials") = MomentMonomials::Interpolated,
+        "The 2-norm of moment_residuals");
 
   m.def(
     "create_projection",

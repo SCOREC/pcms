@@ -346,6 +346,8 @@ void CheckL2Integrals(const Space& space, const Space& serial,
   check(integral.Measure(), 1.0, "Measure");
   check(integral.RMS(u, zero), serial_integral.Norm(serial_u), "RMS");
   check(pcms::MomentError(u, serial_u), 0.0, "MomentError");
+  check(pcms::MomentError(u, serial_u, pcms::Moments{2}), 0.0,
+        "MomentError of interpolated degree-2 monomials");
 }
 
 void RunProjectionCases(Omega_h::Library& library, int dim, bool ghosted)

@@ -77,13 +77,21 @@ def test_moment_error():
     shifted = _function(other, lambda x: c + 1.0 + x[:, 0] - x[:, 1])
     assert pcms.moment_error(u, u) == 0.0
     # the moments of c against 1, x and y on the unit square
-    assert pcms.moment_error(u, shifted, 0) == pytest.approx(c, rel=1e-13)
+    assert pcms.moment_error(u, shifted, pcms.Moments(0)) == pytest.approx(
+        c, rel=1e-13)
+    # Q1 reproduces degree 1, the default
     assert pcms.moment_error(u, shifted) == pytest.approx(c * math.sqrt(1.5),
                                                           rel=1e-13)
-    assert pcms.moment_error(u, shifted, degree=1) == pytest.approx(
-        c * math.sqrt(1.5), rel=1e-13)
+    residuals = pcms.moment_residuals(u, shifted)
+    assert residuals == pytest.approx([-c, -c / 2, -c / 2], rel=1e-13)
+    # x^2 and y^2 are interpolated on the target grid
+    exact = pcms.moment_error(u, shifted, pcms.Moments(2),
+                              pcms.MomentMonomials.Exact)
+    assert exact == pytest.approx(
+        c * math.sqrt(1.5 + 2.0 / 9.0 + 1.0 / 16.0), rel=1e-13)
+    assert pcms.moment_error(u, shifted, pcms.Moments(2)) > exact
     with pytest.raises(RuntimeError):
-        pcms.moment_error(u, shifted, 3)
+        pcms.moment_error(u, shifted, pcms.Moments(-2))
 
 
 def test_moment_error_of_vector_fields():
@@ -127,6 +135,7 @@ def test_conservative_projection_preserves_moments(world):
     pcms.create_conservative_projection(source_space, target_space).apply(
         source, target)
     assert pcms.moment_error(source, target) < 1e-12
-    assert pcms.moment_error(source, target, 2) > 1e-6
+    assert pcms.moment_error(source, target, pcms.Moments(2),
+                             pcms.MomentMonomials.Exact) > 1e-6
     integral = pcms.L2Integral(target_space, source_space)
     assert integral.rms(target, source) < 1e-1

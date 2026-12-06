@@ -33,7 +33,8 @@ public:
   GO GetNumGlobalDofHolder() const override;
 
   GlobalIDView<HostMemorySpace> GetGidsHost() const override;
-  GlobalIDView<DeviceMemorySpace> GetGids() const;
+  /// @return the global ids of the DOF holders with ghosts, in mesh order
+  [[nodiscard]] GlobalIDView<DeviceMemorySpace> GetGidsWithGhosts() const;
   CoordinateView<DeviceMemorySpace> GetDOFHolderCoordinates() const override;
   EntOffsetsArray GetEntOffsets() const override;
 

@@ -25,4 +25,17 @@ OwnerHints DOFHolderOwners(const FieldLayout& layout)
   return OwnerHints{layout.GetGeometry(), entity_dim, entities};
 }
 
+GlobalIDView<DeviceMemorySpace> FieldLayout::GetGids() const
+{
+  const auto host = GetGidsHost();
+  if (gids_.extent(0) != host.size()) {
+    Kokkos::View<GO*, HostMemorySpace> copy("field_layout_gids", host.size());
+    for (std::size_t i = 0; i < host.size(); ++i) {
+      copy(i) = host[i];
+    }
+    gids_ = Kokkos::create_mirror_view_and_copy(DeviceMemorySpace{}, copy);
+  }
+  return GlobalIDView<DeviceMemorySpace>(gids_.data(), gids_.size());
+}
+
 } // namespace pcms

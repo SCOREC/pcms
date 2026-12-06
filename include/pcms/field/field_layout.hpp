@@ -72,6 +72,9 @@ public:
 
   virtual GlobalIDView<HostMemorySpace> GetGidsHost() const = 0;
 
+  // Device analogue of GetGidsHost(): the global ids of the owned DOF holders.
+  [[nodiscard]] virtual GlobalIDView<DeviceMemorySpace> GetGids() const;
+
   virtual EntOffsetsArray GetEntOffsets() const = 0;
 
   [[nodiscard]] const std::shared_ptr<const CoordinateSystem>&
@@ -128,6 +131,8 @@ private:
   std::shared_ptr<const CoordinateSystem> system_;
   std::shared_ptr<const Geometry> geometry_;
   std::string name_;
+  // GetGids(): the owned global ids copied to the device on first use
+  mutable Kokkos::View<GO*, DeviceMemorySpace> gids_;
 };
 
 /// @brief The entities of the layout's geometry the DOF holders of `layout`

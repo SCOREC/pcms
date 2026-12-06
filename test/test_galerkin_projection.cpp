@@ -322,14 +322,6 @@ TEST_CASE("coefficient operations: LinearSum, Scale, Const, Div, DotProd, "
 namespace
 {
 
-std::vector<double> FieldValues(const pcms::Field<pcms::Real>& field)
-{
-  const auto values =
-    pcms::detail::FlattenToRank1View(field.GetDOFHolderDataHost().GetValues());
-  return std::vector<double>(values.data_handle(),
-                             values.data_handle() + values.size());
-}
-
 std::shared_ptr<const pcms::omega_h::OmegaHGeometry> MakeGeometry(
   Omega_h::Mesh& mesh)
 {
@@ -359,8 +351,11 @@ TEST_CASE("CreateProjection with a reference-rule quadrature reproduces fields "
     pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH});
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
-  pcms::test::SetFieldComponents(
-    source, [](pcms::Real x, pcms::Real y, pcms::Real* out) { out[0] = 2.0; });
+  const auto two = KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/)
+  {
+    return 2.0;
+  };
+  pcms::test::Interpolate(two, source);
   pcms::detail::ProjectionOptions options;
   options.quadrature =
     pcms::CreateGaussQuadrature(target_space->GetGeometry(), 2);
@@ -368,9 +363,7 @@ TEST_CASE("CreateProjection with a reference-rule quadrature reproduces fields "
     pcms::detail::CreateProjection(source_space, target_space, options);
   projection->Apply(source, target);
   // a constant is in both spaces: the projection is the constant
-  for (const double value : FieldValues(target)) {
-    CHECK(value == Catch::Approx(2.0).margin(1e-10));
-  }
+  CHECK(pcms::test::L2Error(target, two) < 1e-10);
 }
 
 TEST_CASE("CreateProjection projects several components at once",
@@ -395,24 +388,17 @@ TEST_CASE("CreateProjection projects several components at once",
            : pcms::ValueBasis{};
   auto source = source_space->CreateFunction<pcms::Real>("", basis);
   auto target = target_space->CreateFunction<pcms::Real>("", basis);
-  pcms::test::SetFieldComponents(
-    source, [](pcms::Real x, pcms::Real y, pcms::Real* out) {
-      out[0] = x + y;
-      out[1] = 2 * x - y + 0.5;
-    });
+  const auto linear =
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v)
+  {
+    v(0) = x(0) + x(1);
+    v(1) = 2 * x(0) - x(1) + 0.5;
+  };
+  pcms::test::Interpolate(linear, source);
   auto projection = pcms::detail::CreateProjection(
     source_space, target_space, {.control_variate = control_variate});
   projection->Apply(source, target);
-  const auto values = FieldValues(target);
-  const auto coords = pcms::test::CopyCoordinatesToHost(
-    target_space->GetLayout()->GetDOFHolderCoordinates().GetValues());
-  REQUIRE(values.size() == 2 * coords.extent(0));
-  for (std::size_t i = 0; i < coords.extent(0); ++i) {
-    CHECK(values[2 * i] ==
-          Catch::Approx(coords(i, 0) + coords(i, 1)).margin(1e-10));
-    CHECK(values[2 * i + 1] ==
-          Catch::Approx(2 * coords(i, 0) - coords(i, 1) + 0.5).margin(1e-10));
-  }
+  CHECK(pcms::test::L2Error(target, linear) < 1e-10);
 }
 
 TEST_CASE("CreateProjection from a mapped space writes the target's "
@@ -436,12 +422,13 @@ TEST_CASE("CreateProjection from a mapped space writes the target's "
                                 .variance = pcms::values::Vector};
   // R e_R: (x, y, 0)
   auto source = source_space->CreateFunction<pcms::Real>("v", vector);
-  pcms::test::SetFieldComponents(
-    source, [](pcms::Real r, pcms::Real, pcms::Real, pcms::Real* out) {
-      out[0] = r;
-      out[1] = 0;
-      out[2] = 0;
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
+      v(0) = x(0);
+      v(1) = 0;
+      v(2) = 0;
+    },
+    source);
   auto target = target_space->CreateFunction<pcms::Real>("v", vector);
   pcms::detail::ProjectionOptions options;
   options.solve.relative_tolerance = 1e-13;
@@ -449,15 +436,13 @@ TEST_CASE("CreateProjection from a mapped space writes the target's "
     pcms::CreateMappedSpace(source_space, pcms::CreateCartesianToCylindrical()),
     target_space, options);
   projection->Apply(source, target);
-  const auto values = target.GetDOFHolderDataHost().GetValues();
-  const auto coords = pcms::test::CopyCoordinatesToHost(
-    target_space->GetLayout()->GetDOFHolderCoordinates().GetValues());
-  for (std::size_t i = 0; i < coords.extent(0); ++i) {
-    CAPTURE(i);
-    CHECK(values(i, 0) == Catch::Approx(coords(i, 0)).margin(1e-10));
-    CHECK(values(i, 1) == Catch::Approx(coords(i, 1)).margin(1e-10));
-    CHECK(values(i, 2) == Catch::Approx(0).margin(1e-10));
-  }
+  CHECK(pcms::test::L2Error(
+          target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                                const pcms::AnalyticValue& v) {
+            v(0) = x(0);
+            v(1) = x(1);
+            v(2) = 0;
+          }) < 1e-10);
   auto functional = source_space->CreateFunction<pcms::Real>("f", vector);
   CHECK_NOTHROW(projection->ApplyTranspose(target, functional));
 }
@@ -575,10 +560,11 @@ TEST_CASE("projection: both solve methods and the lumped mass",
   const auto source_space = pcms::test::MakeP1Space(source_geometry);
   const auto target_space = pcms::test::MakeP1Space(target_mesh);
   auto source = source_space->CreateFunction<pcms::Real>();
-  pcms::test::SetField(
-    source, OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) {
-      return std::sin(4 * x) * std::cos(3 * y);
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return std::sin(4 * x(0)) * std::cos(3 * x(1));
+    },
+    source);
   const auto project = [&](pcms::detail::ProjectionOptions options) {
     auto target = target_space->CreateFunction<pcms::Real>();
     pcms::detail::CreateProjection(source_space, target_space, options)

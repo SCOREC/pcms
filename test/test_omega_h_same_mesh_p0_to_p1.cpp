@@ -330,30 +330,13 @@ std::array<double, Dim + 1> P1Moments(Omega_h::Mesh& mesh,
 }
 
 // A P0 field that varies from element to element at the ~10% level, so a
-// misattributed or double-counted piece of any element is visible. The arity
-// of operator() selects the dimension in pcms::test::SetField.
-template <int Dim>
-struct SourceFunction;
-
-template <>
-struct SourceFunction<2>
+// misattributed or double-counted piece of any element is visible.
+KOKKOS_INLINE_FUNCTION pcms::Real SourceValue(pcms::Real x, pcms::Real y,
+                                              pcms::Real z)
 {
-  KOKKOS_INLINE_FUNCTION pcms::Real operator()(pcms::Real x, pcms::Real y) const
-  {
-    return 10.0 + Kokkos::sin(0.011 * x) + 0.5 * Kokkos::cos(0.017 * y);
-  }
-};
-
-template <>
-struct SourceFunction<3>
-{
-  KOKKOS_INLINE_FUNCTION pcms::Real operator()(pcms::Real x, pcms::Real y,
-                                               pcms::Real z) const
-  {
-    return 10.0 + Kokkos::sin(0.011 * x) + 0.5 * Kokkos::cos(0.017 * y) +
-           0.001 * z;
-  }
-};
+  return 10.0 + Kokkos::sin(0.011 * x) + 0.5 * Kokkos::cos(0.017 * y) +
+         0.001 * z;
+}
 
 template <int Dim>
 std::vector<double> ProjectSameMesh(Omega_h::Mesh& mesh,
@@ -365,7 +348,11 @@ std::vector<double> ProjectSameMesh(Omega_h::Mesh& mesh,
   auto target_space = pcms::test::MakeP1Space(geometry);
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
-  pcms::test::SetField(source, SourceFunction<Dim>{});
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return SourceValue(x(0), x(1), Dim == 3 ? x(2) : 0.0);
+    },
+    source);
 
   auto projection = pcms::CreateConservativeProjection(
     source_space, target_space, {.mass_matrix_type = mass_type});

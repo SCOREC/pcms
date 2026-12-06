@@ -204,10 +204,11 @@ TEST_CASE("FieldSerializer round-trips an order-1 Omega_h field")
   auto space = pcms::test::MakeP1Space(mesh);
   auto field = space->CreateFunction<pcms::Real>();
 
-  pcms::test::SetField(
-    field, OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) {
-      return pcms::test::linear_f(x, y);
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return pcms::test::linear_f(x(0), x(1));
+    },
+    field);
 
   CheckSerializeDeserialize(field);
 }

@@ -29,7 +29,8 @@ TEST_CASE("omega_h_field2 out of bounds FILL mode")
   auto geometry = pcms::CreateGeometry(mesh, pcms::detail::DeferredCartesian());
   auto factory = pcms::CreateLagrangeSpace(geometry, 1, 1);
   auto field = factory->CreateFunction<Real>();
-  pcms::test::SetField(field, OMEGA_H_LAMBDA(Real x, Real y) { return x + y; });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + x(1); }, field);
 
   Real fill_value = -999.0;
 
@@ -60,7 +61,8 @@ TEST_CASE("uniform_grid_field out of bounds FILL mode")
     pcms::uniform_grid::CreateGeometry(grid, pcms::detail::DeferredCartesian()),
     1, 1);
   auto field = factory->CreateFunction<Real>();
-  pcms::test::SetField(field, OMEGA_H_LAMBDA(Real x, Real y) { return x + y; });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + x(1); }, field);
 
   Real fill_value = -999.0;
 
@@ -90,7 +92,8 @@ TEST_CASE("spline_field out of bounds FILL mode")
   auto factory = pcms::CreateSplineSpace(pcms::uniform_grid::CreateGeometry(
     grid, pcms::detail::DeferredCartesian()));
   auto field = factory->CreateFunction<Real>();
-  pcms::test::SetField(field, OMEGA_H_LAMBDA(Real x, Real y) { return x + y; });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + x(1); }, field);
 
   Real fill_value = -999.0;
 

@@ -49,26 +49,27 @@ std::vector<Real> Random(int n, int dim, unsigned seed)
   return pts;
 }
 
-// a linear function of the coordinates of point i
-Real Linear(const std::vector<Real>& pts, int dim, int i)
+// a linear function of the coordinates x(d) of a point
+template <typename Point>
+KOKKOS_INLINE_FUNCTION Real Linear(const Point& x)
 {
   Real v = 0.5;
-  for (int d = 0; d < dim; ++d) {
-    v += (d + 1.0) * pts[static_cast<size_t>(i) * dim + d];
+  for (LO d = 0; d < static_cast<LO>(x.extent(0)); ++d) {
+    v += (d + 1.0) * x(d);
   }
   return v;
 }
 
-void SetLinear(pcms::Function<Real>& f, const std::vector<Real>& sites, int dim)
+Real Linear(const std::vector<Real>& pts, int dim, int i)
 {
-  const int n = static_cast<int>(sites.size()) / dim;
-  Kokkos::View<Real*, HostMemorySpace> data("data", n);
-  for (int i = 0; i < n; ++i) {
-    data(i) = Linear(sites, dim, i);
-  }
-  f.SetDOFHolderDataHost(pcms::ValueView<const Real, HostMemorySpace>(
-    pcms::ValueBasis{},
-    pcms::Rank2View<const Real, HostMemorySpace>(data.data(), n, 1)));
+  return Linear(pcms::Rank1View<const Real, HostMemorySpace>(
+    pts.data() + static_cast<size_t>(i) * dim, dim));
+}
+
+void SetLinear(pcms::Function<Real>& f)
+{
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Linear(x); }, f);
 }
 
 pcms::CoordinateView<HostMemorySpace> HostCoords(std::vector<Real>& pts,
@@ -110,7 +111,7 @@ void RunPointCloud(int dim, int num_sites, int min_supports, double radius)
     pcms::MLSOptions{.degree = 1, .tol = 1e-12});
   REQUIRE(space->GetCoordinateSystem()->Dimension() == dim);
   auto f = space->CreateFunction<Real>();
-  SetLinear(f, sites, dim);
+  SetLinear(f);
   pcms::QueryPoints query(space->GetGeometry());
   // two batches of different points: the second one takes the rebind path
   CheckLinear(space, f, query, Random(50, dim, 100 + dim), dim, Tol);
@@ -296,7 +297,7 @@ TEST_CASE("an external geometry kind provides the supports of a 5D cloud")
     pcms::point_cloud::CreateGeometry(layout),
     pcms::MLSOptions{.degree = 1, .tol = 1e-12});
   auto f = space->CreateFunction<Real>();
-  SetLinear(f, sites, Dim);
+  SetLinear(f);
   pcms::QueryPoints query(space->GetGeometry());
   CheckLinear(space, f, query, Random(20, Dim, 12), Dim, Tol);
   REQUIRE(kind->calls == 1);

@@ -87,7 +87,8 @@ TEST_CASE("1D linear Lagrange reproduces linear functions")
   const auto space =
     pcms::CreateLagrangeSpace(MakeGeometry(-1.0, 4.0, 5), 1, 1);
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::SetField(f, KOKKOS_LAMBDA(Real x) { return Linear(x); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Linear(x(0)); }, f);
   // interior, cell boundaries and both ends of the grid
   const std::vector<Real> pts{-1.0, -0.9, -0.2, 0.0, 1.3, 2.9, 3.0};
   const auto values = EvaluateAt(*space, f, pts);
@@ -101,7 +102,8 @@ TEST_CASE("1D piecewise-constant Lagrange evaluates the cell value")
 {
   const auto space = pcms::CreateLagrangeSpace(MakeGeometry(0.0, 4.0, 4), 0, 1);
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::SetField(f, KOKKOS_LAMBDA(Real x) { return Linear(x); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Linear(x(0)); }, f);
   const auto values = EvaluateAt(*space, f, {0.2, 1.7, 3.9});
   REQUIRE_THAT(values(0, 0), WithinAbs(Linear(0.5), Tol));
   REQUIRE_THAT(values(1, 0), WithinAbs(Linear(1.5), Tol));
@@ -116,10 +118,12 @@ TEST_CASE("1D multi-component Lagrange")
 {
   const auto space = pcms::CreateLagrangeSpace(MakeGeometry(0.0, 1.0, 4), 1, 2);
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::SetFieldComponents(f, [](Real x, Real* out) {
-    out[0] = x;
-    out[1] = 2.0 - x;
-  });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
+      v(0) = x(0);
+      v(1) = 2.0 - x(0);
+    },
+    f);
   const auto bound = pcms::test::Bind(*space->GetGeometry(), {0.3, 0.8});
   const auto evaluator = space->CreatePointEvaluator<Real>(bound);
   const auto values =
@@ -133,7 +137,8 @@ TEST_CASE("1D cubic spline reproduces cubics, ends included")
 {
   const auto space = pcms::CreateSplineSpace(MakeGeometry(-1.0, 4.0, 8));
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::SetField(f, KOKKOS_LAMBDA(Real x) { return Cubic(x); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Cubic(x(0)); }, f);
   // not-a-knot boundary conditions: exact on the whole grid, ends included
   const std::vector<Real> pts{-1.0, -0.93, -0.3, 0.0, 0.77, 1.9, 2.99, 3.0};
   const auto values = EvaluateAt(*space, f, pts);
@@ -153,7 +158,9 @@ TEST_CASE("1D spline of a smooth function converges")
 {
   const auto space = pcms::CreateSplineSpace(MakeGeometry(0.0, 3.0, 32));
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::SetField(f, KOKKOS_LAMBDA(Real x) { return Kokkos::sin(x); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Kokkos::sin(x(0)); },
+    f);
   const std::vector<Real> pts{0.05, 0.9, 1.57, 2.4, 2.95};
   const auto values = EvaluateAt(*space, f, pts);
   const auto gradient =
@@ -174,7 +181,8 @@ TEST_CASE("1D evaluation fills points outside the grid")
     const auto space = spline ? pcms::CreateSplineSpace(geometry)
                               : pcms::CreateLagrangeSpace(geometry, 1, 1);
     auto f = space->CreateFunction<Real>("f");
-    pcms::test::SetField(f, KOKKOS_LAMBDA(Real x) { return Linear(x); });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Linear(x(0)); }, f);
     const auto values = EvaluateAt(*space, f, {-0.5, 1.0, 2.5},
                                    DifferentialOperator::Value, fill);
     REQUIRE(values(0, 0) == -7.0);
@@ -187,7 +195,8 @@ TEST_CASE("1D evaluation fills points outside the grid")
   // NEAREST_BOUNDARY extrapolates linearly from the closest cell
   const auto space = pcms::CreateLagrangeSpace(MakeGeometry(0.0, 2.0, 8), 1, 1);
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::SetField(f, KOKKOS_LAMBDA(Real x) { return Linear(x); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Linear(x(0)); }, f);
   const auto values =
     EvaluateAt(*space, f, {-0.5, 2.5}, DifferentialOperator::Value,
                OutOfBoundsPolicy{OutOfBoundsMode::NEAREST_BOUNDARY, 0.0});
@@ -199,7 +208,8 @@ TEST_CASE("1D spaces interpolate between grids")
 {
   const auto source = pcms::CreateSplineSpace(MakeGeometry(-1.0, 4.0, 8));
   auto f = source->CreateFunction<Real>("f");
-  pcms::test::SetField(f, KOKKOS_LAMBDA(Real x) { return Cubic(x); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Cubic(x(0)); }, f);
 
   // the target grid is a different, finer one inside the source grid
   const auto target_geometry = MakeGeometry(-0.5, 3.0, 20);
@@ -229,7 +239,8 @@ TEST_CASE("1D spaces interpolate between grids")
   const auto fine = pcms::CreateLagrangeSpace(MakeGeometry(0.1, 0.8, 13), 1, 1);
   auto lf = lagrange->CreateFunction<Real>("f");
   auto ff = fine->CreateFunction<Real>("f");
-  pcms::test::SetField(lf, KOKKOS_LAMBDA(Real x) { return Linear(x); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Linear(x(0)); }, lf);
   pcms::CreateInterpolator<Real>(lagrange, fine)->Apply(lf, ff);
   const auto fine_coords = pcms::test::CopyCoordinatesToHost(
     fine->GetLayout()->GetDOFHolderCoordinates().GetValues());
@@ -249,7 +260,8 @@ TEST_CASE("1D QueryPoints locate twice")
 {
   const auto space = pcms::CreateSplineSpace(MakeGeometry(-1.0, 4.0, 8));
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::SetField(f, KOKKOS_LAMBDA(Real x) { return Cubic(x); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Cubic(x(0)); }, f);
   const auto basis = f.GetData().GetValueBasis();
 
   pcms::QueryPoints query(space->GetGeometry(),

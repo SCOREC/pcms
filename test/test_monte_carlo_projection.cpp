@@ -35,9 +35,11 @@ TEST_CASE("CreateControlVariateProjection: exact for fields in the target "
 
   auto source_field = source_space->CreateFunction<pcms::Real>();
   auto target_field = target_space->CreateFunction<pcms::Real>();
-  pcms::test::SetField(
-    source_field,
-    OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) { return 3.0 * x - y + 0.25; });
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return 3.0 * x(0) - x(1) + 0.25;
+  };
+  pcms::test::Interpolate(linear, source_field);
 
   const auto mass_type =
     GENERATE(pcms::MassMatrixType::Consistent, pcms::MassMatrixType::Lumped);
@@ -47,17 +49,7 @@ TEST_CASE("CreateControlVariateProjection: exact for fields in the target "
     source_space, target_space,
     {.samples_per_element = 4, .mass_matrix_type = mass_type});
   projection->Apply(source_field, target_field);
-
-  const auto values = pcms::detail::FlattenToRank1View(
-    target_field.GetDOFHolderDataHost().GetValues());
-  const auto coords_h = pcms::test::CopyCoordinatesToHost(
-    pcms::omega_h::MakeConstRank2View(target_mesh.coords(), 2));
-  REQUIRE(static_cast<Omega_h::LO>(values.size()) == target_mesh.nverts());
-  for (Omega_h::LO i = 0; i < target_mesh.nverts(); ++i) {
-    const double expected = 3.0 * coords_h(i, 0) - coords_h(i, 1) + 0.25;
-    CAPTURE(i, expected, values[i]);
-    CHECK(values[i] == Catch::Approx(expected).margin(1e-9));
-  }
+  CHECK(pcms::test::L2Error(target_field, linear) < 1e-9);
 }
 
 TEST_CASE("CreateControlVariateProjection: reduces error vs plain Monte Carlo",
@@ -74,18 +66,17 @@ TEST_CASE("CreateControlVariateProjection: reduces error vs plain Monte Carlo",
   auto target_space = pcms::test::MakeP1Space(target_mesh);
 
   auto source_field = source_space->CreateFunction<pcms::Real>();
-  pcms::test::SetField(
-    source_field, OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) {
-      return x * x + x * y + 0.5 * y * y;
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return x(0) * x(0) + x(0) * x(1) + 0.5 * x(1) * x(1);
+    },
+    source_field);
 
   // Reference: exact mesh-intersection quadrature projection.
   auto reference_field = target_space->CreateFunction<pcms::Real>();
   auto reference_projection =
     pcms::CreateConservativeProjection(source_space, target_space);
   reference_projection->Apply(source_field, reference_field);
-  const auto reference = pcms::detail::FlattenToRank1View(
-    reference_field.GetDOFHolderDataHost().GetValues());
 
   const int samples_per_element = 64;
   const uint64_t seed = 20240611;
@@ -98,8 +89,6 @@ TEST_CASE("CreateControlVariateProjection: reduces error vs plain Monte Carlo",
   auto mc_field = target_space->CreateFunction<pcms::Real>();
   pcms::detail::CreateProjection(source_space, target_space, mc_options)
     ->Apply(source_field, mc_field);
-  const auto mc_projected_h = pcms::detail::FlattenToRank1View(
-    mc_field.GetDOFHolderDataHost().GetValues());
 
   // Control-variate projection with the same sampling configuration.
   auto cv_field = target_space->CreateFunction<pcms::Real>();
@@ -107,15 +96,8 @@ TEST_CASE("CreateControlVariateProjection: reduces error vs plain Monte Carlo",
     source_space, target_space,
     {.samples_per_element = samples_per_element, .seed = seed});
   cv_projection->Apply(source_field, cv_field);
-  const auto cv_values = pcms::detail::FlattenToRank1View(
-    cv_field.GetDOFHolderDataHost().GetValues());
-
-  double mc_error = 0.0;
-  double cv_error = 0.0;
-  for (Omega_h::LO i = 0; i < target_mesh.nverts(); ++i) {
-    mc_error = std::max(mc_error, std::abs(mc_projected_h[i] - reference[i]));
-    cv_error = std::max(cv_error, std::abs(cv_values[i] - reference[i]));
-  }
+  const auto mc_error = pcms::test::MaxDifference(mc_field, reference_field);
+  const auto cv_error = pcms::test::MaxDifference(cv_field, reference_field);
   CAPTURE(mc_error, cv_error);
   CHECK(cv_error < mc_error);
 }
@@ -130,8 +112,9 @@ TEST_CASE("CreateProjection: a Monte Carlo quadrature uses the control variate "
   auto source_space = pcms::test::MakeP1Space(source_mesh);
   auto target_space = pcms::test::MakeP1Space(target_mesh);
   auto source = source_space->CreateFunction<pcms::Real>();
-  pcms::test::SetField(
-    source, OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) { return x * x + y; });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) * x(0) + x(1); },
+    source);
   const int samples_per_element = 16;
   const uint64_t seed = 7;
 
@@ -147,13 +130,7 @@ TEST_CASE("CreateProjection: a Monte Carlo quadrature uses the control variate "
     {.samples_per_element = samples_per_element, .seed = seed})
     ->Apply(source, explicit_cv);
 
-  const auto a = pcms::detail::FlattenToRank1View(
-    by_default.GetDOFHolderDataHost().GetValues());
-  const auto b = pcms::detail::FlattenToRank1View(
-    explicit_cv.GetDOFHolderDataHost().GetValues());
-  for (std::size_t i = 0; i < a.size(); ++i) {
-    CHECK(a[i] == Catch::Approx(b[i]).margin(1e-12));
-  }
+  CHECK(pcms::test::MaxDifference(by_default, explicit_cv) < 1e-12);
 }
 
 // ---------------------------------------------------------------------------
@@ -171,17 +148,16 @@ TEST_CASE(
   auto target_space = pcms::test::MakeP1Space(target_mesh);
 
   auto source = source_space->CreateFunction<pcms::Real>();
-  pcms::test::SetField(
-    source, KOKKOS_LAMBDA(pcms::Real x, pcms::Real y, pcms::Real z) {
-      return x * x + y * y + z * z;
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return x(0) * x(0) + x(1) * x(1) + x(2) * x(2);
+    },
+    source);
 
   auto reference = target_space->CreateFunction<pcms::Real>();
   auto ref_proj =
     pcms::CreateConservativeProjection(source_space, target_space);
   ref_proj->Apply(source, reference);
-  const auto ref_vals = pcms::detail::FlattenToRank1View(
-    reference.GetDOFHolderDataHost().GetValues());
 
   const int nsample = 64;
   const uint64_t seed = 20240611;
@@ -193,21 +169,13 @@ TEST_CASE(
   auto mc_field = target_space->CreateFunction<pcms::Real>();
   pcms::detail::CreateProjection(source_space, target_space, mc_options)
     ->Apply(source, mc_field);
-  const auto mc_h = pcms::detail::FlattenToRank1View(
-    mc_field.GetDOFHolderDataHost().GetValues());
 
   auto cv_field = target_space->CreateFunction<pcms::Real>();
   auto cv = pcms::CreateControlVariateProjection(
     source_space, target_space, {.samples_per_element = nsample, .seed = seed});
   cv->Apply(source, cv_field);
-  const auto cv_vals = pcms::detail::FlattenToRank1View(
-    cv_field.GetDOFHolderDataHost().GetValues());
-
-  double mc_err = 0.0, cv_err = 0.0;
-  for (Omega_h::LO i = 0; i < target_mesh.nverts(); ++i) {
-    mc_err = std::max(mc_err, std::abs(mc_h[i] - ref_vals[i]));
-    cv_err = std::max(cv_err, std::abs(cv_vals[i] - ref_vals[i]));
-  }
+  const auto mc_err = pcms::test::MaxDifference(mc_field, reference);
+  const auto cv_err = pcms::test::MaxDifference(cv_field, reference);
   CAPTURE(mc_err, cv_err);
   CHECK(cv_err < mc_err);
 }
@@ -245,9 +213,11 @@ TEST_CASE("CreateControlVariateProjection from a mapped space maps the "
 
   auto source_field = source_space->CreateFunction<pcms::Real>();
   auto target_field = target_space->CreateFunction<pcms::Real>();
-  pcms::test::SetField(
-    source_field,
-    OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) { return 3.0 * x - y + 0.25; });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return 3.0 * x(0) - x(1) + 0.25;
+    },
+    source_field);
 
   auto projection = pcms::detail::CreateProjection(
     pcms::CreateMappedSpace(source_space,
@@ -259,14 +229,8 @@ TEST_CASE("CreateControlVariateProjection from a mapped space maps the "
        pcms::CreateMonteCarloQuadrature(target_space->GetGeometry(), 4),
      .control_variate = true});
   projection->Apply(source_field, target_field);
-
-  const auto values = pcms::detail::FlattenToRank1View(
-    target_field.GetDOFHolderDataHost().GetValues());
-  const auto coords_h = pcms::test::CopyCoordinatesToHost(
-    pcms::omega_h::MakeConstRank2View(target_mesh.coords(), 2));
-  for (Omega_h::LO i = 0; i < target_mesh.nverts(); ++i) {
-    const double expected = 3.0 * coords_h(i, 1) - coords_h(i, 0) + 0.25;
-    CAPTURE(i, expected, values[i]);
-    CHECK(values[i] == Catch::Approx(expected).margin(1e-9));
-  }
+  CHECK(pcms::test::L2Error(
+          target_field, KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+            return 3.0 * x(1) - x(0) + 0.25;
+          }) < 1e-9);
 }

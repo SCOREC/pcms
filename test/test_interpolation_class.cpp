@@ -86,11 +86,17 @@ TEST_CASE("MLS reconstruction from a mesh to vertices")
       cloud_space->GetGeometry()->Bind(vertices->GetDOFHolderCoordinates());
 
     auto mesh_field = mesh_space->CreateFunction<Real>();
-    pcms::test::SetField(
-      mesh_field, OMEGA_H_LAMBDA(Real x, Real y) { return SinxCosy(x, y); });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+        return SinxCosy(x(0), x(1));
+      },
+      mesh_field);
     auto cloud_field = cloud_space->CreateFunction<Real>();
-    pcms::test::SetField(
-      cloud_field, OMEGA_H_LAMBDA(Real x, Real y) { return SinxCosy(x, y); });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+        return SinxCosy(x(0), x(1));
+      },
+      cloud_field);
     const auto mesh_values = pcms::test::EvaluateToHost(
       *mesh_space->CreatePointEvaluator<Real>(mesh_bound), mesh_field,
       mesh_field.GetData().GetValueBasis());
@@ -117,8 +123,11 @@ TEST_CASE("MLS reconstruction from a mesh to vertices")
     auto space = pcms::CreatePolynomialReconstructionSpace(
       pcms::point_cloud::CreateGeometry(vertices, supports));
     auto field = space->CreateFunction<Real>();
-    pcms::test::SetField(
-      field, OMEGA_H_LAMBDA(Real x, Real y) { return SinxCosy(x, y); });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+        return SinxCosy(x(0), x(1));
+      },
+      field);
     const pcms::OmegaHEntityLayout targets(
       pcms::test::MakeOmegaHGeometry(target_mesh), pcms::Vertex, 1);
     const auto values = pcms::test::EvaluateToHost(
@@ -149,10 +158,11 @@ TEST_CASE("MLS reconstruction honours the dimension of the points")
     pcms::MLSOptions{.degree = 1});
   // a degree-1 polynomial that depends on z to catch accidental 2D behavior
   auto field = space->CreateFunction<Real>();
-  pcms::test::SetField(
-    field, OMEGA_H_LAMBDA(Real x, Real y, Real z) {
-      return 1.0 + 2.0 * x - 3.0 * y + 5.0 * z;
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return 1.0 + 2.0 * x(0) - 3.0 * x(1) + 5.0 * x(2);
+    },
+    field);
   const auto values = pcms::test::EvaluateToHost(
     *space->CreatePointEvaluator<Real>(
       pcms::test::Bind(*space->GetGeometry(), points)),

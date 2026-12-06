@@ -25,10 +25,10 @@ TEST_CASE("L2Integral is exact for polynomials of the space",
   const auto space = pcms::test::MakeP1Space(mesh);
   auto u = space->CreateFunction<pcms::Real>();
   auto v = space->CreateFunction<pcms::Real>();
-  pcms::test::SetFieldComponents(
-    u, [](pcms::Real x, pcms::Real y, pcms::Real* out) { out[0] = x; });
-  pcms::test::SetFieldComponents(
-    v, [](pcms::Real x, pcms::Real y, pcms::Real* out) { out[0] = x + y; });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0); }, u);
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + x(1); }, v);
   const pcms::L2Integral product(space, space);
   // int x (x + y) = 1/3 + 1/4 on the unit square and cube
   CHECK(product.Inner(u, v) == Approx(7.0 / 12.0).epsilon(1e-13));
@@ -50,11 +50,12 @@ TEST_CASE("L2Integral pairs a function with a source on another mesh",
   const auto fine_space = pcms::test::MakeP1Space(fine);
   auto u = coarse_space->CreateFunction<pcms::Real>();
   auto v = fine_space->CreateFunction<pcms::Real>();
-  const auto linear = [](pcms::Real x, pcms::Real y, pcms::Real* out) {
-    out[0] = 1 + x - 2 * y;
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return 1 + x(0) - 2 * x(1);
   };
-  pcms::test::SetFieldComponents(u, linear);
-  pcms::test::SetFieldComponents(v, linear);
+  pcms::test::Interpolate(linear, u);
+  pcms::test::Interpolate(linear, v);
   const pcms::L2Integral product(coarse_space, fine_space);
   CHECK(product.Distance(u, v) < 1e-14);
   CHECK(product.Inner(u, v) == Approx(2.0 / 3.0).epsilon(1e-13)); // E[f^2]
@@ -75,13 +76,13 @@ TEST_CASE("L2Integral::Distance of nearly equal fields keeps its accuracy",
   auto v = space->CreateFunction<pcms::Real>();
   const pcms::Real offset = 1e4;
   const pcms::Real epsilon = 1e-6;
-  pcms::test::SetFieldComponents(
-    u,
-    [=](pcms::Real x, pcms::Real y, pcms::Real* out) { out[0] = offset + x; });
-  pcms::test::SetFieldComponents(
-    v, [=](pcms::Real x, pcms::Real y, pcms::Real* out) {
-      out[0] = offset + x + epsilon * y;
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return offset + x(0); }, u);
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return offset + x(0) + epsilon * x(1);
+    },
+    v);
   const pcms::L2Integral product(space, space);
   const double exact = epsilon * std::sqrt(1.0 / 3.0);
   CHECK(product.Distance(u, v) == Approx(exact).epsilon(1e-6));
@@ -98,8 +99,8 @@ TEST_CASE("L2Integral of vector fields and of P0", "[l2][quadrature]")
   auto mesh = pcms::test::BuildSquareMesh(lib, 3);
   const auto space = pcms::test::MakeP0Space(mesh);
   auto u = space->CreateFunction<pcms::Real>();
-  pcms::test::SetFieldComponents(
-    u, [](pcms::Real, pcms::Real, pcms::Real* out) { out[0] = 3.0; });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return 3.0; }, u);
   const pcms::L2Integral integral(space);
   CHECK(integral.Apply(u) == Approx(3.0).epsilon(1e-13));
   CHECK(integral.Norm(u) == Approx(3.0).epsilon(1e-13));
@@ -108,11 +109,13 @@ TEST_CASE("L2Integral of vector fields and of P0", "[l2][quadrature]")
     2, pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH});
   const pcms::L2Integral vector_integral(vector_space);
   auto w = vector_space->CreateFunction<pcms::Real>();
-  pcms::test::SetFieldComponents(w,
-                                 [](pcms::Real, pcms::Real, pcms::Real* out) {
-                                   out[0] = 3.0;
-                                   out[1] = 4.0;
-                                 });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
+                  const pcms::AnalyticValue& v) {
+      v(0) = 3.0;
+      v(1) = 4.0;
+    },
+    w);
   CHECK(vector_integral.Norm(w) == Approx(5.0).epsilon(1e-13));
   CHECK_THROWS(vector_integral.Apply(w));
 }
@@ -130,60 +133,69 @@ TEST_CASE("L2Integral pairs vectors and covectors through the metric",
   const pcms::L2Integral integral(space);
   const auto norm = [&](pcms::ValueBasis basis, auto components) {
     auto f = space->CreateFunction<pcms::Real>("", std::move(basis));
-    pcms::test::SetFieldComponents(f, components);
+    pcms::test::Interpolate(components, f);
     return integral.Norm(f);
   };
   const auto cartesian = pcms::csys::CreateCartesian(3);
   // the vector R e_theta: |v|^2 = R^2, whose integral is 1/4
-  const pcms::Real vector =
-    norm({.scaling = pcms::ComponentScaling::Natural,
-          .variance = pcms::values::Vector},
-         [](pcms::Real, pcms::Real, pcms::Real, pcms::Real* out) {
-           out[0] = 0;
-           out[1] = 1;
-           out[2] = 0;
-         });
+  const pcms::Real vector = norm(
+    {.scaling = pcms::ComponentScaling::Natural,
+     .variance = pcms::values::Vector},
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
+                  const pcms::AnalyticValue& v) {
+      v(0) = 0;
+      v(1) = 1;
+      v(2) = 0;
+    });
   CHECK(vector == Approx(0.5).epsilon(1e-2));
-  CHECK(norm({.scaling = pcms::ComponentScaling::Physical,
-              .variance = pcms::values::Vector},
-             [](pcms::Real r, pcms::Real, pcms::Real, pcms::Real* out) {
-               out[0] = 0;
-               out[1] = r;
-               out[2] = 0;
-             }) == Approx(vector).epsilon(1e-12));
-  CHECK(norm({.system = cartesian,
-              .scaling = pcms::ComponentScaling::Physical,
-              .variance = pcms::values::Vector},
-             [](pcms::Real r, pcms::Real theta, pcms::Real, pcms::Real* out) {
-               out[0] = -r * std::sin(theta);
-               out[1] = r * std::cos(theta);
-               out[2] = 0;
-             }) == Approx(vector).epsilon(1e-2));
+  CHECK(norm(
+          {.scaling = pcms::ComponentScaling::Physical,
+           .variance = pcms::values::Vector},
+          KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                        const pcms::AnalyticValue& v) {
+            v(0) = 0;
+            v(1) = x(0);
+            v(2) = 0;
+          }) == Approx(vector).epsilon(1e-12));
+  CHECK(norm(
+          {.system = cartesian,
+           .scaling = pcms::ComponentScaling::Physical,
+           .variance = pcms::values::Vector},
+          KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                        const pcms::AnalyticValue& v) {
+            v(0) = -x(0) * Kokkos::sin(x(1));
+            v(1) = x(0) * Kokkos::cos(x(1));
+            v(2) = 0;
+          }) == Approx(vector).epsilon(1e-2));
   // the gradient of R theta: |grad|^2 = theta^2 + 1, whose integral is 2/3
-  const pcms::Real gradient =
-    norm({.scaling = pcms::ComponentScaling::Natural,
-          .variance = pcms::values::Covector},
-         [](pcms::Real r, pcms::Real theta, pcms::Real, pcms::Real* out) {
-           out[0] = theta;
-           out[1] = r;
-           out[2] = 0;
-         });
+  const pcms::Real gradient = norm(
+    {.scaling = pcms::ComponentScaling::Natural,
+     .variance = pcms::values::Covector},
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
+      v(0) = x(1);
+      v(1) = x(0);
+      v(2) = 0;
+    });
   CHECK(gradient == Approx(std::sqrt(2.0 / 3.0)).epsilon(1e-2));
-  CHECK(norm({.scaling = pcms::ComponentScaling::Physical,
-              .variance = pcms::values::Covector},
-             [](pcms::Real, pcms::Real theta, pcms::Real, pcms::Real* out) {
-               out[0] = theta;
-               out[1] = 1;
-               out[2] = 0;
-             }) == Approx(gradient).epsilon(1e-12));
-  CHECK(norm({.system = cartesian,
-              .scaling = pcms::ComponentScaling::Physical,
-              .variance = pcms::values::Covector},
-             [](pcms::Real, pcms::Real theta, pcms::Real, pcms::Real* out) {
-               out[0] = theta * std::cos(theta) - std::sin(theta);
-               out[1] = theta * std::sin(theta) + std::cos(theta);
-               out[2] = 0;
-             }) == Approx(gradient).epsilon(1e-2));
+  CHECK(norm(
+          {.scaling = pcms::ComponentScaling::Physical,
+           .variance = pcms::values::Covector},
+          KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                        const pcms::AnalyticValue& v) {
+            v(0) = x(1);
+            v(1) = 1;
+            v(2) = 0;
+          }) == Approx(gradient).epsilon(1e-12));
+  CHECK(norm(
+          {.system = cartesian,
+           .scaling = pcms::ComponentScaling::Physical,
+           .variance = pcms::values::Covector},
+          KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                        const pcms::AnalyticValue& v) {
+            v(0) = x(1) * Kokkos::cos(x(1)) - Kokkos::sin(x(1));
+            v(1) = x(1) * Kokkos::sin(x(1)) + Kokkos::cos(x(1));
+            v(2) = 0;
+          }) == Approx(gradient).epsilon(1e-2));
 }
 
 TEST_CASE("L2Integral of a field of an evaluate-only space", "[l2][quadrature]")
@@ -196,8 +208,8 @@ TEST_CASE("L2Integral of a field of an evaluate-only space", "[l2][quadrature]")
     pcms::uniform_grid::CreateGeometry(grid, pcms::csys::CreateCartesian(1));
   const auto spline = pcms::CreateSplineSpace(geometry);
   auto f = spline->CreateFunction<pcms::Real>();
-  pcms::test::SetFieldComponents(
-    f, [](pcms::Real x, pcms::Real* out) { out[0] = x * x; });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) * x(0); }, f);
   const pcms::L2Integral integral(spline, nullptr,
                                   pcms::CreateGaussQuadrature(geometry, 6));
   CHECK(integral.Norm(f) == Approx(std::sqrt(0.2)).epsilon(1e-12));

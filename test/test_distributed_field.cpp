@@ -240,17 +240,13 @@ void check_reductions(const std::shared_ptr<const pcms::FunctionSpace>& space,
 {
   const auto& layout = *space->GetLayout();
   require(layout.IsDistributed(), "the layout is not distributed");
-  const LO n_owned = layout.GetNumDofHolder();
-  const auto coords = copy_coordinates_to_host(
-    layout.GetDOFHolderCoordinates().GetValues(), n_owned, 2);
-  std::vector<Real> values(static_cast<size_t>(n_owned));
-  for (LO o = 0; o < n_owned; ++o) {
-    values[static_cast<size_t>(o)] = 1.0 + linear_f(coords(o, 0), coords(o, 1));
-  }
+  const auto exact = pcms::CreateAnalyticFunction(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return 1.0 + linear_f(x(0), x(1));
+    },
+    space->GetCoordinateSystem());
   auto u = space->CreateFunction<Real>();
-  u.SetDOFHolderDataHost(distributed_test::TagLike(
-    u, pcms::Rank2View<const Real, pcms::HostMemorySpace>(values.data(),
-                                                          n_owned, 1)));
+  pcms::CreateInterpolator(exact.GetSpacePtr(), space)->Apply(exact, u);
   Real dot = 0.0;
   for (int i = 0; i <= n; ++i) {
     for (int j = 0; j <= n; ++j) {
@@ -261,7 +257,6 @@ void check_reductions(const std::shared_ptr<const pcms::FunctionSpace>& space,
   require(std::fabs(pcms::detail::DotProd(u, u) - dot) < 1.0e-12 * dot,
           "DotProd is not the sum over the ranks");
 
-  u.Synchronize();
 #ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
   // the integrals of 1 + x + 2y and of its square on the unit square
   const pcms::L2Integral integral(space);

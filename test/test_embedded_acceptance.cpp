@@ -10,6 +10,7 @@
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/field/function_spaces.hpp>
+#include <pcms/transfer/copy.hpp>
 #include <pcms/transfer/interpolator.hpp>
 #include <pcms/utility/coordinate_systems/cylindrical.hpp>
 #include "embedding_test_utils.hpp"
@@ -130,11 +131,14 @@ TEST_CASE("BOUT++-like 2D grid: physical Bind recovers the parameters, "
 {
   const Section section;
   // the cubic spline space of the logical grid, on the embedded geometry
-  const auto space = pcms::CreateEmbeddedSpace(
-    section.embedded, pcms::CreateSplineSpace(section.grid));
+  const auto splines = pcms::CreateSplineSpace(section.grid);
+  const auto space = pcms::CreateEmbeddedSpace(section.embedded, splines);
+  auto on_grid = splines->CreateFunction<Real>("f");
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& xi) { return xi(0) + 3 * xi(1); },
+    on_grid);
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::SetField(
-    f, KOKKOS_LAMBDA(Real xi1, Real xi2) { return xi1 + 3 * xi2; });
+  pcms::CreateCopy<Real>(splines, space)->Apply(on_grid, f);
 
   const auto physical =
     pcms::test::Bind(*section.embedded, PhysicalPoints(Parameters));
@@ -157,22 +161,19 @@ TEST_CASE("BOUT++-like 2D grid: an analytic field through the embedded "
           "[embedding][acceptance]")
 {
   const Section section;
-  const auto analytic = [](Real r, Real z) {
-    return std::sin(1.3 * r) * std::cos(2.1 * z);
+  const auto analytic = KOKKOS_LAMBDA(Real r, Real z)
+  {
+    return Kokkos::sin(1.3 * r) * Kokkos::cos(2.1 * z);
   };
   // the field's DOFs are its values at the images of the grid vertices
-  auto source = pcms::CreateSplineSpace(section.grid);
-  auto field = source->CreateFunction<Real>("u");
-  pcms::test::SetFieldComponents(field, [&](Real xi1, Real xi2, Real* out) {
-    const auto x = ShapedTorus::Position(xi1, xi2);
-    out[0] = analytic(x[0], x[1]);
-  });
-  const auto space = pcms::CreateEmbeddedSpace(section.embedded, source);
+  const auto space = pcms::CreateEmbeddedSpace(
+    section.embedded, pcms::CreateSplineSpace(section.grid));
   auto u = space->CreateFunction<Real>("u");
-  pcms::test::SetFieldComponents(u, [&](Real xi1, Real xi2, Real* out) {
-    const auto x = ShapedTorus::Position(xi1, xi2);
-    out[0] = analytic(x[0], x[1]);
-  });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return analytic(x(0), x(1));
+    },
+    u);
 
   SECTION("at points")
   {
@@ -274,14 +275,14 @@ namespace
 struct Shifted
 {
   static constexpr Real R0 = 3.0;
-  static void Position(const Real* xi, Real* x)
+  static KOKKOS_INLINE_FUNCTION void Position(const Real* xi, Real* x)
   {
     x[0] = R0 + 0.5 + 0.4 * xi[0] + 0.1 * xi[1] + 0.05 * xi[0] * xi[1];
     x[1] = xi[2] + 0.5 * xi[0] + 0.3 * xi[1] + 0.4 * xi[0] * xi[1];
     x[2] = 0.1 * xi[0] + 0.3 * xi[1] + 0.05 * xi[0] * xi[1];
   }
   // the inverse g^ab of the induced metric g = J^T G J, G = diag(1, R^2, 1)
-  static void InverseMetric(const Real* xi, Real* g_inv)
+  static KOKKOS_INLINE_FUNCTION void InverseMetric(const Real* xi, Real* g_inv)
   {
     Real x[3];
     Position(xi, x);
@@ -347,9 +348,14 @@ TEST_CASE("BOUT++-like 3D grid: toroidal shift, periodic phi and a wedge "
     pcms::csys::CreateCylindricalRThetaZ(wedge));
   const auto embedded = pcms::CreateEmbeddedGeometry(logical, position);
   const auto fields = pcms::CreateEmbeddedSpace(embedded, space);
+  auto on_grid = space->CreateFunction<Real>("g");
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& xi) {
+      return xi(0) + 2 * xi(1) + 3 * xi(2);
+    },
+    on_grid);
   auto g = fields->CreateFunction<Real>("g");
-  pcms::test::SetField(
-    g, KOKKOS_LAMBDA(Real x, Real y, Real z) { return x + 2 * y + 3 * z; });
+  pcms::CreateCopy<Real>(space, fields)->Apply(on_grid, g);
 
   // (x, y, z) of points in the wedge, including phi in the overlap of the two
   // windows (the shift makes the image wider than the wedge)
@@ -411,10 +417,16 @@ TEST_CASE("BOUT++-like 3D grid: a given metric g^ij", "[embedding][acceptance]")
     std::make_shared<pcms::Function<Real>>(metric_space->CreateFunction<Real>(
       "g^ij", {.scaling = pcms::ComponentScaling::Natural,
                .variance = pcms::values::Tensor}));
-  pcms::test::SetFieldComponents(*g_inv, [](Real x, Real y, Real z, Real* out) {
-    const Real xi[3] = {x, y, z};
-    Shifted::InverseMetric(xi, out);
-  });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
+      const Real xi[3] = {x(0), x(1), x(2)};
+      Real g_inv[9];
+      Shifted::InverseMetric(xi, g_inv);
+      for (int k = 0; k < 9; ++k) {
+        v(k) = g_inv[k];
+      }
+    },
+    *g_inv);
   const auto given =
     pcms::CreateEmbeddedGeometry(geometry, position, {.metric = g_inv});
   const auto induced = pcms::CreateEmbeddedGeometry(geometry, position);

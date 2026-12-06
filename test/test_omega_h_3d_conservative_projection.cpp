@@ -44,45 +44,35 @@ TEST_CASE("OmegaHConservativeProjection (3D tets) reproduces constant and "
   SECTION("constant field is preserved and conserved")
   {
     const double c = 2.0;
-    pcms::test::SetField(
-      source, KOKKOS_LAMBDA(pcms::Real, pcms::Real, pcms::Real) { return c; });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source);
 
     projection->Apply(source, target);
 
-    const auto target_values = pcms::detail::FlattenToRank1View(
-      target.GetDOFHolderDataHost().GetValues());
-    REQUIRE(static_cast<Omega_h::LO>(target_values.size()) ==
-            target_mesh.nverts());
-    for (Omega_h::LO i = 0; i < target_mesh.nverts(); ++i) {
-      REQUIRE(target_values[i] == Catch::Approx(c).margin(1e-9));
-    }
-    REQUIRE(pcms::test::IntegrateP1Field(target_mesh, target) ==
-            Catch::Approx(pcms::test::IntegrateP1Field(source_mesh, source))
-              .margin(1e-9));
+    REQUIRE(pcms::test::L2Error(
+              target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) {
+                return c;
+              }) < 1e-9);
+    REQUIRE(pcms::test::Integral(target) ==
+            Catch::Approx(pcms::test::Integral(source)).margin(1e-9));
   }
 
   SECTION("linear field is reproduced on target vertices and conserved")
   {
-    pcms::test::SetField(
-      source, KOKKOS_LAMBDA(pcms::Real x, pcms::Real y, pcms::Real z) {
-        return 1.0 + x + 2.0 * y + 3.0 * z;
-      });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+        return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+      },
+      source);
 
     projection->Apply(source, target);
 
-    const auto target_values = pcms::detail::FlattenToRank1View(
-      target.GetDOFHolderDataHost().GetValues());
-    const auto tgt_coords_h = pcms::test::CopyCoordinatesToHost(
-      pcms::omega_h::MakeConstRank2View(target_mesh.coords(), 3));
-    for (Omega_h::LO i = 0; i < target_mesh.nverts(); ++i) {
-      const double expected = 1.0 + tgt_coords_h(i, 0) +
-                              2.0 * tgt_coords_h(i, 1) +
-                              3.0 * tgt_coords_h(i, 2);
-      REQUIRE(target_values[i] == Catch::Approx(expected).margin(1e-8));
-    }
-    REQUIRE(pcms::test::IntegrateP1Field(target_mesh, target) ==
-            Catch::Approx(pcms::test::IntegrateP1Field(source_mesh, source))
-              .margin(1e-8));
+    REQUIRE(pcms::test::L2Error(
+              target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+              }) < 1e-8);
+    REQUIRE(pcms::test::Integral(target) ==
+            Catch::Approx(pcms::test::Integral(source)).margin(1e-8));
   }
 }
 
@@ -132,16 +122,16 @@ TEST_CASE("OmegaHConservativeProjection (3D tets) conserves the integral for a "
   auto projection =
     pcms::CreateConservativeProjection(source_space, target_space);
 
-  pcms::test::SetField(
-    source, KOKKOS_LAMBDA(pcms::Real x, pcms::Real y, pcms::Real z) {
-      return 1.0 + x + 2.0 * y + 3.0 * z;
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+    },
+    source);
 
   projection->Apply(source, target);
 
-  REQUIRE(pcms::test::IntegrateP0Field(target_mesh, target) ==
-          Catch::Approx(pcms::test::IntegrateP1Field(source_mesh, source))
-            .margin(1e-8));
+  REQUIRE(pcms::test::Integral(target) ==
+          Catch::Approx(pcms::test::Integral(source)).margin(1e-8));
 }
 
 TEST_CASE("Copy transfer (3D tets) reproduces the source field",
@@ -154,22 +144,16 @@ TEST_CASE("Copy transfer (3D tets) reproduces the source field",
   auto source = space->CreateFunction<pcms::Real>();
   auto target = space->CreateFunction<pcms::Real>();
 
-  pcms::test::SetField(
-    source, KOKKOS_LAMBDA(pcms::Real x, pcms::Real y, pcms::Real z) {
-      return 1.0 + x + 2.0 * y + 3.0 * z;
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+    },
+    source);
 
   const auto copy = pcms::CreateCopy<pcms::Real>(space, space);
   copy->Apply(source, target);
 
-  const auto sv =
-    pcms::detail::FlattenToRank1View(source.GetDOFHolderDataHost().GetValues());
-  const auto tv =
-    pcms::detail::FlattenToRank1View(target.GetDOFHolderDataHost().GetValues());
-  REQUIRE(tv.size() == sv.size());
-  for (std::size_t i = 0; i < tv.size(); ++i) {
-    REQUIRE(tv[i] == Catch::Approx(sv[i]));
-  }
+  REQUIRE(pcms::test::MaxDifference(source, target) == 0.0);
 }
 
 // Point interpolation evaluates the source field at each target DOF site. A
@@ -187,10 +171,11 @@ TEST_CASE("Interpolation transfer (3D tets) reproduces a linear field",
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
 
-  pcms::test::SetField(
-    source, KOKKOS_LAMBDA(pcms::Real x, pcms::Real y, pcms::Real z) {
-      return 1.0 + x + 2.0 * y + 3.0 * z;
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+    },
+    source);
 
   const auto interp =
     pcms::CreateInterpolator<pcms::Real>(source_space, target_space);
@@ -226,25 +211,20 @@ TEST_CASE("CreateControlVariateProjection (3D tets) is exact for target-space "
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
 
-  pcms::test::SetField(
-    source, KOKKOS_LAMBDA(pcms::Real x, pcms::Real y, pcms::Real z) {
-      return 1.0 + x + 2.0 * y + 3.0 * z;
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+    },
+    source);
 
   auto projection = pcms::CreateControlVariateProjection(
     source_space, target_space, {.samples_per_element = 8, .seed = 12345});
   projection->Apply(source, target);
 
-  const auto target_values =
-    pcms::detail::FlattenToRank1View(target.GetDOFHolderDataHost().GetValues());
-  const auto tgt_coords_h = pcms::test::CopyCoordinatesToHost(
-    pcms::omega_h::MakeConstRank2View(target_mesh.coords(), 3));
-  for (Omega_h::LO i = 0; i < target_mesh.nverts(); ++i) {
-    const double expected = 1.0 + tgt_coords_h(i, 0) +
-                            2.0 * tgt_coords_h(i, 1) + 3.0 * tgt_coords_h(i, 2);
-    REQUIRE(target_values[i] == Catch::Approx(expected).margin(1e-8));
-  }
-  REQUIRE(pcms::test::IntegrateP1Field(target_mesh, target) ==
-          Catch::Approx(pcms::test::IntegrateP1Field(source_mesh, source))
-            .margin(1e-8));
+  REQUIRE(pcms::test::L2Error(
+            target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+              return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+            }) < 1e-8);
+  REQUIRE(pcms::test::Integral(target) ==
+          Catch::Approx(pcms::test::Integral(source)).margin(1e-8));
 }

@@ -54,8 +54,11 @@ TEST_CASE("QueryPoints evaluates at the points of the last Locate")
   auto mesh = pcms::test::BuildSquareMesh(lib, 8);
   auto space = pcms::test::MakeP1Space(mesh);
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::SetField(
-    f, OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return pcms::test::linear_f(x(0), x(1));
+    },
+    f);
   const auto basis = f.GetData().GetValueBasis();
   // the second point of `first` is outside the unit square
   const std::vector<Real> first{0.25, 0.5, 2.0, 2.0, 0.75, 0.1};
@@ -115,8 +118,9 @@ TEST_CASE("QueryPoints and the one-shot evaluation apply the operator")
   auto space = pcms::CreateSplineSpace(
     pcms::uniform_grid::CreateGeometry(grid, pcms::csys::CreateCartesian(2)));
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::SetField(
-    f, OMEGA_H_LAMBDA(Real x, Real y) { return Cubic(x, y); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Cubic(x(0), x(1)); },
+    f);
   const std::vector<Real> pts{0.3, -0.7, 1.1, 0.2, 0.55, 0.45};
   auto coords =
     pcms::test::CreateDeviceCoordinateView(pts, space->GetCoordinateSystem());

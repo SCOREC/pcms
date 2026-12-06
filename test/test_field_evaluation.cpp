@@ -41,9 +41,11 @@ TEST_CASE("evaluate linear 2d omega_h_field")
   auto factory = pcms::CreateLagrangeSpace(geometry, 1, 1);
   auto field = factory->CreateFunction<Real>();
 
-  pcms::test::SetField(
-    field,
-    OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return pcms::test::linear_f(x(0), x(1));
+    },
+    field);
   pcms::test::CheckEvaluation(
     factory, field, pcms::test::StandardEvalCoords2D(),
     OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
@@ -62,10 +64,11 @@ TEST_CASE("evaluate quadratic 2d meshfields_field")
     pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::MeshFields});
 
   // Quadratic DOF holders span vertices and edge midpoints; the layout's DOF
-  // coordinates cover both, so SetField samples sin_f at every holder.
+  // coordinates cover both, so the interpolation samples sin_f at every holder.
   auto field = factory->CreateFunction<Real>();
-  pcms::test::SetField(
-    field, OMEGA_H_LAMBDA(Real x, Real y) { return sin_f(x, y); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return sin_f(x(0), x(1)); },
+    field);
 
   pcms::test::CheckEvaluation(
     factory, field, kEvalCoords,

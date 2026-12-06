@@ -102,9 +102,15 @@ private:
     pcms::CreateEmptyLayout(pcms::csys::CreateCartesian(1), 1);
 };
 
+// sets the DOFs, as a dual field holds them
 void SetOnes(pcms::Field<Real>& field)
 {
-  pcms::test::SetField(field, OMEGA_H_LAMBDA(Real, Real) { return 1.0; });
+  Kokkos::View<Real**, pcms::HostMemorySpace> ones(
+    "ones", field.GetLayout().GetNumDofHolder(),
+    field.GetLayout().GetNumComponents());
+  Kokkos::deep_copy(ones, 1.0);
+  field.SetDOFHolderDataHost(pcms::ValueView<const Real, pcms::HostMemorySpace>(
+    field.GetData().GetValueBasis(), pcms::MakeConstRank2View(ones)));
 }
 
 } // namespace

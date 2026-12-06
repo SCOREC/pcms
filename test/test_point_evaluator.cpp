@@ -165,9 +165,11 @@ TEST_CASE("PointEvaluator: OmegaH order-1 linear evaluation")
     pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH});
 
   auto field_data = factory->CreateFunction<Real>();
-  pcms::test::SetField(
-    field_data,
-    OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return pcms::test::linear_f(x(0), x(1));
+    },
+    field_data);
 
   auto pts = pcms::test::StandardEvalCoords2D();
   int n = static_cast<int>(pts.size()) / 2;
@@ -197,11 +199,14 @@ TEST_CASE("PointEvaluator: same evaluator reused for two FieldData objects")
   auto field_b = factory->CreateFunction<Real>();
 
   // field_a: linear_f;  field_b: constant 42
-  pcms::test::SetField(
-    field_a,
-    OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
-  pcms::test::SetField(
-    field_b, OMEGA_H_LAMBDA(Real, Real) { return Real(42); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return pcms::test::linear_f(x(0), x(1));
+    },
+    field_a);
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return Real(42); },
+    field_b);
 
   auto pts = pcms::test::StandardEvalCoords2D();
 
@@ -232,9 +237,11 @@ TEST_CASE("PointEvaluator: OmegaH order-1 out-of-bounds fill")
     pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH});
 
   auto field_data = factory->CreateFunction<Real>();
-  pcms::test::SetField(
-    field_data,
-    OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return pcms::test::linear_f(x(0), x(1));
+    },
+    field_data);
 
   // Points clearly outside [0,1]^2
   const auto outside_pts = pcms::test::StandardOutsideCoords2D();
@@ -262,9 +269,11 @@ TEST_CASE("PointEvaluator: UniformGrid order-1 linear evaluation")
     1, 1);
 
   auto field_data = factory->CreateFunction<Real>();
-  pcms::test::SetField(
-    field_data,
-    OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return pcms::test::linear_f(x(0), x(1));
+    },
+    field_data);
   auto pts = pcms::test::StandardEvalCoords2D();
   int n = static_cast<int>(pts.size()) / 2;
   auto evaluator = factory->CreatePointEvaluator<Real>(
@@ -287,9 +296,11 @@ TEST_CASE("PointEvaluator: SplineFunctionSpace uniform-grid evaluation")
     grid, pcms::detail::DeferredCartesian()));
 
   auto field_data = factory->CreateFunction<Real>();
-  pcms::test::SetField(
-    field_data,
-    OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return pcms::test::linear_f(x(0), x(1));
+    },
+    field_data);
   auto pts = pcms::test::StandardEvalCoords2D();
   int n = static_cast<int>(pts.size()) / 2;
   auto evaluator = factory->CreatePointEvaluator<Real>(
@@ -320,7 +331,11 @@ TEST_CASE("PointEvaluator: uniform grids report the points they fill")
                                   grid, pcms::detail::DeferredCartesian()),
                                 1, 1);
     auto field = factory->CreateFunction<Real>();
-    pcms::test::SetField(field, linear);
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+        return linear(x(0), x(1));
+      },
+      field);
     pcms::test::CheckEvaluationWithFill(factory, field, pts, is_inside, linear,
                                         -999.0, 1e-8);
   }
@@ -329,7 +344,11 @@ TEST_CASE("PointEvaluator: uniform grids report the points they fill")
     auto factory = pcms::CreateSplineSpace(pcms::uniform_grid::CreateGeometry(
       grid, pcms::detail::DeferredCartesian()));
     auto field = factory->CreateFunction<Real>();
-    pcms::test::SetField(field, linear);
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+        return linear(x(0), x(1));
+      },
+      field);
     pcms::test::CheckEvaluationWithFill(factory, field, pts, is_inside, linear,
                                         -999.0, 1e-8);
   }
@@ -468,9 +487,11 @@ TEST_CASE("PointEvaluator: MeshFields order-1 linear evaluation")
     pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::MeshFields});
 
   auto field_data = factory->CreateFunction<Real>();
-  pcms::test::SetField(
-    field_data,
-    OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return pcms::test::linear_f(x(0), x(1));
+    },
+    field_data);
 
   auto pts = pcms::test::StandardEvalCoords2D();
   int n = static_cast<int>(pts.size()) / 2;
@@ -494,9 +515,11 @@ TEST_CASE("PointEvaluator: MeshFields out-of-bounds fill")
     pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::MeshFields});
 
   auto field_data = factory->CreateFunction<Real>();
-  pcms::test::SetField(
-    field_data,
-    OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return pcms::test::linear_f(x(0), x(1));
+    },
+    field_data);
 
   const auto outside_pts = pcms::test::StandardOutsideCoords2D();
   pcms::OutOfBoundsPolicy policy{pcms::OutOfBoundsMode::FILL, -999.0};
@@ -520,11 +543,14 @@ TEST_CASE(
 
   auto field_a = factory->CreateFunction<Real>();
   auto field_b = factory->CreateFunction<Real>();
-  pcms::test::SetField(
-    field_a,
-    OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
-  pcms::test::SetField(
-    field_b, OMEGA_H_LAMBDA(Real, Real) { return Real(42); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return pcms::test::linear_f(x(0), x(1));
+    },
+    field_a);
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return Real(42); },
+    field_b);
 
   auto pts = pcms::test::StandardEvalCoords2D();
 
@@ -554,26 +580,13 @@ TEST_CASE("PointEvaluator: MeshFields order-1 multi-component (2) evaluation")
   auto field = factory->CreateFunction<Real>();
   auto layout = factory->GetLayout();
   REQUIRE(layout->GetNumComponents() == 2);
-  int num_dof = layout->GetNumDofHolder();
 
-  // Component 0: f(x,y)=x+y, Component 1: f(x,y)=2x-y
-  auto dof_coords_mdspan = layout->GetDOFHolderCoordinates().GetValues();
-  Kokkos::View<Real**, pcms::DeviceMemorySpace> dof_dev("dof_dev", num_dof, 2);
-  pcms::ConvertMismatchLayoutView2D(dof_dev, dof_coords_mdspan);
-  auto coords_host =
-    Kokkos::create_mirror_view_and_copy(pcms::HostMemorySpace(), dof_dev);
-
-  std::vector<Real> host_data(static_cast<size_t>(num_dof * 2));
-  for (int i = 0; i < num_dof; ++i) {
-    Real x = coords_host(i, 0);
-    Real y = coords_host(i, 1);
-    host_data[static_cast<size_t>(i) * 2 + 0] = x + y;
-    host_data[static_cast<size_t>(i) * 2 + 1] = 2.0 * x - y;
-  }
-  field.SetDOFHolderDataHost(
-    pcms::ValueView<const pcms::Real, pcms::HostMemorySpace>(
-      pcms::ValueBasis{}, pcms::Rank2View<const Real, pcms::HostMemorySpace>(
-                            host_data.data(), num_dof, 2)));
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
+      v(0) = x(0) + x(1);
+      v(1) = 2.0 * x(0) - x(1);
+    },
+    field);
 
   auto pts = pcms::test::StandardEvalCoords2D();
   int n = static_cast<int>(pts.size()) / 2;
@@ -609,27 +622,14 @@ TEST_CASE("PointEvaluator: MeshFields order-1 multi-component (3) evaluation")
   auto field = factory->CreateFunction<Real>();
   auto layout = factory->GetLayout();
   REQUIRE(layout->GetNumComponents() == 3);
-  int num_dof = layout->GetNumDofHolder();
 
-  // Component 0: x, Component 1: y, Component 2: x*y
-  auto dof_coords_mdspan = layout->GetDOFHolderCoordinates().GetValues();
-  Kokkos::View<Real**, pcms::DeviceMemorySpace> dof_dev("dof_dev", num_dof, 2);
-  pcms::ConvertMismatchLayoutView2D(dof_dev, dof_coords_mdspan);
-  auto coords_host =
-    Kokkos::create_mirror_view_and_copy(pcms::HostMemorySpace(), dof_dev);
-
-  std::vector<Real> host_data(static_cast<size_t>(num_dof * 3));
-  for (int i = 0; i < num_dof; ++i) {
-    Real x = coords_host(i, 0);
-    Real y = coords_host(i, 1);
-    host_data[static_cast<size_t>(i) * 3 + 0] = x;
-    host_data[static_cast<size_t>(i) * 3 + 1] = y;
-    host_data[static_cast<size_t>(i) * 3 + 2] = x * y;
-  }
-  field.SetDOFHolderDataHost(
-    pcms::ValueView<const pcms::Real, pcms::HostMemorySpace>(
-      pcms::ValueBasis{}, pcms::Rank2View<const Real, pcms::HostMemorySpace>(
-                            host_data.data(), num_dof, 3)));
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
+      v(0) = x(0);
+      v(1) = x(1);
+      v(2) = x(0) * x(1);
+    },
+    field);
 
   auto pts = pcms::test::StandardEvalCoords2D();
   int n = static_cast<int>(pts.size()) / 2;

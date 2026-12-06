@@ -100,7 +100,9 @@ TEST_CASE("Evaluators created from one BoundPoints share its points")
   {
     return pcms::test::linear_f(x, y);
   };
-  pcms::test::SetField(field, linear);
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return linear(x(0), x(1)); },
+    field);
 
   const auto pts = pcms::test::StandardEvalCoords2D();
   const size_t n = pts.size() / 2;
@@ -165,9 +167,11 @@ TEST_CASE("Binding splits found and missing points and applies the policy")
   auto mesh = pcms::test::BuildSquareMesh(lib, 8);
   auto space = pcms::test::MakeP1Space(mesh);
   auto field = space->CreateFunction<Real>("f");
-  pcms::test::SetField(
-    field,
-    OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return pcms::test::linear_f(x(0), x(1));
+    },
+    field);
   // the second point is outside the unit square
   const std::vector<Real> pts = {0.5, 0.5, 2.0, 2.0, 0.25, 0.75};
 
@@ -232,8 +236,11 @@ TEST_CASE("A rebind gives what a new bind of the points gives")
   }();
   for (const auto& space : spaces) {
     auto f = space->CreateFunction<Real>("f");
-    pcms::test::SetField(
-      f, OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+        return pcms::test::linear_f(x(0), x(1));
+      },
+      f);
     auto bound =
       pcms::test::Bind(*space->GetGeometry(), first,
                        OutOfBoundsPolicy{OutOfBoundsMode::FILL, -1.0});
@@ -254,7 +261,9 @@ TEST_CASE("A rebind reuses the BoundPoints only when nothing else holds it")
   {
     return pcms::test::linear_f(x, y);
   };
-  pcms::test::SetField(f, linear);
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return linear(x(0), x(1)); },
+    f);
   const std::vector<Real> a{0.25, 0.5, 0.75, 0.1};
   const std::vector<Real> b{0.6, 0.6, 0.3, 0.2};
   const std::vector<Real> fewer{0.4, 0.7};
@@ -461,7 +470,9 @@ TEST_CASE("An Omega_h rebind applies the out-of-bounds policy")
   {
     return pcms::test::linear_f(x, y);
   };
-  pcms::test::SetField(f, linear);
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return linear(x(0), x(1)); },
+    f);
   const std::vector<Real> inside{0.25, 0.5, 0.75, 0.1};
   const std::vector<Real> leaving{0.26, 0.5, 1.75, 0.1};
   const std::vector<Real> back{0.27, 0.51, 0.74, 0.11};

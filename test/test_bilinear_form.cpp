@@ -218,16 +218,17 @@ TEST_CASE("BilinearForm: a trial on another mesh, applied, transposed and "
   auto fine = pcms::test::BuildSquareMesh(lib, 4);
   const auto test_space = pcms::test::MakeP1Space(coarse);
   const auto trial_space = pcms::test::MakeP1Space(fine);
-  const auto linear = [](pcms::Real x, pcms::Real y, pcms::Real* out) {
-    out[0] = 1 + x - 2 * y;
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return 1 + x(0) - 2 * x(1);
   };
   auto u = trial_space->CreateFunction<pcms::Real>();
   auto v = test_space->CreateFunction<pcms::Real>();
   auto w = test_space->CreateFunction<pcms::Real>();
-  pcms::test::SetFieldComponents(u, linear);
-  pcms::test::SetFieldComponents(w, linear);
-  pcms::test::SetFieldComponents(
-    v, [](pcms::Real x, pcms::Real y, pcms::Real* out) { out[0] = x + y; });
+  pcms::test::Interpolate(linear, u);
+  pcms::test::Interpolate(linear, w);
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + x(1); }, v);
   // int (x + y) (1 + x - 2 y) over the unit square
   const pcms::Real exact = 5.0 / 12.0;
   const pcms::transfer::detail::BilinearForm form(test_space, trial_space);
@@ -315,10 +316,11 @@ TEST_CASE("CreateLinearSolver: the assembled and matrix-free solves recover "
   const auto space = pcms::test::MakeP1Space(mesh);
   const auto form = MassForm(space);
   auto u = space->CreateFunction<pcms::Real>();
-  pcms::test::SetFieldComponents(
-    u, [](pcms::Real x, pcms::Real y, pcms::Real* out) {
-      out[0] = std::sin(3 * x) + y * y;
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return Kokkos::sin(3 * x(0)) + x(1) * x(1);
+    },
+    u);
   auto bu = space->CreateFunction<pcms::Real>();
   form.Apply(u, bu);
   const auto u_host = u.GetDOFHolderDataHost().GetValues();
@@ -376,8 +378,8 @@ TEST_CASE("BilinearForm: an evaluate-only space pairs but does not apply",
     pcms::uniform_grid::CreateGeometry(grid, pcms::csys::CreateCartesian(1));
   const auto spline = pcms::CreateSplineSpace(geometry);
   auto f = spline->CreateFunction<pcms::Real>();
-  pcms::test::SetFieldComponents(
-    f, [](pcms::Real x, pcms::Real* out) { out[0] = x * x; });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) * x(0); }, f);
   const pcms::transfer::detail::BilinearForm form(
     spline, pcms::transfer::detail::FormOptions{
               .quadrature = pcms::CreateGaussQuadrature(geometry, 6)});

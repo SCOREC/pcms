@@ -65,41 +65,33 @@ TEST_CASE("OmegaHConservativeProjection reproduces constant and linear fields",
   SECTION("constant field is preserved and conserved")
   {
     const double c = 2.0;
-    pcms::test::SetField(
-      source, OMEGA_H_LAMBDA(pcms::Real, pcms::Real) { return c; });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source);
 
     projection->Apply(source, target);
 
-    const auto target_values = pcms::detail::FlattenToRank1View(
-      target.GetDOFHolderDataHost().GetValues());
-    REQUIRE(static_cast<Omega_h::LO>(target_values.size()) ==
-            target_mesh.nverts());
-    for (Omega_h::LO i = 0; i < target_mesh.nverts(); ++i) {
-      REQUIRE(target_values[i] == Catch::Approx(c).margin(1e-10));
-    }
-    REQUIRE(pcms::test::IntegrateP1Field(target_mesh, target) ==
-            Catch::Approx(pcms::test::IntegrateP1Field(source_mesh, source))
-              .margin(1e-10));
+    REQUIRE(pcms::test::L2Error(
+              target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) {
+                return c;
+              }) < 1e-10);
+    REQUIRE(pcms::test::Integral(target) ==
+            Catch::Approx(pcms::test::Integral(source)).margin(1e-10));
   }
 
   SECTION("linear field is reproduced on target vertices and conserved")
   {
-    pcms::test::SetField(
-      source, OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) { return x + y; });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + x(1); },
+      source);
 
     projection->Apply(source, target);
 
-    const auto target_values = pcms::detail::FlattenToRank1View(
-      target.GetDOFHolderDataHost().GetValues());
-    const auto tgt_coords_h = pcms::test::CopyCoordinatesToHost(
-      pcms::omega_h::MakeConstRank2View(target_mesh.coords(), 2));
-    for (Omega_h::LO i = 0; i < target_mesh.nverts(); ++i) {
-      const double expected = tgt_coords_h(i, 0) + tgt_coords_h(i, 1);
-      REQUIRE(target_values[i] == Catch::Approx(expected).margin(1e-9));
-    }
-    REQUIRE(pcms::test::IntegrateP1Field(target_mesh, target) ==
-            Catch::Approx(pcms::test::IntegrateP1Field(source_mesh, source))
-              .margin(1e-9));
+    REQUIRE(pcms::test::L2Error(
+              target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                return x(0) + x(1);
+              }) < 1e-9);
+    REQUIRE(pcms::test::Integral(target) ==
+            Catch::Approx(pcms::test::Integral(source)).margin(1e-9));
   }
 }
 
@@ -126,24 +118,25 @@ TEST_CASE("OmegaHConservativeProjection conserves the integral",
   auto projection = pcms::CreateConservativeProjection(
     source_space, target_space, {.mass_matrix_type = mass_type});
 
-  pcms::test::SetField(
-    source, OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) {
-      return x * x + x * y + 0.5 * y * y;
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return x(0) * x(0) + x(0) * x(1) + 0.5 * x(1) * x(1);
+    },
+    source);
   projection->Apply(source, target);
-  REQUIRE(pcms::test::IntegrateP1Field(target_mesh, target) ==
-          Catch::Approx(pcms::test::IntegrateP1Field(source_mesh, source))
-            .margin(1e-12));
+  REQUIRE(pcms::test::Integral(target) ==
+          Catch::Approx(pcms::test::Integral(source)).margin(1e-12));
 
   // Second Apply with a different source field — verifies cached state is
   // reused correctly and is not stale.
-  pcms::test::SetField(
-    source,
-    OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) { return 2.0 * x - y + 0.5; });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return 2.0 * x(0) - x(1) + 0.5;
+    },
+    source);
   projection->Apply(source, target);
-  REQUIRE(pcms::test::IntegrateP1Field(target_mesh, target) ==
-          Catch::Approx(pcms::test::IntegrateP1Field(source_mesh, source))
-            .margin(1e-12));
+  REQUIRE(pcms::test::Integral(target) ==
+          Catch::Approx(pcms::test::Integral(source)).margin(1e-12));
 }
 
 // Row-sum lumping preserves constants and integral. It also bounds the values.
@@ -171,49 +164,39 @@ TEST_CASE("OmegaHConservativeProjection with lumped mass reproduces constants, "
   SECTION("constant field is preserved and conserved")
   {
     const double c = 2.0;
-    pcms::test::SetField(
-      source, OMEGA_H_LAMBDA(pcms::Real, pcms::Real) { return c; });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source);
 
     projection->Apply(source, target);
 
-    const auto target_values = pcms::detail::FlattenToRank1View(
-      target.GetDOFHolderDataHost().GetValues());
-    REQUIRE(static_cast<Omega_h::LO>(target_values.size()) ==
-            target_mesh.nverts());
-    for (Omega_h::LO i = 0; i < target_mesh.nverts(); ++i) {
-      REQUIRE(target_values[i] == Catch::Approx(c).margin(1e-10));
-    }
-    REQUIRE(pcms::test::IntegrateP1Field(target_mesh, target) ==
-            Catch::Approx(pcms::test::IntegrateP1Field(source_mesh, source))
-              .margin(1e-10));
+    REQUIRE(pcms::test::L2Error(
+              target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) {
+                return c;
+              }) < 1e-10);
+    REQUIRE(pcms::test::Integral(target) ==
+            Catch::Approx(pcms::test::Integral(source)).margin(1e-10));
   }
 
   SECTION("linear field conserves the integral but is not nodally exact")
   {
-    pcms::test::SetField(
-      source, OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) { return x + y; });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + x(1); },
+      source);
 
     projection->Apply(source, target);
 
-    REQUIRE(pcms::test::IntegrateP1Field(target_mesh, target) ==
-            Catch::Approx(pcms::test::IntegrateP1Field(source_mesh, source))
-              .margin(1e-9));
+    REQUIRE(pcms::test::Integral(target) ==
+            Catch::Approx(pcms::test::Integral(source)).margin(1e-9));
 
     // On this mesh the lumped solution at the corner vertices is the
     // phi-weighted patch average of x + y, which is off by 0.5 — far above
     // solver tolerance. A consistent mass matrix reproduces the field to
     // 1e-9 (see the exact-reproduction test above), so a large error here
     // proves the lumped path was actually taken.
-    const auto target_values = pcms::detail::FlattenToRank1View(
-      target.GetDOFHolderDataHost().GetValues());
-    const auto tgt_coords_h =
-      Omega_h::HostRead<Omega_h::Real>(target_mesh.coords());
-    double max_err = 0.0;
-    for (Omega_h::LO i = 0; i < target_mesh.nverts(); ++i) {
-      const double expected = tgt_coords_h[2 * i + 0] + tgt_coords_h[2 * i + 1];
-      max_err = std::max(max_err, std::abs(target_values[i] - expected));
-    }
-    CHECK(max_err > 1e-3);
+    CHECK(pcms::test::L2Error(
+            target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+              return x(0) + x(1);
+            }) > 1e-3);
 
     pcms::test::RequireBoundedBy(target, source);
   }
@@ -223,17 +206,17 @@ TEST_CASE("OmegaHConservativeProjection with lumped mass reproduces constants, "
     // A hat centered on v0: nodal values (1, 0, 0, 0).
     // This function can cause overshoot/undershoot with
     // L2 projection
-    pcms::test::SetField(
-      source, OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) {
-        return (1.0 - x) * (1.0 - y);
-      });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+        return (1.0 - x(0)) * (1.0 - x(1));
+      },
+      source);
 
     projection->Apply(source, target);
 
     pcms::test::RequireBoundedBy(target, source);
-    REQUIRE(pcms::test::IntegrateP1Field(target_mesh, target) ==
-            Catch::Approx(pcms::test::IntegrateP1Field(source_mesh, source))
-              .margin(1e-9));
+    REQUIRE(pcms::test::Integral(target) ==
+            Catch::Approx(pcms::test::Integral(source)).margin(1e-9));
   }
 }
 
@@ -255,8 +238,9 @@ TEST_CASE("OmegaHConservativeProjection writes reordered target GIDs in local "
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
 
-  pcms::test::SetField(
-    source, OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) { return x + 2.0 * y; });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + 2.0 * x(1); },
+    source);
 
   auto projection =
     pcms::CreateConservativeProjection(source_space, target_space);
@@ -294,8 +278,9 @@ TEST_CASE("OmegaHConservativeProjection maps sparse target GIDs to active "
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
 
-  pcms::test::SetField(
-    source, OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) { return x + 2.0 * y; });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + 2.0 * x(1); },
+    source);
 
   auto projection =
     pcms::CreateConservativeProjection(source_space, target_space);
@@ -340,34 +325,29 @@ TEST_CASE("OmegaHConservativeProjection P0 source to P1 target",
   SECTION("constant field is preserved and conserved")
   {
     const double c = 3.5;
-    pcms::test::SetField(
-      source, OMEGA_H_LAMBDA(pcms::Real, pcms::Real) { return c; });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source);
 
     projection->Apply(source, target);
 
-    const auto target_values = pcms::detail::FlattenToRank1View(
-      target.GetDOFHolderDataHost().GetValues());
-    REQUIRE(static_cast<Omega_h::LO>(target_values.size()) ==
-            target_mesh.nverts());
-    for (Omega_h::LO i = 0; i < target_mesh.nverts(); ++i) {
-      REQUIRE(target_values[i] == Catch::Approx(c).margin(1e-10));
-    }
-    REQUIRE(pcms::test::IntegrateP1Field(target_mesh, target) ==
-            Catch::Approx(pcms::test::IntegrateP0Field(source_mesh, source))
-              .margin(1e-10));
+    REQUIRE(pcms::test::L2Error(
+              target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) {
+                return c;
+              }) < 1e-10);
+    REQUIRE(pcms::test::Integral(target) ==
+            Catch::Approx(pcms::test::Integral(source)).margin(1e-10));
   }
 
   SECTION("non-constant P0 source conserves the integral")
   {
-    pcms::test::SetField(
-      source,
-      OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) { return x + 2.0 * y; });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + 2.0 * x(1); },
+      source);
 
     projection->Apply(source, target);
 
-    REQUIRE(pcms::test::IntegrateP1Field(target_mesh, target) ==
-            Catch::Approx(pcms::test::IntegrateP0Field(source_mesh, source))
-              .margin(1e-10));
+    REQUIRE(pcms::test::Integral(target) ==
+            Catch::Approx(pcms::test::Integral(source)).margin(1e-10));
   }
 }
 
@@ -397,29 +377,25 @@ TEST_CASE("OmegaHConservativeProjection P1 source to P0 target",
   SECTION("constant field is preserved and conserved")
   {
     const double c = -1.25;
-    pcms::test::SetField(
-      source, OMEGA_H_LAMBDA(pcms::Real, pcms::Real) { return c; });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source);
 
     projection->Apply(source, target);
 
-    const auto target_values = pcms::detail::FlattenToRank1View(
-      target.GetDOFHolderDataHost().GetValues());
-    REQUIRE(static_cast<Omega_h::LO>(target_values.size()) ==
-            target_mesh.nelems());
-    for (Omega_h::LO e = 0; e < target_mesh.nelems(); ++e) {
-      REQUIRE(target_values[e] == Catch::Approx(c).margin(1e-10));
-    }
-    REQUIRE(pcms::test::IntegrateP0Field(target_mesh, target) ==
-            Catch::Approx(pcms::test::IntegrateP1Field(source_mesh, source))
-              .margin(1e-10));
+    REQUIRE(pcms::test::L2Error(
+              target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) {
+                return c;
+              }) < 1e-10);
+    REQUIRE(pcms::test::Integral(target) ==
+            Catch::Approx(pcms::test::Integral(source)).margin(1e-10));
   }
 
   SECTION("linear field projects to cell average and conserves the integral")
   {
     const auto f = [](double x, double y) { return x + 2.0 * y; };
-    pcms::test::SetField(
-      source,
-      OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) { return x + 2.0 * y; });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + 2.0 * x(1); },
+      source);
 
     projection->Apply(source, target);
 
@@ -433,8 +409,7 @@ TEST_CASE("OmegaHConservativeProjection P1 source to P0 target",
       const double expected = f(centroids_h[2 * e + 0], centroids_h[2 * e + 1]);
       REQUIRE(target_values[e] == Catch::Approx(expected).margin(1e-9));
     }
-    REQUIRE(pcms::test::IntegrateP0Field(target_mesh, target) ==
-            Catch::Approx(pcms::test::IntegrateP1Field(source_mesh, source))
-              .margin(1e-9));
+    REQUIRE(pcms::test::Integral(target) ==
+            Catch::Approx(pcms::test::Integral(source)).margin(1e-9));
   }
 }

@@ -72,11 +72,14 @@ TEST_CASE("PointEvaluator::Evaluate gates on the source field's stored basis")
   auto cylindrical = space->CreateFunction<Real>(
     "b_native",
     {.scaling = ComponentScaling::Physical, .variance = values::Vector});
-  pcms::test::SetFieldComponents(cartesian, [](Real, Real, Real, Real* out) {
-    out[0] = 1.0;
-    out[1] = 0.0;
-    out[2] = 0.0;
-  });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
+                  const pcms::AnalyticValue& v) {
+      v(0) = 1.0;
+      v(1) = 0.0;
+      v(2) = 0.0;
+    },
+    cartesian);
 
   const std::vector<Real> pts = {0.7, 0.3, 0.4, 1.0, 0.9, 0.9};
   auto evaluator = space->CreatePointEvaluator<Real>(

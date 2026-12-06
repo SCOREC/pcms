@@ -220,6 +220,31 @@ const std::shared_ptr<const pcms::CoordinateSystem>& BoutIndex()
   return system;
 }
 
+// GInv on the grid
+std::shared_ptr<const pcms::Function<Real>> ConstantInverseMetric(
+  const std::shared_ptr<const pcms::Geometry>& grid,
+  const std::shared_ptr<const pcms::CoordinateSystem>& logical)
+{
+  auto g_inv = std::make_shared<pcms::Function<Real>>(
+    pcms::CreateLagrangeSpace(grid, 1, 9)
+      ->CreateFunction<Real>(
+        "g^ij", pcms::ValueBasis{logical, pcms::ComponentScaling::Natural,
+                                 pcms::values::Tensor}));
+  Kokkos::Array<Real, 9> values{};
+  for (int k = 0; k < 9; ++k) {
+    values[k] = GInv[k];
+  }
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
+                  const pcms::AnalyticValue& v) {
+      for (int k = 0; k < 9; ++k) {
+        v(k) = values[k];
+      }
+    },
+    *g_inv);
+  return g_inv;
+}
+
 struct Bout
 {
   std::shared_ptr<const pcms::CoordinateSystem> logical = BoutIndex();
@@ -238,16 +263,7 @@ struct Bout
     const auto position = pcms::test::MakePositionFunction(
       pcms::CreateLagrangeSpace(grid, 1, 3), Shifted,
       pcms::csys::CreateCylindricalRThetaZ(Wedge));
-    auto g_inv = std::make_shared<pcms::Function<Real>>(
-      pcms::CreateLagrangeSpace(grid, 1, 9)
-        ->CreateFunction<Real>(
-          "g^ij", pcms::ValueBasis{logical, pcms::ComponentScaling::Natural,
-                                   pcms::values::Tensor}));
-    pcms::test::SetFieldComponents(*g_inv, [](Real, Real, Real, Real* out) {
-      for (int k = 0; k < 9; ++k) {
-        out[k] = GInv[k];
-      }
-    });
+    const auto g_inv = ConstantInverseMetric(grid, logical);
     geometry = pcms::CreateEmbeddedGeometry(grid, position, {.metric = g_inv});
     fields = pcms::CreateEmbeddedSpace(geometry, space);
   }

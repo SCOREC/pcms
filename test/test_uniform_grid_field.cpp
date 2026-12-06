@@ -294,10 +294,11 @@ TEST_CASE("Transfer from OmegaH field to UniformGrid field")
   auto geometry = pcms::CreateGeometry(mesh, pcms::detail::DeferredCartesian());
   auto omega_h_factory = pcms::CreateLagrangeSpace(geometry, 1, 1);
   auto omega_h_field = omega_h_factory->CreateFunction<pcms::Real>();
-  pcms::test::SetField(
-    omega_h_field, OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) {
-      return pcms::test::linear_f(x, y);
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return pcms::test::linear_f(x(0), x(1));
+    },
+    omega_h_field);
 
   pcms::UniformGrid<2> grid;
   grid.edge_length = {1.0, 1.0};
@@ -623,10 +624,11 @@ TEST_CASE("UniformGrid workflow")
   auto geometry = pcms::CreateGeometry(mesh, pcms::detail::DeferredCartesian());
   auto omega_h_factory = pcms::CreateLagrangeSpace(geometry, 1, 1);
   auto omega_h_field = omega_h_factory->CreateFunction<pcms::Real>();
-  pcms::test::SetField(
-    omega_h_field, OMEGA_H_LAMBDA(pcms::Real x, pcms::Real y) {
-      return pcms::test::linear_f(x, y);
-    });
+  pcms::test::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return pcms::test::linear_f(x(0), x(1));
+    },
+    omega_h_field);
 
   auto ug_factory = pcms::CreateLagrangeSpace(
     pcms::uniform_grid::CreateGeometry(grid, pcms::detail::DeferredCartesian()),

@@ -101,33 +101,25 @@ TEST_CASE("OmegaHConservativeProjection (3D): same-mesh reference tet is "
   SECTION("constant field")
   {
     const double c = 2.5;
-    pcms::test::SetField(
-      source, KOKKOS_LAMBDA(pcms::Real, pcms::Real, pcms::Real) { return c; });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source);
     projection->Apply(source, target);
-    const auto values = pcms::detail::FlattenToRank1View(
-      target.GetDOFHolderDataHost().GetValues());
-    REQUIRE(static_cast<Omega_h::LO>(values.size()) == 4);
-    for (Omega_h::LO i = 0; i < 4; ++i) {
-      CAPTURE(i, values[i]);
-      REQUIRE(values[i] == Catch::Approx(c).margin(1e-12));
-    }
+    REQUIRE(pcms::test::L2Error(
+              target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) {
+                return c;
+              }) < 1e-12);
   }
   SECTION("linear field")
   {
-    pcms::test::SetField(
-      source, KOKKOS_LAMBDA(pcms::Real x, pcms::Real y, pcms::Real z) {
-        return 1.0 + x + 2.0 * y + 3.0 * z;
-      });
+    pcms::test::Interpolate(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+        return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+      },
+      source);
     projection->Apply(source, target);
-    const auto values = pcms::detail::FlattenToRank1View(
-      target.GetDOFHolderDataHost().GetValues());
-    const auto coords_h = pcms::test::CopyCoordinatesToHost(
-      pcms::omega_h::MakeConstRank2View(mesh.coords(), 3));
-    for (Omega_h::LO i = 0; i < 4; ++i) {
-      const double expected =
-        1.0 + coords_h(i, 0) + 2.0 * coords_h(i, 1) + 3.0 * coords_h(i, 2);
-      CAPTURE(i, expected, values[i]);
-      REQUIRE(values[i] == Catch::Approx(expected).margin(1e-12));
-    }
+    REQUIRE(pcms::test::L2Error(
+              target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+              }) < 1e-12);
   }
 }

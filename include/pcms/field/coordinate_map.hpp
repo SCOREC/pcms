@@ -188,12 +188,13 @@ CreateCylindricalToCartesian();
 ///        from the coordinate system of the position's (parameter) geometry to
 ///        the coordinate system of its ValueBasis::Coordinates basis.
 ///
-/// Bind evaluates the position and its Gradient at the parameter points (no
-/// inverse): the mapped points and the Jacobian J(p, j, i) = d x_j / d xi_i.
+/// Bind evaluates the position and its CovariantDerivative at the parameter
+/// points (no inverse): the mapped points and the Jacobian J(p, j, i) = d x_j /
+/// d xi_i.
 /// @param position a Function with a ValueBasis::Coordinates basis, of a space
-///        whose evaluator supports Gradient
+///        whose evaluator supports CovariantDerivative
 /// @throws pcms_error if the position is null, its values are not
-///         coordinates or its space has no Gradient
+///         coordinates or its space has no CovariantDerivative
 [[nodiscard]] std::shared_ptr<const CoordinateMap> CreateCoordinateMap(
   std::shared_ptr<const Function<Real>> position);
 

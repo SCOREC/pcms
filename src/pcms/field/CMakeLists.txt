@@ -31,14 +31,14 @@ set(PCMS_FIELD_HEADERS
         ../../../include/pcms/field/point_evaluator_factory.hpp
         ../../../include/pcms/field/query_points.hpp
         ../../../include/pcms/field/differential_operator.hpp
-        ../../../include/pcms/field/gradient_source.hpp
+        ../../../include/pcms/field/derivative_source.hpp
         ../../../include/pcms/field/detail/coordinate_map.hpp
         ../../../include/pcms/field/detail/description.hpp
         ../../../include/pcms/field/detail/bound_coordinate_map.hpp
         ../../../include/pcms/field/detail/value_transform.hpp
         ../../../include/pcms/field/detail/field_factory.hpp
         ../../../include/pcms/field/detail/field_layout.hpp
-        ../../../include/pcms/field/detail/gradient_source.hpp
+        ../../../include/pcms/field/detail/derivative_source.hpp
         ../../../include/pcms/field/detail/point_evaluator.hpp
         ../../../include/pcms/field/detail/point_evaluator_factory.hpp
         ../../../include/pcms/field/detail/distributed_point_evaluator.hpp
@@ -54,7 +54,7 @@ set(PCMS_FIELD_SOURCES
         field_layout.cpp
         function_space.cpp
         function_spaces.cpp
-        gradient_source.cpp
+        derivative_source.cpp
         query_points.cpp
         position_map.cpp
         distributed_point_evaluator.cpp

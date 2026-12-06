@@ -259,7 +259,7 @@ protected:
     if (op_ == DifferentialOperator::Value) {
       return stored;
     }
-    if (op_ == DifferentialOperator::Gradient) {
+    if (op_ == DifferentialOperator::CovariantDerivative) {
       return detail::GradientBasis(
         stored, detail::LeafGeometry(*bound_).GetCoordinateSystem());
     }

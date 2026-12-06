@@ -1,5 +1,5 @@
-#ifndef PCMS_FIELD_DETAIL_GRADIENT_SOURCE_HPP
-#define PCMS_FIELD_DETAIL_GRADIENT_SOURCE_HPP
+#ifndef PCMS_FIELD_DETAIL_DERIVATIVE_SOURCE_HPP
+#define PCMS_FIELD_DETAIL_DERIVATIVE_SOURCE_HPP
 
 #include "pcms/field/differential_operator.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
@@ -23,4 +23,4 @@ namespace pcms::detail
 
 } // namespace pcms::detail
 
-#endif // PCMS_FIELD_DETAIL_GRADIENT_SOURCE_HPP
+#endif // PCMS_FIELD_DETAIL_DERIVATIVE_SOURCE_HPP

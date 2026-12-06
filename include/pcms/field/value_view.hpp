@@ -149,8 +149,8 @@ struct ValueBasis
 
   /// @brief The basis of values that are points of `system`.
   ///
-  /// The Gradient of a Function in this basis is the Jacobian of the map it
-  /// describes: column j * (parameter dimension) + i is d x_j / d xi_i.
+  /// The CovariantDerivative of a Function in this basis is the Jacobian of the
+  /// map it describes: column j * (parameter dimension) + i is d x_j / d xi_i.
   [[nodiscard]] static ValueBasis Coordinates(
     std::shared_ptr<const CoordinateSystem> system)
   {

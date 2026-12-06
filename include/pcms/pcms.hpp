@@ -36,7 +36,7 @@
 #include "pcms/field/field_layout.hpp"
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/function_spaces.hpp"
-#include "pcms/field/gradient_source.hpp"
+#include "pcms/field/derivative_source.hpp"
 #include "pcms/field/mls_options.hpp"
 #include "pcms/field/out_of_bounds_policy.hpp"
 #include "pcms/field/point_evaluator.hpp"

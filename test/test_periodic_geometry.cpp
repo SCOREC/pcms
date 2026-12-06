@@ -120,7 +120,7 @@ TEST_CASE("Periodic Lagrange order 1: nodes, midpoints and slopes",
     CHECK(v[0][0] == Catch::Approx(g[i]).margin(1e-13));
     CHECK(v[1][0] == Catch::Approx(0.5 * (g[i] + next)).margin(1e-13));
     const auto d = EvaluateAt(*space, u, {{x + 0.25 * h}},
-                              pcms::DifferentialOperator::Gradient);
+                              pcms::DifferentialOperator::CovariantDerivative);
     CHECK(d[0][0] == Catch::Approx((next - g[i]) / h).margin(1e-12));
   }
   // the last cell ends at the first node
@@ -149,7 +149,7 @@ TEST_CASE("Periodic Lagrange order 1: a space that does not identify the "
   const Real last = 0.25 * phi[7] + 0.75 * phi[8];
   const auto v = EvaluateAt(*space, u, {{x}, {x + TwoPi}, {x - 2 * TwoPi}});
   const auto d = EvaluateAt(*space, u, {{x}, {x + TwoPi}},
-                            pcms::DifferentialOperator::Gradient);
+                            pcms::DifferentialOperator::CovariantDerivative);
   for (int p = 0; p < 3; ++p) {
     CHECK(v[p][0] == Catch::Approx(last).margin(1e-12));
   }
@@ -393,7 +393,8 @@ TEST_CASE("Periodic geometry: a point at the upper end of a periodic axis "
   if (identify_seams) {
     CHECK(at_end[0][0] == Catch::Approx(at_end[2][0]).margin(1e-12));
   }
-  CHECK(EvaluateAt(*space, u, {{TwoPi}}, pcms::DifferentialOperator::Gradient)
+  CHECK(EvaluateAt(*space, u, {{TwoPi}},
+                   pcms::DifferentialOperator::CovariantDerivative)
           .size() == 1);
 }
 

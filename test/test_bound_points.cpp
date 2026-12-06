@@ -157,10 +157,12 @@ TEST_CASE("Sources without derivatives reject the gradient")
   auto space = pcms::test::MakeP1Space(mesh);
   auto bound =
     pcms::test::Bind(*space->GetGeometry(), pcms::test::StandardEvalCoords2D());
-  REQUIRE_FALSE(space->Supports(pcms::DifferentialOperator::Gradient));
-  REQUIRE_THROWS_WITH(space->CreatePointEvaluator<Real>(
-                        bound, pcms::DifferentialOperator::Gradient),
-                      ContainsSubstring("Gradient is not supported"));
+  REQUIRE_FALSE(
+    space->Supports(pcms::DifferentialOperator::CovariantDerivative));
+  REQUIRE_THROWS_WITH(
+    space->CreatePointEvaluator<Real>(
+      bound, pcms::DifferentialOperator::CovariantDerivative),
+    ContainsSubstring("CovariantDerivative is not supported"));
 }
 
 TEST_CASE("Binding splits found and missing points and applies the policy")

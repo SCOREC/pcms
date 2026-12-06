@@ -1,5 +1,5 @@
-#include "pcms/field/gradient_source.hpp"
-#include "pcms/field/detail/gradient_source.hpp"
+#include "pcms/field/derivative_source.hpp"
+#include "pcms/field/detail/derivative_source.hpp"
 #include "pcms/utility/assert.hpp"
 #include <string>
 
@@ -73,10 +73,11 @@ std::shared_ptr<const PointEvaluatorFactory> Apply(
 namespace pcms
 {
 
-std::shared_ptr<const PointEvaluatorFactory> Gradient(
+std::shared_ptr<const PointEvaluatorFactory> CovariantDerivative(
   std::shared_ptr<const PointEvaluatorFactory> source)
 {
-  return detail::Apply(DifferentialOperator::Gradient, std::move(source));
+  return detail::Apply(DifferentialOperator::CovariantDerivative,
+                       std::move(source));
 }
 
 std::shared_ptr<const PointEvaluatorFactory> Divergence(

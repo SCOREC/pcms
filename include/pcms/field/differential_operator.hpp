@@ -9,11 +9,17 @@ namespace pcms
 /// @brief The quantity a point evaluator computes from a field.
 enum class DifferentialOperator
 {
-  Value,      ///< the field's values
-  Gradient,   ///< first partial derivatives: one covariant index added
-  Divergence, ///< contraction of the gradient: one index removed
-  Curl,       ///< rank preserved; odd parity
-  Hessian     ///< second partial derivatives: two covariant indices added
+  /// the field's values
+  Value,
+  /// ∇v: one covariant index appended; a tensor
+  CovariantDerivative,
+  /// ∇∇v: two covariant indices appended; a tensor
+  SecondCovariantDerivative,
+  /// contraction of the covariant derivative: one index removed
+  Divergence,
+  /// antisymmetric part of the covariant derivative; rank preserved; odd
+  /// parity
+  Curl
 };
 
 [[nodiscard]] constexpr std::string_view ToString(
@@ -21,10 +27,12 @@ enum class DifferentialOperator
 {
   switch (op) {
     case DifferentialOperator::Value: return "Value";
-    case DifferentialOperator::Gradient: return "Gradient";
+    case DifferentialOperator::CovariantDerivative:
+      return "CovariantDerivative";
+    case DifferentialOperator::SecondCovariantDerivative:
+      return "SecondCovariantDerivative";
     case DifferentialOperator::Divergence: return "Divergence";
     case DifferentialOperator::Curl: return "Curl";
-    case DifferentialOperator::Hessian: return "Hessian";
   }
   return "?";
 }

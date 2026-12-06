@@ -113,11 +113,12 @@ std::shared_ptr<const PointEvaluatorFactory> CreateLagrangeEvaluatorFactory(
     }
   }
   return std::make_shared<pcms::detail::RowsEvaluatorFactory<Bound>>(
-    std::move(geometry), layout, std::set{DifferentialOperator::Gradient},
+    std::move(geometry), layout,
+    std::set{DifferentialOperator::CovariantDerivative},
     [grid = layout->GetGrid(), nodes = layout->NodesPerAxis(),
      order = layout->GetOrder()](const Bound& bound, DifferentialOperator op) {
       return detail::BuildGridRows<Dim>(
-        grid, nodes, order, op == DifferentialOperator::Gradient,
+        grid, nodes, order, op == DifferentialOperator::CovariantDerivative,
         bound.CellIndices(), bound.Parametric(),
         bound.Policy().mode == OutOfBoundsMode::FILL
           ? bound.MissingPoints()

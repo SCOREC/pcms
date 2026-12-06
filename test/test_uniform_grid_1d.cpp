@@ -3,7 +3,7 @@
 #include <Kokkos_Core.hpp>
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/field/function_spaces.hpp>
-#include <pcms/field/gradient_source.hpp>
+#include <pcms/field/derivative_source.hpp>
 #include <pcms/field/query_points.hpp>
 #include <pcms/transfer/copy.hpp>
 #include <pcms/transfer/interpolator.hpp>
@@ -116,7 +116,7 @@ TEST_CASE("1D piecewise-constant Lagrange evaluates the cell value")
   REQUIRE_THAT(values(2, 0), WithinAbs(Linear(3.5), Tol));
   // a piecewise constant has a zero gradient
   const auto gradient =
-    EvaluateAt(*space, f, {0.5}, DifferentialOperator::Gradient);
+    EvaluateAt(*space, f, {0.5}, DifferentialOperator::CovariantDerivative);
   REQUIRE(gradient(0, 0) == 0.0);
 }
 
@@ -153,7 +153,7 @@ TEST_CASE("1D cubic spline reproduces cubics, ends included")
   const std::vector<Real> pts{-1.0, -0.93, -0.3, 0.0, 0.77, 1.9, 2.99, 3.0};
   const auto values = EvaluateAt(*space, f, pts);
   const auto gradient =
-    EvaluateAt(*space, f, pts, DifferentialOperator::Gradient);
+    EvaluateAt(*space, f, pts, DifferentialOperator::CovariantDerivative);
   for (size_t i = 0; i < pts.size(); ++i) {
     CAPTURE(pts[i]);
     REQUIRE_THAT(values(i, 0), WithinAbs(Cubic(pts[i]), Tol));
@@ -161,7 +161,7 @@ TEST_CASE("1D cubic spline reproduces cubics, ends included")
   }
   REQUIRE_THROWS(space->CreatePointEvaluator<Real>(
     pcms::test::Bind(*space->GetGeometry(), {0.5}),
-    DifferentialOperator::Hessian));
+    DifferentialOperator::SecondCovariantDerivative));
 }
 
 TEST_CASE("1D spline of a smooth function converges")
@@ -176,7 +176,7 @@ TEST_CASE("1D spline of a smooth function converges")
   const std::vector<Real> pts{0.05, 0.9, 1.57, 2.4, 2.95};
   const auto values = EvaluateAt(*space, f, pts);
   const auto gradient =
-    EvaluateAt(*space, f, pts, DifferentialOperator::Gradient);
+    EvaluateAt(*space, f, pts, DifferentialOperator::CovariantDerivative);
   for (size_t i = 0; i < pts.size(); ++i) {
     CAPTURE(pts[i]);
     REQUIRE_THAT(values(i, 0), WithinAbs(std::sin(pts[i]), 1e-6));
@@ -236,7 +236,8 @@ TEST_CASE("1D spaces interpolate between grids")
   auto gradient = gradient_space->CreateFunction<Real>(
     "df", {.variance = pcms::values::Covector});
   pcms::CreateInterpolator<Real>(source, value_space)->Apply(f, value);
-  pcms::CreateInterpolator<Real>(pcms::Gradient(source), gradient_space)
+  pcms::CreateInterpolator<Real>(pcms::CovariantDerivative(source),
+                                 gradient_space)
     ->Apply(f, gradient);
 
   const auto coords = pcms::test::CopyCoordinatesToHost(

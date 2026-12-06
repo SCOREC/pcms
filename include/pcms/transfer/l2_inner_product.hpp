@@ -49,6 +49,14 @@ public:
   /// @return sqrt of the integral of |u|^2
   [[nodiscard]] Real Norm(const Field<Real>& u) const;
 
+  /// @return |Omega|, the measure of the domain by the quadrature, in the
+  ///         physical measure (R dR dtheta dZ in cylindrical coordinates)
+  [[nodiscard]] Real Measure() const;
+
+  /// @return sqrt of the integral of |u - v|^2 over |Omega|, the RMS of the
+  ///         difference
+  [[nodiscard]] Real RMS(const Field<Real>& u, const Field<Real>& v) const;
+
 private:
   class Form;
   std::unique_ptr<const Form> form_;
@@ -71,6 +79,17 @@ template <typename F>
 {
   return L2NormDifference(u, detail::AnalyticLike(fn, u));
 }
+
+/// @return the 2-norm of the differences of the moments (integral of u m)
+///         of the source and the target over the monomials m of degree at
+///         most `degree` in the coordinates of their coordinate system (1, R,
+///         theta, Z for degree 1 in cylindrical (R, theta, Z)), each integral
+///         by its function space's quadrature, over all components. Collective
+///         over the ranks of each geometry.
+/// @throws pcms_error if the coordinate systems or the numbers of components
+///         differ, `degree` is not 0, 1 or 2, or a space has no quadrature
+[[nodiscard]] Real MomentError(const Function<Real>& source,
+                               const Function<Real>& target, int degree = 1);
 
 } // namespace pcms
 

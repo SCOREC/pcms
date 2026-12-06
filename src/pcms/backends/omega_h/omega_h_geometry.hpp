@@ -370,6 +370,9 @@ protected:
   /// @return the box of the vertices, grown by the search tolerance
   [[nodiscard]] std::optional<Bounds> LocalBounds() const override;
 
+  /// @return the element of each point's search record (ElementOfResult)
+  [[nodiscard]] OwnerHints LocalOwners(const BoundPoints& bound) const override;
+
   /// @brief Quadrature over the elements: MeshFields' reference rule of the
   ///        order (Gauss) or uniform random samples on each element.
   /// @throws pcms_error if the order has no rule, if the rule is

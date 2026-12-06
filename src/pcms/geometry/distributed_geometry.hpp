@@ -66,6 +66,11 @@ protected:
   ///         rank holds nothing
   [[nodiscard]] virtual std::optional<Bounds> LocalBounds() const = 0;
 
+  /// @return the entity each found point of `bound`, a BindLocally result,
+  ///         lies in, as owner hints of this geometry
+  [[nodiscard]] virtual OwnerHints LocalOwners(
+    const BoundPoints& bound) const = 0;
+
 private:
   friend class DistributedBinding;
 
@@ -78,12 +83,12 @@ private:
 /// @brief Bound points of a DistributedGeometry with points another rank
 ///        answers for.
 ///
-/// Holds a local bind of every query point and a local bind of the points
-/// other ranks sent here, and which rows the ranks exchange. A point lying
-/// strictly inside this rank's part is answered here; any other point by the
-/// lowest rank it lies strictly inside, else by the lowest rank that finds it
-/// within its tolerance, else here if this rank does. Rebind routes the new
-/// points again (collective).
+/// Holds a local bind of the points this rank evaluates: its query points it
+/// answers for, then the points other ranks sent that it answers for, grouped
+/// by the sending rank. A point lying strictly inside this rank's part is
+/// answered here; any other point by the lowest rank it lies strictly inside,
+/// else by the lowest rank that finds it within its tolerance, else here if
+/// this rank does. Rebind routes the new points again (collective).
 class DistributedBinding final : public BoundPoints
 {
 public:
@@ -98,18 +103,20 @@ public:
   ///         then collective
   [[nodiscard]] bool Routed() const noexcept { return routed_; }
 
-  /// @return the local bind of every query point, in their order
-  [[nodiscard]] const std::shared_ptr<const BoundPoints>& LocalBound()
+  /// @return the local bind of the points this rank evaluates: HereRows().
+  ///         extent(0) query points, then the points it answers for other
+  ///         ranks, grouped by rank
+  [[nodiscard]] const std::shared_ptr<const BoundPoints>& EvaluatedBound()
     const noexcept
   {
-    return local_;
+    return evaluated_;
   }
 
-  /// @return the local bind of the points other ranks sent, grouped by rank
-  [[nodiscard]] const std::shared_ptr<const BoundPoints>& IncomingBound()
+  /// @return the query point of each of the first points of EvaluatedBound()
+  [[nodiscard]] Kokkos::View<const LO*, DeviceMemorySpace> HereRows()
     const noexcept
   {
-    return incoming_;
+    return here_rows_;
   }
 
   /// @return the query points another rank answers for, grouped by that rank
@@ -125,15 +132,8 @@ public:
     return remote_counts_;
   }
 
-  /// @return the rows of IncomingBound() this rank answers for, grouped by
-  ///         the rank that sent them
-  [[nodiscard]] Kokkos::View<const LO*, DeviceMemorySpace> AcceptedRows()
-    const noexcept
-  {
-    return accepted_rows_;
-  }
-
-  /// @return per rank, how many of AcceptedRows() it sent
+  /// @return per rank, how many of the points of EvaluatedBound() this rank
+  ///         answers for it
   [[nodiscard]] const std::vector<int>& AcceptedCounts() const noexcept
   {
     return accepted_counts_;
@@ -148,11 +148,10 @@ private:
 
   const DistributedGeometry& geometry_;
   bool routed_ = false;
-  std::shared_ptr<const BoundPoints> local_;
-  std::shared_ptr<const BoundPoints> incoming_;
+  std::shared_ptr<const BoundPoints> evaluated_;
+  Kokkos::View<LO*, DeviceMemorySpace> here_rows_;
   Kokkos::View<LO*, DeviceMemorySpace> remote_rows_;
   std::vector<int> remote_counts_;
-  Kokkos::View<LO*, DeviceMemorySpace> accepted_rows_;
   std::vector<int> accepted_counts_;
 };
 

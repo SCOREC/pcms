@@ -89,6 +89,47 @@ Kokkos::View<T*, DeviceMemorySpace> ToDevice(const std::vector<T>& host)
   return device;
 }
 
+// rows `first` of `a`, then rows `second` of `b`
+Kokkos::View<Real**, DeviceMemorySpace> ConcatRows(
+  Kokkos::View<const Real**, DeviceMemorySpace> a,
+  Kokkos::View<const LO*, DeviceMemorySpace> first,
+  Kokkos::View<const Real**, DeviceMemorySpace> b,
+  Kokkos::View<const LO*, DeviceMemorySpace> second)
+{
+  const auto n_first = first.extent(0);
+  Kokkos::View<Real**, DeviceMemorySpace> out(
+    Kokkos::view_alloc(Kokkos::WithoutInitializing, "evaluated_points"),
+    n_first + second.extent(0), a.extent(1));
+  Kokkos::parallel_for(
+    "DistributedGeometry::ConcatRows",
+    Kokkos::MDRangePolicy<DeviceMemorySpace::execution_space, Kokkos::Rank<2>>(
+      {0, 0}, {out.extent(0), out.extent(1)}),
+    KOKKOS_LAMBDA(size_t k, size_t d) {
+      out(k, d) = k < n_first ? a(first(k), d) : b(second(k - n_first), d);
+    });
+  return out;
+}
+
+// entries `first` of `a`, then entries `second` of `b`
+Kokkos::View<LO*, DeviceMemorySpace> ConcatEntries(
+  Kokkos::View<const LO*, DeviceMemorySpace> a,
+  Kokkos::View<const LO*, DeviceMemorySpace> first,
+  Kokkos::View<const LO*, DeviceMemorySpace> b,
+  Kokkos::View<const LO*, DeviceMemorySpace> second)
+{
+  const auto n_first = first.extent(0);
+  Kokkos::View<LO*, DeviceMemorySpace> out(
+    Kokkos::view_alloc(Kokkos::WithoutInitializing, "evaluated_owners"),
+    n_first + second.extent(0));
+  Kokkos::parallel_for(
+    "DistributedGeometry::ConcatEntries",
+    Kokkos::RangePolicy<DeviceMemorySpace::execution_space>(0, out.extent(0)),
+    KOKKOS_LAMBDA(size_t k) {
+      out(k) = k < n_first ? a(first(k)) : b(second(k - n_first));
+    });
+  return out;
+}
+
 // `bind`, a local bind, and the number of points over all ranks not strictly
 // inside the part of their rank; throws on every rank if a bind failed.
 // Collective.
@@ -223,7 +264,6 @@ void DistributedBinding::Route(LocalBindResult local, bool routed)
   const auto& system = geometry_.GetCoordinateSystem();
   const int dim = system->Dimension();
   const auto status = StatusHost(local);
-  local_ = std::move(local.bound);
   routed_ = routed;
   remote_counts_.assign(static_cast<size_t>(nranks), 0);
   accepted_counts_.assign(static_cast<size_t>(nranks), 0);
@@ -265,25 +305,30 @@ void DistributedBinding::Route(LocalBindResult local, bool routed)
                      Kokkos::MemoryUnmanaged>
     received_h(recv_coords.data(), num_received, dim);
   DeepCopyMismatchLayouts(received, received_h);
+  const auto check = [&](const std::string& error) {
+    if (routed) {
+      detail::ThrowIfAnyRankFailed(comm, "DistributedGeometry::Bind", error);
+    } else if (!error.empty()) {
+      throw pcms_error("DistributedGeometry::Bind: " + error);
+    }
+  };
   std::vector<char> replies;
+  std::shared_ptr<BoundPoints> incoming;
   std::string error;
   try {
-    auto incoming = geometry_.BindLocally(BindRequest{
+    auto bound = geometry_.BindLocally(BindRequest{
       CoordinateView<DeviceMemorySpace>(system, MakeConstRank2View(received)),
       FillPolicy(Policy())});
-    replies = StatusHost(incoming);
-    incoming_ = std::move(incoming.bound);
+    replies = StatusHost(bound);
+    incoming = std::move(bound.bound);
   } catch (const std::exception& e) {
     error = e.what();
   }
-  if (routed) {
-    detail::ThrowIfAnyRankFailed(comm, "DistributedGeometry::Bind", error);
-  } else if (!error.empty()) {
-    throw pcms_error("DistributedGeometry::Bind: " + error);
-  }
+  check(error);
 
   // per point sent, the lowest strict replier, else the lowest tolerant one
   std::vector<int> winner(n, -1);
+  std::vector<LO> accepted_rows;
   if (routed) {
     const auto answers = detail::ExchangeRecordsWithKnownCounts(
       comm, recv_counts, replies, send_counts);
@@ -317,22 +362,48 @@ void DistributedBinding::Route(LocalBindResult local, bool routed)
     // each candidate learns which of its replies were taken
     const auto accepted = detail::ExchangeRecordsWithKnownCounts(
       comm, send_counts, accept, recv_counts);
-    std::vector<LO> rows;
     k = 0;
     for (int r = 0; r < nranks; ++r) {
       for (int j = 0; j < recv_counts[static_cast<size_t>(r)]; ++j, ++k) {
         if (accepted[k] != 0) {
-          rows.push_back(static_cast<LO>(k));
+          accepted_rows.push_back(static_cast<LO>(k));
           ++accepted_counts_[static_cast<size_t>(r)];
         }
       }
     }
     remote_rows_ = ToDevice(remote);
-    accepted_rows_ = ToDevice(rows);
   } else {
     remote_rows_ = {};
-    accepted_rows_ = {};
   }
+
+  // one bind of the points evaluated here, from the entities found above
+  std::vector<LO> here;
+  for (size_t i = 0; i < n; ++i) {
+    if (status[i] != 0 && winner[i] < 0) {
+      here.push_back(static_cast<LO>(i));
+    }
+  }
+  here_rows_ = ToDevice(here);
+  const auto incoming_rows = ToDevice(accepted_rows);
+  error.clear();
+  try {
+    const auto local_owners = geometry_.LocalOwners(*local.bound);
+    const auto incoming_owners = geometry_.LocalOwners(*incoming);
+    const auto points =
+      ConcatRows(LocatedPointValues(), here_rows_, received, incoming_rows);
+    evaluated_ =
+      geometry_
+        .BindLocally(BindRequest{
+          CoordinateView<DeviceMemorySpace>(system, MakeConstRank2View(points)),
+          FillPolicy(Policy()),
+          {local_owners.geometry, local_owners.entity_dim,
+           ConcatEntries(local_owners.entities, here_rows_,
+                         incoming_owners.entities, incoming_rows)}})
+        .bound;
+  } catch (const std::exception& e) {
+    error = e.what();
+  }
+  check(error);
 
   // found here, by another rank, or here within the tolerance
   Kokkos::View<bool*, HostMemorySpace> found("found", n);

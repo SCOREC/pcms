@@ -281,6 +281,16 @@ std::optional<DistributedGeometry::Bounds> OmegaHGeometry::LocalBounds() const
   return bounds;
 }
 
+OwnerHints OmegaHGeometry::LocalOwners(const BoundPoints& bound) const
+{
+  const auto& binding =
+    dynamic_cast<const pcms::detail::OmegaHMeshBinding&>(bound);
+  const int dim = mesh_.dim();
+  return {shared_from_this(), dim,
+          dim == 2 ? detail::LiftElements<2>(mesh_, binding.Results<2>())
+                   : detail::LiftElements<3>(mesh_, binding.Results<3>())};
+}
+
 Kokkos::View<const LO*, DeviceMemorySpace> OmegaHGeometry::FindElementSeeds(
   Kokkos::View<const Real**, DeviceMemorySpace> points,
   Kokkos::View<const LO*, DeviceMemorySpace> guesses) const

@@ -78,10 +78,9 @@ pcms::ValueView<T, pcms::DeviceMemorySpace> TagLike(
 }
 
 /// The values of every DOF holder of `field`, owned and ghost, in mesh order,
-/// copied to the host; ghost values are correct only after Synchronize. Field
-/// itself only
-/// exposes the owned values, so this reads the backend's storage: the Omega_h
-/// tag of an OmegaHFieldData, or the MeshFields backend.
+/// copied to the host. Field itself only exposes the owned values, so this
+/// reads the backend's storage: the Omega_h tag of an OmegaHFieldData, or the
+/// MeshFields backend.
 template <typename T>
 Kokkos::View<T**, pcms::HostMemorySpace> ValuesWithGhostsHost(
   const pcms::Field<T>& field)
@@ -191,7 +190,7 @@ KOKKOS_INLINE_FUNCTION Real Linear(const Coordinate& x, int dim, int c)
   return value;
 }
 
-/// @return a function of `space` interpolating Linear, synchronized
+/// @return a function of `space` interpolating Linear
 inline pcms::Function<Real> LinearField(const pcms::FunctionSpace& space)
 {
   const auto linear =

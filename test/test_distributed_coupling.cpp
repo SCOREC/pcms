@@ -147,8 +147,9 @@ void check_serializer_round_trip(const DistributedCouplingContext& ctx)
             "serialized value == owned value");
   }
 
-  // Deserialize into a fresh field: participating owned values are restored;
-  // ghost and non-participating owned holders stay zero.
+  // Deserialize into a fresh field: participating owned values are restored,
+  // non-participating owned holders stay zero and ghosts hold their owners'
+  // values.
   auto target = ctx.space->CreateFunction<Real>();
   serializer.Deserialize(target, pcms::detail::make_const_array_view(buffer),
                          pcms::detail::make_const_array_view(permutation));
@@ -169,11 +170,19 @@ void check_serializer_round_trip(const DistributedCouplingContext& ctx)
   const auto target_local = distributed_test::ValuesWithGhostsHost(target);
   require(target_local.extent(0) == static_cast<size_t>(n_local),
           "target local size");
+  // An owner's value is its index of the vertex, or zero where it does not
+  // participate.
+  const auto owner_indices = Omega_h::HostRead<LO>(ctx.mesh.ask_owners(0).idxs);
+  LO n_ghosts_written = 0;
   for (LO i = 0; i < n_local; ++i) {
     if (!owned_mask[i]) {
-      require(target_local(i, 0) == Real(0), "ghost holder is zero");
+      const Real value = target_local(i, 0);
+      require(value == static_cast<Real>(owner_indices[i]) || value == Real(0),
+              "ghost holder does not hold its owner's value");
+      n_ghosts_written += value != Real(0) ? 1 : 0;
     }
   }
+  require(n_ghosts_written > 0, "deserialization left every ghost zero");
 }
 
 // Exercises the distributed exchange end to end: an ExchangePlan packed into a
@@ -397,11 +406,12 @@ void check_distributed_exchange(const DistributedCouplingContext& ctx)
               "unmatched holder must stay untouched by deserialization");
     }
   }
+  // Every ghost is advertised to its owner, so it holds its GID.
   const auto echo_local = distributed_test::ValuesWithGhostsHost(echo_field);
   for (LO i = 0; i < n_local; ++i) {
     if (!owned_mask[i]) {
-      require(echo_local(i, 0) == Real(0),
-              "deserialization must not write ghost holders");
+      require(echo_local(i, 0) == static_cast<Real>(local_gids[i]),
+              "deserialization left a ghost holder stale");
     }
   }
 

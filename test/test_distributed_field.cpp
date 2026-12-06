@@ -13,6 +13,7 @@
 #include "pcms/transfer/l2_inner_product.hpp"
 #include "pcms/transfer/omega_h_intersection_quadrature.hpp"
 #include "pcms/utility/arrays.hpp"
+#include "pcms/utility/detail/arrays.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/types.hpp"
 
@@ -95,6 +96,21 @@ void require(bool condition, const char* message)
   }
 }
 
+// Every DOF holder, owned and ghost, holds scale * linear_f + shift
+void check_values_with_ghosts(Omega_h::Mesh& mesh,
+                              const pcms::Function<Real>& field, Real scale,
+                              Real shift, const char* message)
+{
+  const auto mesh_coords = Omega_h::HostRead<Real>(mesh.coords());
+  const auto data = distributed_test::ValuesWithGhostsHost(field);
+  for (LO i = 0; i < mesh.nverts(); ++i) {
+    const Real x = mesh_coords[i * mesh.dim()];
+    const Real y = mesh_coords[i * mesh.dim() + 1];
+    require(std::fabs(data(i, 0) - (scale * linear_f(x, y) + shift)) < 1.0e-12,
+            message);
+  }
+}
+
 void check_distributed_evaluation(Omega_h::Mesh& mesh,
                                   const pcms::FunctionSpace& space)
 {
@@ -108,37 +124,39 @@ void check_distributed_evaluation(Omega_h::Mesh& mesh,
           "ghosted mesh did not create ghost DOF holders");
 
   const LO n_owned = layout.GetNumDofHolder();
-  // Coordinates of the mesh vertices, owned and ghost, one per DOF holder.
-  const auto mesh_coords = Omega_h::HostRead<Real>(mesh.coords());
   auto owned_coords = copy_coordinates_to_host(
     layout.GetDOFHolderCoordinates().GetValues(), n_owned, mesh.dim());
-  std::vector<Real> values(static_cast<size_t>(n_owned));
-  for (LO o = 0; o < n_owned; ++o) {
-    values[static_cast<size_t>(o)] =
-      linear_f(owned_coords(o, 0), owned_coords(o, 1));
-  }
-
-  // Writing the owned values leaves the ghosts at their initial zero.
-  auto field = space.CreateFunction<Real>();
-  field.SetDOFHolderDataHost(distributed_test::TagLike(
-    field, pcms::Rank2View<const Real, pcms::HostMemorySpace>(values.data(),
-                                                              n_owned, 1)));
-  const auto owned = distributed_test::OwnedVerticesHost(mesh);
-  const auto before = distributed_test::ValuesWithGhostsHost(field);
-  for (LO i = 0; i < n_local; ++i) {
-    if (!owned[i]) {
-      require(before(i, 0) == 0.0, "owned write changed a ghost value");
+  // linear_f + shift at the owned DOF holders
+  const auto owned_values = [&](Real shift) {
+    Kokkos::View<Real**, pcms::HostMemorySpace> values("values", n_owned, 1);
+    for (LO o = 0; o < n_owned; ++o) {
+      values(o, 0) = linear_f(owned_coords(o, 0), owned_coords(o, 1)) + shift;
     }
-  }
+    return values;
+  };
 
-  field.Synchronize();
-  const auto data = distributed_test::ValuesWithGhostsHost(field);
-  for (LO i = 0; i < n_local; ++i) {
-    const Real x = mesh_coords[i * mesh.dim()];
-    const Real y = mesh_coords[i * mesh.dim() + 1];
-    require(std::fabs(data(i, 0) - linear_f(x, y)) < 1.0e-12,
-            "ghost synchronization did not produce the affine field");
-  }
+  // Every write of the owned values brings the ghosts up to date.
+  auto field = space.CreateFunction<Real>();
+  const auto host = owned_values(3.0);
+  field.SetDOFHolderDataUncheckedHost(pcms::MakeConstRank2View(host));
+  check_values_with_ghosts(mesh, field, 1.0, 3.0,
+                           "SetDOFHolderDataUncheckedHost left a ghost stale");
+  Kokkos::View<Real**, pcms::DeviceMemorySpace> device("device", n_owned, 1);
+  pcms::detail::CopyHostRank2ViewToDeviceView(
+    device, pcms::MakeConstRank2View(owned_values(2.0)));
+  field.SetDOFHolderDataUnchecked(pcms::MakeConstRank2View(device));
+  check_values_with_ghosts(mesh, field, 1.0, 2.0,
+                           "SetDOFHolderDataUnchecked left a ghost stale");
+  pcms::detail::CopyHostRank2ViewToDeviceView(
+    device, pcms::MakeConstRank2View(owned_values(1.0)));
+  field.SetDOFHolderData(
+    distributed_test::TagLike(field, pcms::MakeConstRank2View(device)));
+  check_values_with_ghosts(mesh, field, 1.0, 1.0,
+                           "SetDOFHolderData left a ghost stale");
+  field.SetDOFHolderDataHost(distributed_test::TagLike(
+    field, pcms::MakeConstRank2View(owned_values(0))));
+  check_values_with_ghosts(mesh, field, 1.0, 0.0,
+                           "SetDOFHolderDataHost left a ghost stale");
 
   const LO n_elements = mesh.nents(mesh.dim());
   const int vertices_per_element = mesh.dim() + 1;
@@ -229,8 +247,18 @@ void check_distributed_evaluation(Omega_h::Mesh& mesh,
   require(n_untouched == 0,
           "element centroid evaluation result was never written");
 
-  if (rank == 0)
-    std::printf("distributed field test passed\n");
+  // The coefficient operations also leave the ghosts current.
+  auto z = space.CreateFunction<Real>();
+  pcms::detail::Const(Real(5.0), z);
+  check_values_with_ghosts(mesh, z, 0.0, 5.0, "Const left a ghost stale");
+  pcms::detail::Scale(Real(2.0), field, z);
+  check_values_with_ghosts(mesh, z, 2.0, 0.0, "Scale left a ghost stale");
+  pcms::detail::LinearSum(Real(3.0), field, Real(-1.0), z, z);
+  check_values_with_ghosts(mesh, z, 1.0, 0.0, "LinearSum left a ghost stale");
+  auto two = space.CreateFunction<Real>();
+  pcms::detail::Const(Real(2.0), two);
+  pcms::detail::Div(field, two, z);
+  check_values_with_ghosts(mesh, z, 0.5, 0.0, "Div left a ghost stale");
 }
 
 // Ensure that the reductions of fields on a distributed n x n unit square sum
@@ -314,6 +342,13 @@ int main(int argc, char** argv)
         pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH});
 
       check_distributed_evaluation(mesh, *space);
+#ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
+      check_distributed_evaluation(
+        mesh,
+        *pcms::CreateLagrangeSpace(
+          geometry, 1, 1,
+          pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::MeshFields}));
+#endif
       check_reductions(space, n);
 
       auto partitioned = Omega_h::build_box(world, OMEGA_H_SIMPLEX, 1.0, 1.0,
@@ -328,6 +363,9 @@ int main(int argc, char** argv)
 #ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
       check_intersection_needs_same_mesh(geometry, partitioned_geometry);
 #endif
+      if (world->rank() == 0) {
+        std::printf("distributed field test passed\n");
+      }
     }
     MPI_Finalize();
     return 0;

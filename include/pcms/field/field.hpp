@@ -44,6 +44,14 @@ public:
   const FieldData<T>& GetData() const noexcept { return *data_; }
 
   const FieldLayout& GetLayout() const noexcept { return *layout_; }
+
+  /// @return the values per DOF holder: the layout's components per
+  ///         component of a value in the field's basis
+  [[nodiscard]] int NumValues() const
+  {
+    return layout_->GetNumComponents() /
+           data_->GetValueBasis().ComponentsPerValue();
+  }
   [[nodiscard]] std::shared_ptr<const FieldLayout> GetLayoutPtr() const noexcept
   {
     return layout_;
@@ -125,7 +133,7 @@ protected:
 
   void CheckWriteTag(const ValueBasis& basis) const
   {
-    if (!detail::SameValueBasis(basis, data_->GetValueBasis())) {
+    if (basis != data_->GetValueBasis()) {
       throw pcms_error(
         "Field::SetDOFHolderData: the written view's declared value "
         "type/basis does not match this field's declaration (use the "

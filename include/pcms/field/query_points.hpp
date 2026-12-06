@@ -22,8 +22,6 @@
 namespace pcms
 {
 
-class CoordinateMap; // pcms/field/coordinate_map.hpp
-
 /// @brief Evaluation at points that move between calls: one BoundPoints on a
 ///        geometry, rebound in place by Locate, and the evaluators of the
 ///        functions evaluated on it, created on first use after each Locate.
@@ -37,12 +35,9 @@ class QueryPoints
 public:
   /// @param geometry geometry the points are located on
   /// @param policy out-of-bounds policy of the evaluation
-  /// @param map map from the query coordinate system to the geometry's, or
-  ///        null, as for Geometry::Bind
   /// @throws pcms_error if `geometry` is null
   explicit QueryPoints(std::shared_ptr<const Geometry> geometry,
-                       OutOfBoundsPolicy policy = {},
-                       std::shared_ptr<const CoordinateMap> map = nullptr);
+                       OutOfBoundsPolicy policy = {});
 
   /// @brief Binds the points on the first call and rebinds them after,
   ///        reusing the storage when they do not outgrow it; drops the
@@ -56,8 +51,9 @@ public:
   /// The evaluator for (function's space, op) is created on first use after
   /// Locate and reused.
   /// @param out output, shaped and tagged as PointEvaluator::Evaluate requires
-  /// @throws pcms_error if Locate was not called (or threw), the space is not
-  ///         on this geometry, or the space does not support `op`; otherwise
+  /// @throws pcms_error if Locate was not called (or threw), the space is
+  ///         neither on this geometry nor on the geometry of an inner bind of
+  ///         its binds, or the space does not support `op`; otherwise
   ///         as PointEvaluator::Evaluate
   template <typename T>
   void Evaluate(const Function<T>& function,
@@ -95,7 +91,6 @@ private:
 
   std::shared_ptr<const Geometry> geometry_;
   OutOfBoundsPolicy policy_;
-  std::shared_ptr<const CoordinateMap> map_;
   std::shared_ptr<const BoundPoints> bound_;
   std::map<Key, PointEvaluatorVariant> evaluators_;
 };
@@ -107,7 +102,6 @@ private:
 /// @param points query points, as for Geometry::Bind
 /// @param out output, shaped and tagged as PointEvaluator::Evaluate requires
 /// @param policy out-of-bounds policy
-/// @param map map from the query coordinate system to the geometry's, or null
 /// @throws pcms_error if the function's space does not evaluate at points, or
 ///         as QueryPoints::Locate and QueryPoints::Evaluate
 template <typename T>
@@ -115,10 +109,9 @@ void Evaluate(const Function<T>& function,
               CoordinateView<DeviceMemorySpace> points,
               ValueView<T, DeviceMemorySpace> out,
               DifferentialOperator op = DifferentialOperator::Value,
-              OutOfBoundsPolicy policy = {},
-              std::shared_ptr<const CoordinateMap> map = nullptr)
+              OutOfBoundsPolicy policy = {})
 {
-  QueryPoints query(function.GetSpace().GetGeometry(), policy, std::move(map));
+  QueryPoints query(function.GetSpace().GetGeometry(), policy);
   query.Locate(std::move(points));
   query.Evaluate(function, std::move(out), op);
 }

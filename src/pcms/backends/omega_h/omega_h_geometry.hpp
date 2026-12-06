@@ -222,8 +222,8 @@ namespace pcms::detail
 class OmegaHMeshBinding final : public BoundPoints
 {
 public:
-  /// Locates `request.coords` with `search`, starting from the elements the
-  /// request's owner hints give (ElementGuesses); a wrong hint costs a grid
+  /// Locates the request's points with `search`, starting from the elements
+  /// the request's owner hints give (ElementGuesses); a wrong hint costs a grid
   /// search for that point, and a hinted point can be missing. `search` and
   /// `mesh` are the geometry's; a rebind searches with them again.
   OmegaHMeshBinding(std::shared_ptr<const Geometry> geometry,

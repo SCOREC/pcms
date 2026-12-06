@@ -63,6 +63,9 @@ public:
   {
   }
 
+  // the points in the geometry's system, wherever the bind started
+  using BoundPoints::LocatedPointValues;
+
 protected:
   // Reset has marked every point found
   void RebindImpl() override {}
@@ -109,7 +112,8 @@ public:
       throw pcms::pcms_error("MockEvaluator: not a field of this source");
     }
     const auto out = values.GetValues();
-    const auto points = Bound().LocatedPoints().GetValues();
+    const auto points =
+      static_cast<const MockBound&>(Bound()).LocatedPointValues();
     Kokkos::parallel_for(
       Kokkos::RangePolicy<DeviceMemorySpace::execution_space>(
         0, static_cast<LO>(points.extent(0))),
@@ -199,12 +203,11 @@ TEST_CASE("Evaluation-only space interpolates onto a poloidal plane")
   auto source = MakeMockSpace(num_components);
   auto target = MakePoloidalTarget(mesh, num_components);
   const Real theta0 = -0.3;
-  const auto target_layout = target->GetLayout();
-  const auto on_plane = source->GetGeometry()->Bind(
-    target_layout->GetDOFHolderCoordinates(), pcms::OutOfBoundsPolicy{},
-    pcms::CreatePoloidalPlaneEmbedding(theta0));
-  const auto interpolator =
-    pcms::CreateInterpolator<Real>(source, target, on_plane);
+  const auto plane = pcms::CreateCoordinateEmbedding(
+    pcms::csys::CreateCylindricalRZ(), pcms::csys::CreateCylindricalRThetaZ(),
+    1, theta0);
+  const auto interpolator = pcms::CreateInterpolator<Real>(
+    pcms::CreateMappedSpace(source, plane), target);
 
   auto f = source->CreateFunction<Real>("f", std::make_unique<MockData>());
   auto g = target->CreateFunction<Real>("g");
@@ -222,13 +225,18 @@ TEST_CASE("Evaluation-only space interpolates onto a poloidal plane")
     }
   }
 
-  // The embedding maps points only, so vector values cannot pass through it.
-  auto evaluator = source->CreatePointEvaluator<Real>(on_plane);
-  REQUIRE_THROWS_WITH(
-    evaluator->OutputBasis(ValueBasis{pcms::csys::CreateCylindricalRThetaZ(),
-                                      pcms::ComponentScaling::Physical,
-                                      pcms::values::Vector}),
-    ContainsSubstring("cannot re-express"));
+  // Vectors would need the inverse of the embedding's 2 x 3 Jacobian.
+  const ValueBasis vector{pcms::csys::CreateCylindricalRThetaZ(),
+                          pcms::ComponentScaling::Physical,
+                          pcms::values::Vector};
+  const auto on_plane =
+    pcms::CreateMappedSpace(source, plane)
+      ->GetGeometry()
+      ->Bind(target->GetLayout()->GetDOFHolderCoordinates());
+  const auto evaluator = source->CreatePointEvaluator<Real>(on_plane);
+  REQUIRE_THROWS_WITH(pcms::detail::PlanConversion(
+                        *on_plane, vector, evaluator->OutputBasis(vector)),
+                      ContainsSubstring("not square"));
 }
 
 TEST_CASE("Functions of an evaluation-only space hold no values")

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Coordinate transformations in the PCMS Python API.
 
-  (a) map points and re-express vector components with a CoordinateMap
+  (a) evaluate a cylindrical vector field at Cartesian points, in Cartesian
+      components, through a mapped space
   (b) transfer where the source points are cylindrical but both fields store
       Cartesian components: only the points are mapped
   (c) transfer where the source points and components are both cylindrical
@@ -15,11 +16,6 @@ import sys
 import numpy as np
 import pcms
 import PyOmega_h as omega_h
-
-
-def cylindrical_vector():
-    return pcms.ValueBasis(pcms.csys.create_cylindrical_r_theta_z(),
-                           pcms.ComponentScaling.Physical, pcms.values.Vector)
 
 
 def fill_field(field, f):
@@ -59,13 +55,29 @@ def case_a():
     xyz = pcms.CoordinateView(pcms.csys.create_cartesian(3),
                               [[1.0, 0.0, 0.5], [0.0, 2.0, -1.0],
                                [1.0, 1.0, 0.0]])
-    bound = pcms.create_cartesian_to_cylindrical().bind(xyz)
-    rtz = bound.mapped_points().get_values()
+    to_cylindrical = pcms.create_cartesian_to_cylindrical()
+    rtz = to_cylindrical.bind(xyz).mapped_points().get_values()
+    # e_theta on a cylindrical grid around the points
+    grid = pcms.UniformGrid3D()
+    grid.bot_left = [0.0, -4.0, -2.0]
+    grid.edge_length = [3.0, 8.0, 4.0]
+    grid.divisions = [1, 1, 1]
+    space = pcms.create_lagrange_space(
+        pcms.uniform_grid.create_geometry(
+            grid, pcms.csys.create_cylindrical_r_theta_z()), 1, 3)
+    e_theta = space.create_function("e_theta", pcms.values.Vector,
+                                    scaling=pcms.ComponentScaling.Physical)
+    fill_field(e_theta, lambda p: np.tile([0.0, 1.0, 0.0], (len(p), 1)))
 
-    # Values run opposite to points: this map re-expresses cylindrical
-    # components as Cartesian ones, in place. Here, e_theta at each point.
-    v = np.tile([0.0, 1.0, 0.0], (3, 1))
-    v_cart = bound.transform_values(pcms.ValueView(cylindrical_vector(), v))
+    # Values run opposite to points: the space seen from Cartesian points
+    # (mapped to cylindrical ones) writes Cartesian components.
+    mapped = pcms.create_mapped_space(space, to_cylindrical)
+    evaluator = mapped.create_point_evaluator(mapped.get_geometry().bind(xyz))
+    v = np.zeros((3, 3))
+    cartesian = pcms.ValueBasis(pcms.csys.create_cartesian(3),
+                                pcms.ComponentScaling.Physical,
+                                pcms.values.Vector)
+    evaluator.evaluate(e_theta, pcms.ValueView(cartesian, v))
     theta = rtz[:, 1]
     err = max(np.max(np.abs(v[:, 0] + np.sin(theta))),
               np.max(np.abs(v[:, 1] - np.cos(theta))))
@@ -73,7 +85,7 @@ def case_a():
         print("    (r,th,z)=(%.3f, %.3f, %.3f)  e_theta=(%.3f, %.3f, %.3f)"
               % (*p, *e))
     print("    output basis '%s', max |e_theta - (-sin, cos, 0)| = %.2e"
-          % (v_cart.get_basis().system.kind(), err))
+          % (cartesian.system.kind(), err))
     return err
 
 
@@ -92,8 +104,8 @@ def case_b(world):
 
     # The values are already in the target's basis, so the map passes them
     # through and only the points are mapped.
-    bound = src.get_geometry().bind(tgt, map=pcms.create_cartesian_to_cylindrical())
-    pcms.create_interpolator(src, tgt, bound).apply(b_src, b_tgt)
+    mapped = pcms.create_mapped_space(src, pcms.create_cartesian_to_cylindrical())
+    pcms.create_interpolator(mapped, tgt).apply(b_src, b_tgt)
     # B's Cartesian components are not linear in (r, theta, z), so
     # the P1 source field only approximates them.
     err = max_error_from_xyz(b_tgt)
@@ -114,11 +126,11 @@ def case_c(world):
         [p[:, 0], np.zeros(len(p)), p[:, 2]], axis=1))
     b_tgt = tgt.create_function("b", pcms.values.Vector)
 
-    # The map given to the bind must end in the source's system: it carries
+    # The map of the mapped space ends in the source's system: it carries
     # the target's Cartesian points to (r, theta, z), and the source's
     # cylindrical components back to Cartesian.
-    bound = src.get_geometry().bind(tgt, map=pcms.create_cartesian_to_cylindrical())
-    pcms.create_interpolator(src, tgt, bound).apply(b_src, b_tgt)
+    mapped = pcms.create_mapped_space(src, pcms.create_cartesian_to_cylindrical())
+    pcms.create_interpolator(mapped, tgt).apply(b_src, b_tgt)
     err = max_error_from_xyz(b_tgt)
     print("    max |B - (x,y,z)| = %.2e" % err)
     return err

@@ -60,12 +60,11 @@ PointEvaluatorVariant FunctionSpace::CreatePointEvaluatorImpl(
     throw pcms_error("CreatePointEvaluator: this function space does not "
                      "evaluate fields at points");
   }
-  return detail::apply_to_type(value_type,
-                               [&](auto type) -> PointEvaluatorVariant {
-                                 using T = typename decltype(type)::type;
-                                 return CreateUntransformedPointEvaluator<T>(
-                                   *evaluator_, std::move(bound), op);
-                               });
+  return detail::apply_to_type(
+    value_type, [&](auto type) -> PointEvaluatorVariant {
+      using T = typename decltype(type)::type;
+      return evaluator_->CreatePointEvaluator<T>(std::move(bound), op);
+    });
 }
 
 FieldVariant FunctionSpace::CreateFieldImpl(Type storage_type,

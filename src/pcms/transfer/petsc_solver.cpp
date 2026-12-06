@@ -337,6 +337,13 @@ private:
 std::unique_ptr<LinearSolver> CreatePetscSolver(
   const BilinearForm& form, const pcms::detail::LinearSolveOptions& options)
 {
+  PetscBool initialized = PETSC_FALSE;
+  Check(PetscInitialized(&initialized));
+  if (!initialized) {
+    throw pcms_error("PetscSolver: PETSc is not initialized; keep a "
+                     "pcms::ScopeGuard (pcms/utility/scope_guard.hpp) in "
+                     "scope, or call PetscInitialize");
+  }
   return std::make_unique<PetscSolver>(form, options);
 }
 

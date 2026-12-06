@@ -32,8 +32,11 @@ template <typename T>
 void CheckOperands(const Field<T>& a, const Field<T>& b, const char* what)
 {
   CheckSameLayout(a, b, what);
-  if (a.GetData().GetValueBasis() != b.GetData().GetValueBasis()) {
-    throw pcms_error(std::string(what) + ": the fields' value bases differ");
+  const auto& basis_a = a.GetData().GetValueBasis();
+  const auto& basis_b = b.GetData().GetValueBasis();
+  if (basis_a != basis_b) {
+    throw pcms_error(std::string(what) + ": the fields' value bases differ" +
+                     UnitsMismatch(basis_a, basis_b));
   }
   if (typeid(a.GetData()) != typeid(b.GetData())) {
     throw pcms_error(std::string(what) +

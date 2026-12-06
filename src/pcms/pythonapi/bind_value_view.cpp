@@ -125,21 +125,41 @@ void bind_value_view_module(py::module& m)
   values.def("Of", &MakeVarianceSignature, py::arg("variance"),
              "Variance signature with the given variance per index");
 
+  py::enum_<UnitSyntax>(m, "UnitSyntax", "The convention of a unit string")
+    .value("Default", UnitSyntax::Default)
+    .value("CF", UnitSyntax::CF)
+    .value("IMAS", UnitSyntax::IMAS);
+
+  py::class_<Units>(m, "Units",
+                    "Physical units; without the units feature, the text "
+                    "given, never compared or converted")
+    .def_static("parse", &Units::Parse, py::arg("text"),
+                py::arg("syntax") = UnitSyntax::Default)
+    .def("__str__", &Units::ToString)
+    .def(
+      "__repr__",
+      [](const Units& self) { return "<pcms.Units " + self.ToString() + ">"; })
+    .def(
+      "__eq__", [](const Units& a, const Units& b) { return a == b; },
+      py::is_operator());
+
   py::class_<ValueBasis>(
     m, "ValueBasis",
     "The basis a value's components are expressed in. The default is the "
     "scalar basis; vectors and tensors state their scaling.")
     .def(py::init([](const std::optional<Immutable<CoordinateSystem>>& system,
                      std::optional<ComponentScaling> scaling,
-                     VarianceSignature variance, ValueKind kind) {
+                     VarianceSignature variance, ValueKind kind,
+                     std::optional<Units> units) {
            return ValueBasis{.system = system ? system->ptr : nullptr,
                              .scaling = scaling,
                              .variance = variance,
-                             .kind = kind};
+                             .kind = kind,
+                             .units = std::move(units)};
          }),
          py::arg("system") = py::none(), py::arg("scaling") = py::none(),
          py::arg("variance") = VarianceSignature{},
-         py::arg("kind") = ValueKind::Tensor)
+         py::arg("kind") = ValueKind::Tensor, py::arg("units") = py::none())
     .def_property(
       "system", [](const ValueBasis& self) { return ToPython(self.system); },
       [](ValueBasis& self,
@@ -149,6 +169,7 @@ void bind_value_view_module(py::module& m)
     .def_readwrite("scaling", &ValueBasis::scaling)
     .def_readwrite("variance", &ValueBasis::variance)
     .def_readwrite("kind", &ValueBasis::kind)
+    .def_readwrite("units", &ValueBasis::units)
     .def("rank", &ValueBasis::Rank)
     .def(
       "__eq__", [](const ValueBasis& a, const ValueBasis& b) { return a == b; },

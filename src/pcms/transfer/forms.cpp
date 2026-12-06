@@ -211,8 +211,9 @@ Real BilinearForm::Pair(const Field<Real>& v, const Field<Real>& u) const
 void BilinearForm::Apply(const Field<Real>& u, Field<Real>& functional) const
 {
   const auto& evaluator = TrialEvaluator();
-  const ValueBasis basis =
+  ValueBasis basis =
     DualBasis(evaluator.OutputBasis(u.GetData().GetValueBasis()));
+  basis.units = functional.GetData().GetValueBasis().units;
   auto& values = Shaped(trial_values_, evaluator.NumPoints(),
                         evaluator.NumOutputComponents(u));
   evaluator.EvaluateInBasis(
@@ -225,9 +226,10 @@ void BilinearForm::Apply(const Field<Real>& u, Field<Real>& functional) const
 void BilinearForm::ApplyTranspose(const Field<Real>& v, Field<Real>& functional,
                                   Real beta) const
 {
-  const ValueBasis basis =
+  ValueBasis basis =
     DualBasis(TrialBasis(functional.GetData().GetValueBasis()));
   const auto samples = EvaluateTest(v);
+  basis.units = samples.GetBasis().units;
   pcms::detail::CheckWrittenValueBasis("BilinearForm::ApplyTranspose",
                                        samples.GetBasis(), basis);
   pcms::detail::EvaluateTranspose(TrialEvaluator(),

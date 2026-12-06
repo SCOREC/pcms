@@ -67,7 +67,8 @@ GalerkinProjection::GalerkinProjection(
 Function<Real>& GalerkinProjection::InBasis(Function<Real>& scratch,
                                             const ValueBasis& basis) const
 {
-  if (scratch.GetData().GetValueBasis() != basis) {
+  const auto& current = scratch.GetData().GetValueBasis();
+  if (current != basis || current.units != basis.units) {
     scratch = target_space_->CreateFunction<Real>("", basis);
   }
   return scratch;
@@ -85,8 +86,9 @@ void GalerkinProjection::ApplyImpl(const Field<Real>& source,
   if (&target.GetLayout() != target_space_->GetLayout().get()) {
     throw pcms_error("GalerkinProjection::Apply: target field layout mismatch");
   }
-  const ValueBasis basis =
+  ValueBasis basis =
     right_hand_side_.TrialBasis(source.GetData().GetValueBasis());
+  basis.units = target.GetData().GetValueBasis().units;
   auto& functional = InBasis(functional_, basis);
   right_hand_side_.Apply(source, functional);
   if (control_variate_) {

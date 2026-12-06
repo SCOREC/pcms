@@ -83,7 +83,6 @@ pcms::Function<Real> FieldOfGids(const Space& space, Real phase)
   auto field = space->CreateFunction<Real>();
   field.SetDOFHolderDataHost(pcms::ValueView<const Real, pcms::HostMemorySpace>(
     field.GetData().GetValueBasis(), pcms::MakeConstRank2View(x)));
-  field.Synchronize();
   return field;
 }
 
@@ -309,7 +308,6 @@ void CheckProjection(const pcms::TransferOperator<Real>& projection,
   if (exact) {
     auto expected = target->CreateFunction<Real>();
     expected.SetDOFHolderDataHost(u.GetDOFHolderDataHost());
-    expected.Synchronize();
     CheckClose(MaxDifference(pu, expected), 0, 1e-9,
                name + ": reproduces a field of the target space");
   }

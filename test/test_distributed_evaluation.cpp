@@ -158,7 +158,6 @@ void SetOwned(pcms::Field<Real>& field, const Host2D& values)
 {
   field.SetDOFHolderDataHost(pcms::ValueView<const Real, pcms::HostMemorySpace>(
     field.GetData().GetValueBasis(), pcms::MakeConstRank2View(values)));
-  field.Synchronize();
 }
 
 Host2D Evaluate(const pcms::PointEvaluator<Real>& evaluator,

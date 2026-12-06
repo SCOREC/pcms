@@ -133,7 +133,7 @@ std::vector<Real> Integrals(const transfer::detail::BilinearForm& form,
   const auto& quadrature = form.GetQuadrature();
   const auto weights = quadrature.weights;
   std::vector<Real> integrals;
-  integrals.reserve(g.extent(1) * u.extent(1));
+  integrals.reserve(static_cast<std::size_t>(g.extent(1)) * u.extent(1));
   for (std::size_t j = 0; j < g.extent(1); ++j) {
     for (std::size_t c = 0; c < u.extent(1); ++c) {
       Real sum = 0;

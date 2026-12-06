@@ -70,9 +70,9 @@ public:
   {
   }
 
-  [[nodiscard]] ValueBasis OutputBasis(const ValueBasis& stored) const override
+  [[nodiscard]] bool SupportsTranspose() const noexcept override
   {
-    return own_->OutputBasis(stored);
+    return own_->SupportsTranspose() && incoming_->SupportsTranspose();
   }
 
 protected:
@@ -98,6 +98,38 @@ protected:
 
     detail::ScatterRows(values, own_values, plan.own_points);
     detail::ScatterRows(values, remote_values, plan.remote_points);
+  }
+
+  void EvaluateTransposeImpl(Rank2View<const T, DeviceMemorySpace> values,
+                             Field<T>& functional, T beta) const override
+  {
+    const auto& plan =
+      static_cast<const DistributedBinding&>(this->Bound()).GetRoutingPlan();
+    const int nc = static_cast<int>(values.extent(1));
+    const Kokkos::View<const T**, DeviceMemorySpace,
+                       Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+      rows(values.data_handle(), values.extent(0), values.extent(1));
+
+    // Send the routed points' values to the ranks that own them.
+    const auto incoming_host = ExchangeRecordsWithKnownCounts(
+      plan.comm, detail::Scaled(plan.remote_counts, nc),
+      pcms::detail::CopyToHostRowMajor(
+        pcms::detail::GatherRows(rows, plan.remote_points)),
+      detail::Scaled(plan.incoming_counts, nc));
+    const auto incoming_values =
+      pcms::detail::CopyRowMajorToDevice(incoming_host, nc);
+    const auto own_values = pcms::detail::GatherRows(rows, plan.own_points);
+
+    const auto basis = own_->OutputBasis(functional.GetData().GetValueBasis());
+    pcms::detail::EvaluateTranspose(*own_,
+                                    ValueView<const T, DeviceMemorySpace>(
+                                      basis, MakeConstRank2View(own_values)),
+                                    functional, beta);
+    pcms::detail::EvaluateTranspose(
+      *incoming_,
+      ValueView<const T, DeviceMemorySpace>(
+        basis, MakeConstRank2View(incoming_values)),
+      functional, T(1));
   }
 
 private:
@@ -152,6 +184,16 @@ public:
   [[nodiscard]] bool Supports(DifferentialOperator op) const noexcept override
   {
     return local_source_->Supports(op);
+  }
+
+  [[nodiscard]] bool HasNodalDOFs() const noexcept override
+  {
+    return local_source_->HasNodalDOFs();
+  }
+
+  [[nodiscard]] int ReproducedPolynomialDegree() const noexcept override
+  {
+    return local_source_->ReproducedPolynomialDegree();
   }
 
 protected:

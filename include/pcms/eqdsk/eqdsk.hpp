@@ -69,32 +69,53 @@ struct EQDSKData
             const std::vector<Real>& I_psi_vals);
 
   // Accessor methods for backward compatibility
-  [[nodiscard]] int GetNW() const noexcept { return grid.divisions[0] + 1; }
-  [[nodiscard]] int GetNH() const noexcept { return grid.divisions[1] + 1; }
-  [[nodiscard]] Real GetRDIM() const noexcept { return grid.edge_length[0]; }
-  [[nodiscard]] Real GetZDIM() const noexcept { return grid.edge_length[1]; }
-  [[nodiscard]] Real GetRLEFT() const noexcept { return grid.bot_left[0]; }
-  [[nodiscard]] Real GetZMID() const noexcept
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION int GetNW() const noexcept
+  {
+    return grid.divisions[0] + 1;
+  }
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION int GetNH() const noexcept
+  {
+    return grid.divisions[1] + 1;
+  }
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetRDIM() const noexcept
+  {
+    return grid.edge_length[0];
+  }
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetZDIM() const noexcept
+  {
+    return grid.edge_length[1];
+  }
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetRLEFT() const noexcept
+  {
+    return grid.bot_left[0];
+  }
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetZMID() const noexcept
   {
     return grid.bot_left[1] + grid.edge_length[1] / 2.0;
   }
 
   // Grid bounds
-  [[nodiscard]] Real GetZMin() const noexcept { return grid.bot_left[1]; }
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetZMin() const noexcept
+  {
+    return grid.bot_left[1];
+  }
 
-  [[nodiscard]] Real GetZMax() const noexcept
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetZMax() const noexcept
   {
     return grid.bot_left[1] + grid.edge_length[1];
   }
 
-  [[nodiscard]] Real GetRMin() const noexcept { return grid.bot_left[0]; }
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetRMin() const noexcept
+  {
+    return grid.bot_left[0];
+  }
 
-  [[nodiscard]] Real GetRMax() const noexcept
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetRMax() const noexcept
   {
     return grid.bot_left[0] + grid.edge_length[0];
   }
 
-  [[nodiscard]] Real GetDeltaR() const noexcept
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetDeltaR() const noexcept
   {
     const int num_R_cells = grid.divisions[0];
     return (num_R_cells > 0)
@@ -102,7 +123,7 @@ struct EQDSKData
              : 0.0;
   }
 
-  [[nodiscard]] Real GetDeltaZ() const noexcept
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetDeltaZ() const noexcept
   {
     const int num_Z_cells = grid.divisions[1];
     return (num_Z_cells > 0)
@@ -110,37 +131,46 @@ struct EQDSKData
              : 0.0;
   }
 
-  [[nodiscard]] int GetPsiIndex(int i_R, int i_Z) const noexcept
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION int GetPsiIndex(int i_R,
+                                                       int i_Z) const noexcept
   {
     return i_R + i_Z * (grid.divisions[0] + 1);
   }
 
-  [[nodiscard]] Real GetPsi(int i_R, int i_Z) const
+  /// Reads device memory, as do GetPsiGrid and GetI: call it in a kernel, or
+  /// read a host mirror of the view instead.
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetPsi(int i_R, int i_Z) const
   {
     return PSIZR[GetPsiIndex(i_R, i_Z)];
   }
 
-  [[nodiscard]] Real GetR(int i_R) const noexcept
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetR(int i_R) const noexcept
   {
     return grid.bot_left[0] + i_R * GetDeltaR();
   }
 
-  [[nodiscard]] Real GetZ(int i_Z) const noexcept
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetZ(int i_Z) const noexcept
   {
     return grid.bot_left[1] + i_Z * GetDeltaZ();
   }
 
   // Accessor for poloidal current data size
-  [[nodiscard]] int GetNPsi() const noexcept
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION int GetNPsi() const noexcept
   {
     return static_cast<int>(psi_grid.extent(0));
   }
 
   // Accessor for psi grid value
-  [[nodiscard]] Real GetPsiGrid(int i) const { return psi_grid[i]; }
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetPsiGrid(int i) const
+  {
+    return psi_grid[i];
+  }
 
   // Accessor for poloidal current at psi grid point
-  [[nodiscard]] Real GetI(int i) const { return I_psi[i]; }
+  [[nodiscard]] KOKKOS_INLINE_FUNCTION Real GetI(int i) const
+  {
+    return I_psi[i];
+  }
 };
 
 /// Poloidal flux psi(R, Z) of an EQDSK equilibrium as a cubic-spline function

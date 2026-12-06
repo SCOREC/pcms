@@ -19,7 +19,9 @@
 #include "pcms/geometry/quadrature.hpp"
 #include "pcms/transfer/mass_matrix_type.hpp"
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <utility>
 #if defined(PCMS_ENABLE_OMEGA_H)
 #include "pcms/transfer/omega_h_intersection_quadrature.hpp"
 #endif
@@ -219,6 +221,44 @@ void bind_transfer_field_module(py::module& m)
     "The quadrature of the intersection of two Omega_h meshes, bound on the "
     "target geometry, exact for polynomials of degree `order` on the pieces.");
 #endif
+
+  py::class_<L2Integral>(
+    m, "L2Integral",
+    "Integrals of the fields of a space by quadrature; collective over the "
+    "ranks of the quadrature's geometry")
+    .def(
+      py::init([](const Immutable<FunctionSpace>& space,
+                  const std::optional<Immutable<PointEvaluatorFactory>>& other,
+                  std::optional<Quadrature> quadrature) {
+        return std::make_unique<L2Integral>(
+          space.ptr,
+          other ? other->ptr : std::shared_ptr<const PointEvaluatorFactory>{},
+          std::move(quadrature));
+      }),
+      py::arg("space"), py::arg("other") = py::none(),
+      py::arg("quadrature") = py::none(),
+      "Integrals of fields u of `space` and v of `other` (a space or an "
+      "operator on one; None for `space`), by `quadrature` on the space's "
+      "geometry (None for the space's own)")
+    .def("apply", &L2Integral::Apply, py::arg("u"),
+         "The integral of a scalar field")
+    .def("inner", &L2Integral::Inner, py::arg("u"), py::arg("v"),
+         "The integral of u . v")
+    .def("distance", &L2Integral::Distance, py::arg("u"), py::arg("v"),
+         "sqrt of the integral of |u - v|^2")
+    .def("norm", &L2Integral::Norm, py::arg("u"),
+         "sqrt of the integral of |u|^2")
+    .def("measure", &L2Integral::Measure,
+         "The measure of the domain by the quadrature, in the physical measure")
+    .def("rms", &L2Integral::RMS, py::arg("u"), py::arg("v"),
+         "sqrt of the integral of |u - v|^2 over the measure");
+
+  m.def("moment_error", &MomentError, py::arg("source"), py::arg("target"),
+        py::arg("degree") = 1,
+        "The 2-norm of the differences of the moments (integral of u m) of "
+        "the source and the target over the monomials m of degree at most "
+        "`degree` (0, 1 or 2) in their coordinates, each integral by its "
+        "space's quadrature, over all components");
 
   m.def(
     "create_projection",

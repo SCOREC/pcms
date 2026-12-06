@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <limits>
@@ -838,12 +839,14 @@ Real P1OfRough(Omega_h::Mesh& mesh, const Real* x)
   const Omega_h::HostRead<Real> coords(mesh.coords());
   const Omega_h::HostRead<LO> verts(mesh.ask_elem_verts());
   for (LO e = 0; e < mesh.nelems(); ++e) {
-    const LO* v = verts.data() + e * (dim + 1);
+    const LO* v = verts.data() + static_cast<std::ptrdiff_t>(e) * (dim + 1);
     const auto w = Barycentric(coords, v, dim, x);
     if (*std::min_element(w.begin(), w.begin() + dim + 1) >= -1e-12) {
       Real value = 0;
       for (int j = 0; j <= dim; ++j) {
-        value += w[j] * Rough(coords.data() + v[j] * dim, dim);
+        value +=
+          w[j] *
+          Rough(coords.data() + static_cast<std::ptrdiff_t>(v[j]) * dim, dim);
       }
       return value;
     }

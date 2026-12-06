@@ -21,6 +21,7 @@
 #include "pcms/utility/mpi_type.hpp"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <memory>
 #include <vector>
@@ -52,7 +53,7 @@ QueryCoords MakeQueryCoords(const std::vector<Real>& interleaved, int dim)
   Kokkos::View<Real**, pcms::HostMemorySpace> host("query host", n, dim);
   for (LO i = 0; i < n; ++i) {
     for (int d = 0; d < dim; ++d) {
-      host(i, d) = interleaved[static_cast<size_t>(i * dim + d)];
+      host(i, d) = interleaved[static_cast<size_t>(i) * dim + d];
     }
   }
   Kokkos::View<Real**, pcms::DeviceMemorySpace> device("query device", n, dim);
@@ -90,7 +91,7 @@ Real SumReal(Omega_h::CommPtr comm, Real value)
 // Linear at point i of `points`
 Real LinearAt(const std::vector<Real>& points, LO i, int dim)
 {
-  return Linear(&points[static_cast<size_t>(i * dim)], dim, 0);
+  return Linear(&points[static_cast<size_t>(i) * dim], dim, 0);
 }
 
 // The values of `evaluator` for `field`, on the host.
@@ -277,7 +278,7 @@ void CheckPiecewiseConstantAtVertices(Omega_h::Mesh& mesh)
   for (LO i = 0; i < n; ++i) {
     bool found = false;
     for (int r = 0; r < nranks; ++r) {
-      const Real candidate = all[static_cast<size_t>(r * n + i)];
+      const Real candidate = all[static_cast<size_t>(r) * n + i];
       found = found || (candidate != NotDefinedHere &&
                         std::fabs(candidate - got(i, 0)) <= 1e-12);
     }
@@ -347,8 +348,8 @@ void CheckBoundaryTolerance(Omega_h::Mesh& mesh)
   std::vector<Real> near = gathered.coords;
   std::vector<Real> far = gathered.coords;
   for (LO i = 0; i < gathered.total; ++i) {
-    near[static_cast<size_t>(i * Dim + 1)] = -0.5 * tolerance;
-    far[static_cast<size_t>(i * Dim + 1)] = -1e-6;
+    near[static_cast<size_t>(i) * Dim + 1] = -0.5 * tolerance;
+    far[static_cast<size_t>(i) * Dim + 1] = -1e-6;
   }
   const auto near_coords = MakeQueryCoords(near, Dim);
   const auto bound = space->GetGeometry()->Bind(near_coords.view);
@@ -535,9 +536,9 @@ void CheckInterpolatorOnOneGeometry(Omega_h::Mesh& mesh)
 template <int Dim>
 struct Halve
 {
-  KOKKOS_FUNCTION void operator()(const Kokkos::Array<Real, Dim>& s,
-                                  Kokkos::Array<Real, Dim>& x,
-                                  Kokkos::Array<Real, Dim * Dim>& j) const
+  KOKKOS_FUNCTION void operator()(
+    const Kokkos::Array<Real, Dim>& s, Kokkos::Array<Real, Dim>& x,
+    Kokkos::Array<Real, static_cast<size_t>(Dim) * Dim>& j) const
   {
     for (int a = 0; a < Dim; ++a) {
       x[a] = 0.5 * s[a];

@@ -8,8 +8,10 @@
 #include "distributed_test_utils.hpp"
 #include "pcms/backends/omega_h/omega_h.hpp"
 #include "pcms/field/function_spaces.hpp"
+#include "pcms/transfer/projection.hpp"
 #include "pcms/geometry/quadrature.hpp"
 #include "pcms/utility/arrays.hpp"
+#include "pcms/utility/detail/arrays.hpp"
 #include "pcms/transfer/omega_h_intersection_quadrature.hpp"
 
 #include <array>
@@ -203,6 +205,50 @@ void CheckEvaluate(const pcms::FunctionSpace& space,
   Check(wrong == 0, name + ": Evaluate of a field exact in the space");
 }
 
+// The interpolation and the projection of a linear analytic function hold it
+// at the owned DOF holders: the holders and the element centroids.
+void CheckAnalyticTransfers(const pcms::FunctionSpace& space,
+                            const std::string& name)
+{
+  const auto& layout = *space.GetLayout();
+  const int nc = layout.GetNumComponents();
+  const auto holders = layout.GetDOFHolderCoordinates().GetValues();
+  Device2D device("holders", holders.extent(0), holders.extent(1));
+  pcms::detail::CopyDeviceRank2ViewToDeviceView(device, holders);
+  const auto coords = ToHost(device);
+  const int dim = static_cast<int>(coords.extent(1));
+  const auto linear = pcms::CreateAnalyticFunction(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
+      for (int c = 0; c < static_cast<int>(v.extent(0)); ++c) {
+        v(c) = distributed_test::Linear(x, static_cast<int>(x.extent(0)), c);
+      }
+    },
+    space.GetCoordinateSystem(), {}, nc);
+  const auto target = space.shared_from_this();
+  for (const bool project : {false, true}) {
+    auto field = space.CreateFunction<Real>();
+    if (project) {
+      pcms::CreateProjection(linear.GetSpacePtr(), target)
+        ->Apply(linear, field);
+    } else {
+      pcms::CreateInterpolator(linear.GetSpacePtr(), target)
+        ->Apply(linear, field);
+    }
+    const auto values = field.GetDOFHolderDataHost().GetValues();
+    int wrong = 0;
+    for (size_t h = 0; h < coords.extent(0); ++h) {
+      const auto point = [&](int d) { return coords(h, d); };
+      for (int c = 0; c < nc; ++c) {
+        wrong += std::abs(values(h, c) -
+                          distributed_test::Linear(point, dim, c)) > 1e-10;
+      }
+    }
+    Check(SumOverRanks(static_cast<long long>(wrong)) == 0,
+          name + (project ? ": projection" : ": interpolation") +
+            " of an analytic function");
+  }
+}
+
 // The adjoint identity summed over the ranks, the overwrite of a second
 // EvaluateTranspose, and the accumulation with beta = 1.
 void CheckTranspose(const pcms::FunctionSpace& space, const Points& bound,
@@ -372,6 +418,7 @@ void RunCases(Omega_h::Library& library, int dim, bool ghosted)
         pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH});
       CheckEvaluate(*space, points, bound, dim, name);
       CheckTranspose(*space, bound, name);
+      CheckAnalyticTransfers(*space, name);
       if (nc == 1) {
         CheckQuadrature(space->GetQuadrature(), mesh,
                         PointsPerElement(library, dim, std::max(1, 2 * order)),

@@ -139,6 +139,43 @@ TEST_CASE("EQDSKData manual constructor")
       EQDSKData(test_grid, correct_psirz, test_psi_grid, wrong_I_psi),
       std::runtime_error);
   }
+
+  SECTION("The accessors read the data in a kernel")
+  {
+    pcms::UniformGrid2D test_grid;
+    test_grid.divisions[0] = 4;
+    test_grid.divisions[1] = 3;
+    test_grid.bot_left[0] = 1.0;
+    test_grid.bot_left[1] = -1.0;
+    test_grid.edge_length[0] = 2.0;
+    test_grid.edge_length[1] = 2.0;
+    // psi = R + 10 Z at every node, psi_grid = i, I = 2 i
+    std::vector<pcms::Real> psirz;
+    for (int j = 0; j <= 3; ++j) {
+      for (int i = 0; i <= 4; ++i) {
+        psirz.push_back((1.0 + 0.5 * i) + 10 * (-1.0 + 2.0 * j / 3));
+      }
+    }
+    const EQDSKData eqdsk(test_grid, psirz, {0, 1, 2, 3, 4}, {0, 2, 4, 6, 8});
+    int wrong = 0;
+    Kokkos::parallel_reduce(
+      "test_eqdsk_accessors",
+      Kokkos::RangePolicy<pcms::DeviceMemorySpace::execution_space>(
+        0, eqdsk.GetNW() * eqdsk.GetNH()),
+      KOKKOS_LAMBDA(const int n, int& count) {
+        const int i = n % eqdsk.GetNW();
+        const int j = n / eqdsk.GetNW();
+        const pcms::Real expected = eqdsk.GetR(i) + 10 * eqdsk.GetZ(j);
+        if (Kokkos::abs(eqdsk.GetPsi(i, j) - expected) > 1e-12) {
+          ++count;
+        }
+        if (i < eqdsk.GetNPsi() && eqdsk.GetI(i) != 2 * eqdsk.GetPsiGrid(i)) {
+          ++count;
+        }
+      },
+      wrong);
+    CHECK(wrong == 0);
+  }
 }
 
 TEST_CASE("EQDSKData with SplineFunctionSpace")

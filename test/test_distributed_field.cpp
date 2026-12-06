@@ -13,6 +13,7 @@
 #include "pcms/transfer/l2_inner_product.hpp"
 #include "pcms/transfer/omega_h_intersection_quadrature.hpp"
 #include "pcms/utility/arrays.hpp"
+#include "pcms/utility/assert.hpp"
 #include "pcms/utility/types.hpp"
 
 #include <cmath>
@@ -279,6 +280,23 @@ void check_reductions(const std::shared_ptr<const pcms::FunctionSpace>& space,
           "the intersection rule is not the sum over the ranks");
 #endif
 }
+
+#ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
+// two different partitioned meshes have no intersection quadrature yet
+void check_intersection_needs_same_mesh(
+  const std::shared_ptr<const pcms::Geometry>& source,
+  const std::shared_ptr<const pcms::Geometry>& target)
+{
+  bool threw = false;
+  try {
+    (void)pcms::omega_h::CreateIntersectionQuadrature(source, target, 2);
+  } catch (const pcms::pcms_error&) {
+    threw = true;
+  }
+  require(threw, "CreateIntersectionQuadrature accepted two different "
+                 "partitioned meshes");
+}
+#endif
 } // namespace
 
 int main(int argc, char** argv)
@@ -305,12 +323,16 @@ int main(int argc, char** argv)
 
       auto partitioned = Omega_h::build_box(world, OMEGA_H_SIMPLEX, 1.0, 1.0,
                                             0.0, n, n, 0, false);
+      const auto partitioned_geometry =
+        pcms::CreateGeometry(partitioned, pcms::detail::DeferredCartesian());
       check_reductions(
         pcms::CreateLagrangeSpace(
-          pcms::CreateGeometry(partitioned, pcms::detail::DeferredCartesian()),
-          1, 1,
+          partitioned_geometry, 1, 1,
           pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH}),
         n);
+#ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
+      check_intersection_needs_same_mesh(geometry, partitioned_geometry);
+#endif
     }
     MPI_Finalize();
     return 0;

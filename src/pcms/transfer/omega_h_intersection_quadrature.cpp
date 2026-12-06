@@ -2,6 +2,7 @@
 #include "pcms/utility/assert.hpp"
 #include "pcms/backends/omega_h/omega_h_geometry.hpp"
 #include "pcms/geometry/detail/geometry.hpp"
+#include "pcms/geometry/distributed_geometry.hpp"
 #include "pcms/transfer/omega_h_form_integrator_utils.hpp"
 #include "pcms/utility/arrays.hpp"
 #include <Omega_h_for.hpp>
@@ -106,8 +107,10 @@ Quadrature CreateIntersectionQuadrature(std::shared_ptr<const Geometry> source,
                                         std::shared_ptr<const Geometry> target,
                                         int order)
 {
-  auto s = std::dynamic_pointer_cast<const OmegaHGeometry>(std::move(source));
-  auto t = std::dynamic_pointer_cast<const OmegaHGeometry>(std::move(target));
+  auto s = std::dynamic_pointer_cast<const OmegaHGeometry>(
+    pcms::detail::UnwrapIfDistributed(source));
+  auto t = std::dynamic_pointer_cast<const OmegaHGeometry>(
+    pcms::detail::UnwrapIfDistributed(target));
   if (s == nullptr || t == nullptr) {
     throw pcms_error("CreateIntersectionQuadrature: the geometries must be "
                      "Omega_h geometries");
@@ -123,11 +126,15 @@ Quadrature CreateIntersectionQuadrature(std::shared_ptr<const Geometry> source,
   }
   // order 1 is the lowest rule; it is exact for order 0
   order = std::max(1, order);
-  if (t->GetMesh().dim() == 3) {
-    return CreateIntersectionQuadratureImpl<3>(std::move(s), std::move(t),
-                                               order);
+  auto quadrature =
+    t->GetMesh().dim() == 3
+      ? CreateIntersectionQuadratureImpl<3>(std::move(s), t, order)
+      : CreateIntersectionQuadratureImpl<2>(std::move(s), t, order);
+  // the points bound on a distributed target, which spaces on it evaluate
+  if (target != t) {
+    quadrature.points = target->Bind(quadrature.points->LocatedPoints());
   }
-  return CreateIntersectionQuadratureImpl<2>(std::move(s), std::move(t), order);
+  return quadrature;
 }
 
 } // namespace pcms::omega_h

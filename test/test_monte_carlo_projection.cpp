@@ -99,8 +99,8 @@ TEST_CASE("CreateControlVariateProjection: reduces error vs plain Monte Carlo",
     source_space, target_space,
     {.samples_per_element = samples_per_element, .seed = seed});
   cv_projection->Apply(source_field, cv_field);
-  const auto mc_error = pcms::test::MaxDifference(mc_field, reference_field);
-  const auto cv_error = pcms::test::MaxDifference(cv_field, reference_field);
+  const auto mc_error = pcms::detail::MaxDifference(mc_field, reference_field);
+  const auto cv_error = pcms::detail::MaxDifference(cv_field, reference_field);
   CAPTURE(mc_error, cv_error);
   CHECK(cv_error < mc_error);
 }
@@ -136,7 +136,7 @@ TEST_CASE("CreateProjection: a Monte Carlo quadrature uses the control variate "
     {.samples_per_element = samples_per_element, .seed = seed})
     ->Apply(source, explicit_cv);
 
-  CHECK(pcms::test::MaxDifference(by_default, explicit_cv) < 1e-12);
+  CHECK(pcms::detail::MaxDifference(by_default, explicit_cv) < 1e-12);
 }
 
 // ---------------------------------------------------------------------------
@@ -181,8 +181,8 @@ TEST_CASE(
   auto cv = pcms::CreateControlVariateProjection(
     source_space, target_space, {.samples_per_element = nsample, .seed = seed});
   cv->Apply(source, cv_field);
-  const auto mc_err = pcms::test::MaxDifference(mc_field, reference);
-  const auto cv_err = pcms::test::MaxDifference(cv_field, reference);
+  const auto mc_err = pcms::detail::MaxDifference(mc_field, reference);
+  const auto cv_err = pcms::detail::MaxDifference(cv_field, reference);
   CAPTURE(mc_err, cv_err);
   CHECK(cv_err < mc_err);
 }

@@ -6,7 +6,6 @@
 #include <Omega_h_mesh.hpp>
 
 #include "distributed_test_utils.hpp"
-#include "field_test_utils.hpp"
 #include "pcms/backends/omega_h/omega_h.hpp"
 #include "pcms/field/detail/field_ops.hpp"
 #include "pcms/field/function_spaces.hpp"
@@ -227,7 +226,7 @@ void CheckMassForm(const Space& space, const std::string& name)
   CheckClose(matrix_free ? 1 : 0, 1, 0,
              name + ": the default solve of a distributed form is matrix free");
   solver->Solve(bu, x);
-  CheckClose(pcms::test::MaxDifference(x, u), 0, 1e-8,
+  CheckClose(pcms::detail::MaxDifference(x, u), 0, 1e-8,
              name + ": the matrix-free solve of B x = B u recovers u");
 }
 
@@ -303,7 +302,7 @@ void CheckProjection(const pcms::TransferOperator<Real>& projection,
     auto expected = target->CreateFunction<Real>();
     expected.SetDOFHolderDataHost(u.GetDOFHolderDataHost());
     expected.Synchronize();
-    CheckClose(pcms::test::MaxDifference(pu, expected), 0, 1e-9,
+    CheckClose(pcms::detail::MaxDifference(pu, expected), 0, 1e-9,
                name + ": reproduces a field of the target space");
   }
   const Real integral = Integral(source, u);

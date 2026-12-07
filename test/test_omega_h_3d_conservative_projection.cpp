@@ -161,7 +161,7 @@ TEST_CASE("Copy transfer (3D tets) reproduces the source field",
   const auto copy = pcms::CreateCopy<pcms::Real>(space, space);
   copy->Apply(source, target);
 
-  REQUIRE(pcms::test::MaxDifference(source, target) == 0.0);
+  REQUIRE(pcms::detail::MaxDifference(source, target) == 0.0);
 }
 
 // Point interpolation evaluates the source field at each target DOF site. A

@@ -360,15 +360,6 @@ inline Real Integral(const Function<Real>& u)
   return L2Integral(u.GetSpacePtr()).Apply(u);
 }
 
-// The largest difference of the DOFs of two functions of one space.
-inline Real MaxDifference(const Function<Real>& a, const Function<Real>& b)
-{
-  auto difference = a.GetSpace().CreateFunction<Real>(
-    "difference", a.GetData().GetValueBasis());
-  detail::LinearSum(1.0, a, -1.0, b, difference);
-  return detail::MaxNorm(difference);
-}
-
 // Helper structure to hold device coordinates with proper lifetime management
 struct DeviceCoordinates
 {

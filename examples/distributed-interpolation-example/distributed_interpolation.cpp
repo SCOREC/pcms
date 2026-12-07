@@ -96,7 +96,7 @@ int main(int argc, char** argv)
 
     // Once: the function to transfer, whose time each step updates, the
     // interpolator that sets the source to it and the target's L2 error.
-    const auto f_space = CreateAnalyticSpace<Source>(system);
+    const auto f_space = CreateAnalyticSpace(system);
     auto f = f_space->CreateFunction(Source{0.0});
     const auto set_source = CreateInterpolator<Real>(f_space, source_space);
     const L2Integral error_of(target_space, f_space);

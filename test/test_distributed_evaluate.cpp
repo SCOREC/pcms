@@ -91,7 +91,11 @@ Real SumReal(Omega_h::CommPtr comm, Real value)
 // Linear at point i of `points`
 Real LinearAt(const std::vector<Real>& points, LO i, int dim)
 {
-  return Linear(&points[static_cast<size_t>(i) * dim], dim, 0);
+  return Linear(
+    [&](int d) {
+      return points[static_cast<size_t>(i) * dim + static_cast<size_t>(d)];
+    },
+    dim, 0);
 }
 
 // The values of `evaluator` for `field`, on the host.

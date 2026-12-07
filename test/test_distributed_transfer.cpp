@@ -1033,7 +1033,7 @@ void CheckInterpolation(CaseSetup& setup, const std::string& name)
     pcms::CreateInterpolator<Real>(setup.serial_source, setup.serial_target);
   // F, its time set each step, and the interpolators setting the sources
   const auto f_space =
-    pcms::CreateAnalyticSpace<FAt>(setup.source->GetCoordinateSystem());
+    pcms::CreateAnalyticSpace(setup.source->GetCoordinateSystem());
   auto f = f_space->CreateFunction(FAt{});
   const auto set_source = pcms::CreateInterpolator<Real>(f_space, setup.source);
   const auto set_serial_source =
@@ -1216,7 +1216,7 @@ void CheckProjection(CaseSetup& setup, bool nested, Rule rule,
   const pcms::L2Integral serial_target_integral(serial_target_space);
   // F, its time set each step, and the interpolators setting the sources
   const auto f_space =
-    pcms::CreateAnalyticSpace<FAt>(setup.source->GetCoordinateSystem());
+    pcms::CreateAnalyticSpace(setup.source->GetCoordinateSystem());
   auto f = f_space->CreateFunction(FAt{});
   const auto set_source = pcms::CreateInterpolator<Real>(f_space, setup.source);
   const auto set_serial_source =

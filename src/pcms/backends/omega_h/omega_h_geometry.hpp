@@ -4,8 +4,8 @@
 // Private: the Omega_h geometry class, its binding and search helpers.
 
 #include "pcms/backends/omega_h/geometry.hpp"
-#include "pcms/geometry/distributed_geometry.hpp"
 #include "pcms/geometry/geometry.hpp"
+#include "pcms/localization/distributed_localization.hpp"
 #include "pcms/backends/omega_h/point_search.hpp"
 #include "pcms/utility/memory_spaces.hpp"
 #include "pcms/utility/types.hpp"
@@ -224,6 +224,11 @@ namespace pcms::detail
 class OmegaHMeshBinding final : public BoundPoints
 {
 public:
+  /// per query point, the search's record (Results())
+  using Records = std::variant<
+    Kokkos::View<omega_h::GridPointSearch2D::Result*, DeviceMemorySpace>,
+    Kokkos::View<omega_h::GridPointSearch3D::Result*, DeviceMemorySpace>>;
+
   /// Locates the request's points with `search`, starting from the elements
   /// the request's owner hints give (ElementGuesses); a wrong hint costs a grid
   /// search for that point, and a hinted point can be missing. `search` and
@@ -232,6 +237,13 @@ public:
                     const BindRequest& request,
                     const omega_h::GridPointSearchVariant& search,
                     Omega_h::Mesh& mesh);
+
+  /// Takes `records`, the search's records of the request's points, without
+  /// searching.
+  OmegaHMeshBinding(std::shared_ptr<const Geometry> geometry,
+                    const BindRequest& request,
+                    const omega_h::GridPointSearchVariant& search,
+                    Omega_h::Mesh& mesh, Records records);
 
   /// [query point]: the search's record of each point, the entity it lies on
   /// and its reduced coordinates on it
@@ -270,14 +282,14 @@ private:
   /// results in point_results_ and sets the found points.
   void Locate(Kokkos::View<const LO*, DeviceMemorySpace> hints);
 
+  /// Sets the found points from the first NumPoints() records.
+  void SetFoundFromRecords();
+
   const omega_h::GridPointSearchVariant& search_;
   Omega_h::Mesh& mesh_;
   // per query point, the search's record, kept across rebinds; the first
   // num_records_ are the last locate's
-  std::variant<
-    Kokkos::View<omega_h::GridPointSearch2D::Result*, DeviceMemorySpace>,
-    Kokkos::View<omega_h::GridPointSearch3D::Result*, DeviceMemorySpace>>
-    point_results_;
+  Records point_results_;
   Kokkos::View<LO*, DeviceMemorySpace> point_guesses_;
   Kokkos::View<bool*, DeviceMemorySpace> point_found_;
   LO num_records_ = 0;
@@ -294,12 +306,13 @@ namespace pcms::omega_h
 /// bind: create one geometry per mesh and share it, so that every layout and
 /// space on the mesh is on the same entities. Create it with
 /// CreateGeometry.
-class OmegaHGeometry final : public DistributedGeometry
+class OmegaHGeometry final : public Geometry
 {
 public:
   /// Own it by std::shared_ptr, as CreateGeometry
   /// (pcms/backends/omega_h/omega_h.hpp) does: Bind uses shared_from_this().
-  /// Collective over the mesh's ranks if `system` has periodic axes.
+  /// Collective over the mesh's ranks if it has several or `system` has
+  /// periodic axes.
   /// @throws pcms_error if the options' owned mask is not empty and does not
   ///         have one entry per mesh vertex
   OmegaHGeometry(Omega_h::Mesh& mesh,
@@ -315,6 +328,15 @@ public:
   GetCoordinateSystem() const noexcept override
   {
     return system_;
+  }
+
+  /// @return whether `owners` names this geometry, one entity per point (also
+  ///         for no points): such a bind stays on this rank's part
+  [[nodiscard]] bool TakesHints(const OwnerHints& owners,
+                                LO num_points) const noexcept override
+  {
+    return owners.geometry.get() == this &&
+           static_cast<LO>(owners.entities.extent(0)) == num_points;
   }
 
   [[nodiscard]] Omega_h::Mesh& GetMesh() const noexcept { return mesh_; }
@@ -362,16 +384,10 @@ public:
     const OwnerHints& owners = {}) const override;
 
 protected:
-  /// @brief The search over this rank's part; every found point is strictly
-  ///        inside it.
-  [[nodiscard]] LocalBindResult BindLocally(
+  /// @brief Binds over all ranks of a partitioned mesh (collective), else, or
+  ///        with owner hints of this geometry, on this rank's part.
+  [[nodiscard]] std::shared_ptr<BoundPoints> BindImpl(
     const BindRequest& request) const override;
-
-  /// @return the box of the vertices, grown by the search tolerance
-  [[nodiscard]] std::optional<Bounds> LocalBounds() const override;
-
-  /// @return the element of each point's search record (ElementOfResult)
-  [[nodiscard]] OwnerHints LocalOwners(const BoundPoints& bound) const override;
 
   /// @brief Quadrature over the elements: MeshFields' reference rule of the
   ///        order (Gauss) or uniform random samples on each element.
@@ -390,6 +406,22 @@ protected:
   void MaxOverRanks(std::span<Real> values) const override;
 
 private:
+  // the search over this rank's part
+  class Here final : public localization::LocalSearch
+  {
+  public:
+    explicit Here(const OmegaHGeometry& geometry) : geometry_(geometry) {}
+
+    [[nodiscard]] std::shared_ptr<BoundPoints> Bind(
+      CoordinateView<DeviceMemorySpace> points) const override;
+
+    [[nodiscard]] std::shared_ptr<BoundPoints> Select(
+      std::span<const Rows> parts) const override;
+
+  private:
+    const OmegaHGeometry& geometry_;
+  };
+
   /// The containing-element search, built on first use.
   const GridPointSearchVariant& Search() const;
 
@@ -408,6 +440,9 @@ private:
   // the once_flag. These are the mutable members and they are a cache.
   mutable std::once_flag search_once_;
   mutable std::unique_ptr<GridPointSearchVariant> search_;
+  Here here_{*this};
+  // the localization over the ranks of a partitioned mesh, else null
+  std::unique_ptr<localization::DistributedLocalization> distributed_;
 };
 
 /// The grid search over a mesh, with options.divisions divisions per axis when

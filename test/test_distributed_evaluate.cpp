@@ -14,7 +14,7 @@
 #include "pcms/field/coordinate_map.hpp"
 #include "pcms/field/field.hpp"
 #include "pcms/field/function_spaces.hpp"
-#include "pcms/geometry/distributed_geometry.hpp"
+#include "pcms/localization/distributed_localization.hpp"
 #include "pcms/transfer/interpolator.hpp"
 #include "pcms/utility/arrays.hpp"
 #include "pcms/utility/coordinate_systems/cartesian.hpp"
@@ -118,19 +118,29 @@ HostValues EvaluateToHost(const pcms::FunctionSpace& space,
                         field);
 }
 
-// How many query points other ranks answer for: none for a local bind.
-LO RoutedPointCount(const std::shared_ptr<const pcms::BoundPoints>& bound)
+// The routing of a bind over the ranks, none for a bind on this rank's part.
+const pcms::localization::PointRouting* RoutingOf(
+  const std::shared_ptr<const pcms::BoundPoints>& bound)
 {
-  const auto routed =
-    std::dynamic_pointer_cast<const pcms::DistributedBinding>(bound);
-  return routed != nullptr ? static_cast<LO>(routed->RemoteRows().extent(0))
-                           : 0;
+  const auto* distributed =
+    dynamic_cast<const pcms::localization::DistributedBinding*>(bound.get());
+  return distributed != nullptr ? &distributed->Localization().routing
+                                : nullptr;
 }
 
-bool IsLocalBind(const std::shared_ptr<const pcms::BoundPoints>& bound)
+// How many query points other ranks answer for.
+LO RoutedPointCount(const std::shared_ptr<const pcms::BoundPoints>& bound)
 {
-  return std::dynamic_pointer_cast<const pcms::DistributedBinding>(bound) ==
-         nullptr;
+  const auto* routing = RoutingOf(bound);
+  return routing != nullptr ? static_cast<LO>(routing->remote_rows.extent(0))
+                            : 0;
+}
+
+// Whether some rank evaluates points of another.
+bool Routed(const std::shared_ptr<const pcms::BoundPoints>& bound)
+{
+  const auto* routing = RoutingOf(bound);
+  return routing != nullptr && routing->routed;
 }
 
 // How many values differ from Linear at the points by more than `tol`.
@@ -156,7 +166,8 @@ HostValues LocalReference(const pcms::FunctionSpace& space,
   pcms::OutOfBoundsPolicy policy{pcms::OutOfBoundsMode::FILL, NotDefinedHere};
   const auto bound = geometry->Bind(
     coords.view, pcms::OwnerHints{geometry, dim, entities}, policy);
-  require(IsLocalBind(bound), "a bind with hints of the geometry was routed");
+  require(RoutingOf(bound) == nullptr,
+          "a bind with hints of the geometry was routed");
   return EvaluateToHost(space, bound, field);
 }
 
@@ -228,8 +239,7 @@ void CheckAgreesWithLocal(Omega_h::Mesh& mesh, int order,
           "a repeated evaluation used the old coefficients");
 }
 
-// Points on this rank's part: a local bind, with the caller's policy, and no
-// routing.
+// Points on this rank's part: no routing, with the caller's policy.
 template <int Dim>
 void CheckLocalPointsStayLocal(Omega_h::Mesh& mesh)
 {
@@ -242,14 +252,14 @@ void CheckLocalPointsStayLocal(Omega_h::Mesh& mesh)
                                centroids.data() + centroids.size());
   const auto coords = MakeQueryCoords(mine, Dim);
   const auto bound = space->GetGeometry()->Bind(coords.view);
-  require(IsLocalBind(bound), "points on this rank's part were routed");
+  require(!Routed(bound), "points on this rank's part were routed");
   require(bound->Policy().mode == pcms::OutOfBoundsMode::ERROR,
-          "a local bind lost the caller's policy");
+          "a bind lost the caller's policy");
   const auto got = EvaluateToHost(*space, bound, field);
   require(Sum(comm, CountWrong(got, mine, Dim)) == 0,
           "a local bind evaluates wrongly");
   if (comm->rank() == 0) {
-    std::printf("%dD local points: bound locally\n", Dim);
+    std::printf("%dD local points: not routed\n", Dim);
   }
 }
 
@@ -473,7 +483,7 @@ void CheckTranspose(Omega_h::Mesh& mesh)
           "the transpose of a routed evaluation is not E^T");
 }
 
-// Rebind routes the new points, in place or from a local bind.
+// Rebind localizes the new points again, in place.
 template <int Dim>
 void CheckRebind(Omega_h::Mesh& mesh)
 {
@@ -487,7 +497,7 @@ void CheckRebind(Omega_h::Mesh& mesh)
   const auto vertex_coords = MakeQueryCoords(vertices.coords, Dim);
 
   auto bound = geometry->Bind(coords.view);
-  require(!IsLocalBind(bound), "the centroids were not routed");
+  require(Routed(bound), "the centroids were not routed");
   const auto* first = bound.get();
   bound = geometry->Rebind(std::move(bound), vertex_coords.view);
   require(bound.get() == first, "the routed bind was not reused");
@@ -495,20 +505,22 @@ void CheckRebind(Omega_h::Mesh& mesh)
                                vertices.coords, Dim)) == 0,
           "a rebind evaluates wrongly");
 
-  // from a local bind of this rank's centroids
+  // from a bind of this rank's centroids, not routed
   const auto centroids =
     Omega_h::HostRead<Real>(pcms::utility::get_entity_centroids(mesh, Dim));
   const std::vector<Real> mine(centroids.data(),
                                centroids.data() + centroids.size());
   const auto mine_coords = MakeQueryCoords(mine, Dim);
   auto local = geometry->Bind(mine_coords.view);
-  require(IsLocalBind(local), "this rank's centroids were routed");
+  require(!Routed(local), "this rank's centroids were routed");
+  const auto* unrouted = local.get();
   local = geometry->Rebind(std::move(local), coords.view);
+  require(local.get() == unrouted, "the bind was not reused");
   require(Sum(comm, RoutedPointCount(local)) > 0,
-          "the rebind of a local bind was not routed");
+          "the rebind of an unrouted bind was not routed");
   require(Sum(comm, CountWrong(EvaluateToHost(*space, local, field),
                                gathered.coords, Dim)) == 0,
-          "the rebind of a local bind evaluates wrongly");
+          "the rebind of an unrouted bind evaluates wrongly");
   if (comm->rank() == 0) {
     std::printf("%dD rebind: ok\n", Dim);
   }

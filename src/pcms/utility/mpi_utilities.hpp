@@ -76,11 +76,13 @@ template <typename T>
 /// @brief Sends `send_counts[r]` records to each rank r and receives
 ///        `recv_counts[r]` from it. Collective.
 /// @param send the records, grouped by destination rank in rank order
-/// @return the records received, grouped by source rank in rank order
+/// @param recv the records received, grouped by source rank in rank order
 template <typename Rec>
-[[nodiscard]] std::vector<Rec> ExchangeRecordsWithKnownCounts(
-  MPI_Comm comm, const std::vector<int>& send_counts,
-  const std::vector<Rec>& send, const std::vector<int>& recv_counts)
+void ExchangeRecordsWithKnownCounts(MPI_Comm comm,
+                                    const std::vector<int>& send_counts,
+                                    const Rec* send,
+                                    const std::vector<int>& recv_counts,
+                                    Rec* recv)
 {
   static_assert(std::is_trivially_copyable_v<Rec>,
                 "ExchangeRecords sends records as raw bytes");
@@ -88,11 +90,21 @@ template <typename Rec>
   const auto recv_bytes = Scaled(recv_counts, static_cast<int>(sizeof(Rec)));
   const auto send_displs = DisplacementsOf(send_bytes);
   const auto recv_displs = DisplacementsOf(recv_bytes);
+  MPI_Alltoallv(send, send_bytes.data(), send_displs.data(), MPI_BYTE, recv,
+                recv_bytes.data(), recv_displs.data(), MPI_BYTE, comm);
+}
+
+/// @brief ExchangeRecordsWithKnownCounts into a new vector. Collective.
+/// @return the records received, grouped by source rank in rank order
+template <typename Rec>
+[[nodiscard]] std::vector<Rec> ExchangeRecordsWithKnownCounts(
+  MPI_Comm comm, const std::vector<int>& send_counts,
+  const std::vector<Rec>& send, const std::vector<int>& recv_counts)
+{
   std::vector<Rec> recv(static_cast<size_t>(
     std::accumulate(recv_counts.begin(), recv_counts.end(), 0)));
-  MPI_Alltoallv(send.data(), send_bytes.data(), send_displs.data(), MPI_BYTE,
-                recv.data(), recv_bytes.data(), recv_displs.data(), MPI_BYTE,
-                comm);
+  ExchangeRecordsWithKnownCounts(comm, send_counts, send.data(), recv_counts,
+                                 recv.data());
   return recv;
 }
 

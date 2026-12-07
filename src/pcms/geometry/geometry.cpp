@@ -1,6 +1,5 @@
 #include "pcms/geometry/geometry.hpp"
 #include "pcms/field/coordinate_map.hpp"
-#include "pcms/geometry/distributed_geometry.hpp"
 #include "pcms/utility/assert.hpp"
 #include "pcms/utility/detail/memory_spaces.hpp"
 #include <string>
@@ -87,8 +86,7 @@ std::shared_ptr<const BoundPoints> Geometry::Rebind(
                      "another geometry");
   }
   const OutOfBoundsPolicy policy = previous->Policy();
-  if (previous.use_count() != 1 || !previous->Unshared() ||
-      !detail::RebindsInPlace(*previous)) {
+  if (previous.use_count() != 1 || !previous->Unshared()) {
     previous.reset();
   }
   return Forward(

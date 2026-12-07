@@ -21,7 +21,7 @@
 #include "pcms/field/analytic_function.hpp"
 #include "pcms/field/field.hpp"
 #include "pcms/field/function_spaces.hpp"
-#include "pcms/geometry/distributed_geometry.hpp"
+#include "pcms/localization/distributed_localization.hpp"
 #include "pcms/geometry/quadrature.hpp"
 #include "pcms/transfer/detail/projection.hpp"
 #include "pcms/transfer/interpolator.hpp"
@@ -594,11 +594,12 @@ Routing RoutingOf(const Space& source, const Space& target)
   const auto bound =
     source->GetGeometry()->Bind(target->GetDOFHolderCoordinates(),
                                 pcms::DOFHolderOwners(*target->GetLayout()));
-  const auto distributed =
-    std::dynamic_pointer_cast<const pcms::DistributedBinding>(bound);
+  const auto* distributed =
+    dynamic_cast<const pcms::localization::DistributedBinding*>(bound.get());
   const long long routed =
     distributed != nullptr
-      ? static_cast<long long>(distributed->RemoteRows().extent(0))
+      ? static_cast<long long>(
+          distributed->Localization().routing.remote_rows.extent(0))
       : 0;
   return {
     bound, SumOverRanks(routed),
@@ -663,9 +664,9 @@ void CheckMapping(Omega_h::Mesh& source_mesh, const Routing& routing,
 {
   const auto& bound = *routing.bound;
   const auto* distributed =
-    dynamic_cast<const pcms::DistributedBinding*>(&bound);
+    dynamic_cast<const pcms::localization::DistributedBinding*>(&bound);
   const auto& evaluated =
-    distributed != nullptr ? *distributed->EvaluatedBound() : bound;
+    distributed != nullptr ? *distributed->Localization().evaluated : bound;
   const Real off = source_mesh.dim() == 2
                      ? OffEntity<2>(source_mesh, evaluated)
                      : OffEntity<3>(source_mesh, evaluated);
@@ -675,22 +676,24 @@ void CheckMapping(Omega_h::Mesh& source_mesh, const Routing& routing,
         name + ": each point a rank evaluates is found there");
   std::vector<int> times(static_cast<size_t>(bound.NumPoints()), 0);
   if (distributed != nullptr) {
-    for (const auto& rows :
-         {distributed->HereRows(), distributed->RemoteRows()}) {
-      for (const LO i : HostCopy(rows)) {
+    const auto& routing = distributed->Localization().routing;
+    for (const auto& rows : {routing.here_rows, routing.remote_rows}) {
+      for (const LO i : HostCopy<LO>(rows)) {
         ++times[static_cast<size_t>(i)];
       }
     }
-    const auto& accepted = distributed->AcceptedCounts();
-    std::vector<int> answered(accepted.size(), 0);
-    MPI_Alltoall(accepted.data(), 1, MPI_INT, answered.data(), 1, MPI_INT,
-                 distributed->GetComm());
-    Check(answered == distributed->RemoteCounts(),
-          name + ": each rank answers for the points routed to it");
-    Check(evaluated.NumPoints() ==
-            static_cast<LO>(distributed->HereRows().extent(0)) +
-              std::accumulate(accepted.begin(), accepted.end(), LO{0}),
-          name + ": a rank evaluates its own points and those it accepted");
+    if (routing.routed) {
+      const auto& accepted = routing.accepted_counts;
+      std::vector<int> answered(accepted.size(), 0);
+      MPI_Alltoall(accepted.data(), 1, MPI_INT, answered.data(), 1, MPI_INT,
+                   routing.comm);
+      Check(answered == routing.remote_counts,
+            name + ": each rank answers for the points routed to it");
+      Check(evaluated.NumPoints() ==
+              static_cast<LO>(routing.here_rows.extent(0)) +
+                std::accumulate(accepted.begin(), accepted.end(), LO{0}),
+            name + ": a rank evaluates its own points and those it accepted");
+    }
   } else {
     for (const LO i : HostCopy(bound.FoundPoints())) {
       ++times[static_cast<size_t>(i)];
@@ -858,8 +861,9 @@ Real P1OfRough(Omega_h::Mesh& mesh, const Real* x)
 bool IsBindKernel(const std::string& label)
 {
   return std::ranges::any_of(
-    std::array{"GridPointSearch", "DistributedGeometry::", "BoundPoints::",
-               "FoundFlags", "ElementsOf", "CheckEntityIds"},
+    std::array{"GridPointSearch", "BoxLocalization::", "pcms::localization::",
+               "OmegaHGeometry::Select", "BoundPoints::", "FoundFlags",
+               "ElementsOf", "CheckEntityIds"},
     [&](const char* prefix) { return label.starts_with(prefix); });
 }
 
@@ -884,7 +888,7 @@ constexpr std::array<const char*, 3> RoutingCalls{"Alltoall", "Allgather",
 
 // An operator's creation searches with a kernel (on some rank, if `searched`)
 // and, on the source's communicator, routes the points if `routed`, else
-// makes no routing call.
+// makes no routing call; it never gathers the ranks' boxes again.
 void CheckCreation(const CallLog& create, bool routed, bool searched,
                    const std::string& name)
 {
@@ -900,8 +904,12 @@ void CheckCreation(const CallLog& create, bool routed, bool searched,
     return create.watched.contains(call);
   };
   if (routed) {
-    Check(on_source("Alltoall") && on_source("Allgather"),
-          name + ": the creation routes the points");
+    Check(on_source("Alltoall") && on_source("Alltoallv") &&
+            !on_source("Allgather"),
+          name +
+            ": the creation routes the points, MPI calls on the "
+            "source's communicator:" +
+            Format(create.watched));
   } else {
     Check(!on_source("Alltoallv") &&
             std::ranges::none_of(RoutingCalls, on_source),
@@ -1010,11 +1018,6 @@ void CheckInterpolation(CaseSetup& setup, const std::string& name)
   Check(routed == (Size() > 1 && !setup.local),
         name + (setup.local ? ": no target holder is routed"
                             : ": some target holders are routed"));
-  if (setup.local) {
-    Check(dynamic_cast<const pcms::DistributedBinding*>(routing.bound.get()) ==
-            nullptr,
-          name + ": the target holders are bound locally");
-  }
   CheckMapping(setup.source_mesh, routing, name);
 
   MPI_Barrier(MPI_COMM_WORLD);

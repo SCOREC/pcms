@@ -309,19 +309,34 @@ void CopyRank1ViewToDevice(Rank1View<T, DeviceMemorySpace> dest,
     KOKKOS_LAMBDA(LO i) { dest(i) = src_tmp_d(i); });
 }
 
-// dest(rows(i), c) = src(i, c) for every row i of src, on the device.
-template <typename T>
-void ScatterRows(Rank2View<const T, DeviceMemorySpace> src,
+// dest(rows(i), c) = src(i, c) for every entry i of rows, on the device.
+template <typename T, typename SrcLayout, typename DestLayout>
+void ScatterRows(Rank2View<const T, DeviceMemorySpace, SrcLayout> src,
                  Kokkos::View<const LO*, DeviceMemorySpace> rows,
-                 Rank2View<T, DeviceMemorySpace> dest)
+                 Rank2View<T, DeviceMemorySpace, DestLayout> dest)
 {
-  const size_t num_rows = src.extent(0);
+  const size_t num_rows = rows.extent(0);
   const size_t num_comp = src.extent(1);
   Kokkos::parallel_for(
     "pcms::ScatterRows",
     Kokkos::MDRangePolicy<DeviceMemorySpace::execution_space, Kokkos::Rank<2>>(
       {0, 0}, {num_rows, num_comp}),
     KOKKOS_LAMBDA(size_t i, size_t c) { dest(rows(i), c) = src(i, c); });
+}
+
+// dest(i, c) = src(rows(i), c) for every entry i of rows, on the device.
+template <typename T, typename SrcLayout, typename DestLayout>
+void GatherRows(Rank2View<const T, DeviceMemorySpace, SrcLayout> src,
+                Kokkos::View<const LO*, DeviceMemorySpace> rows,
+                Rank2View<T, DeviceMemorySpace, DestLayout> dest)
+{
+  const size_t num_rows = rows.extent(0);
+  const size_t num_comp = src.extent(1);
+  Kokkos::parallel_for(
+    "pcms::GatherRows",
+    Kokkos::MDRangePolicy<DeviceMemorySpace::execution_space, Kokkos::Rank<2>>(
+      {0, 0}, {num_rows, num_comp}),
+    KOKKOS_LAMBDA(size_t i, size_t c) { dest(i, c) = src(rows(i), c); });
 }
 
 } // namespace pcms::detail

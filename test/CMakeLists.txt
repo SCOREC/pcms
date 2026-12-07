@@ -525,6 +525,15 @@ if(TARGET pcms::coupler)
       server2)
   endif()
 endif()
+# the routing of distributed localization, without a mesh
+add_executable(test_route_and_select test_route_and_select.cpp)
+target_link_libraries(test_route_and_select pcms::localization MPI::MPI_CXX)
+foreach(nprocs 1 2 3 4)
+  if(HOST_NPROC GREATER_EQUAL ${nprocs})
+    mpi_test(test_route_and_select_${nprocs}p ${nprocs}
+             $<TARGET_FILE:test_route_and_select>)
+  endif()
+endforeach()
 # unit tests
 find_package(Catch2 3)
 if(Catch2_FOUND)

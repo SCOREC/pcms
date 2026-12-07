@@ -38,6 +38,18 @@ template <typename T = Real>
     std::move(source), std::move(target_space), policy);
 }
 
+/// @brief Interpolates `source` at the DOF holders of `target`'s space, as
+///        CreateInterpolator(source's space, target's space)->Apply does. A
+///        convenience for a one-off transfer: build the operator once with
+///        CreateInterpolator for repeated use.
+/// @throws pcms_error as CreateInterpolator and TransferOperator::Apply
+template <typename T>
+void Interpolate(const Function<T>& source, Function<T>& target)
+{
+  CreateInterpolator<T>(source.GetSpacePtr(), target.GetSpacePtr())
+    ->Apply(source, target);
+}
+
 } // namespace pcms
 
 #endif // PCMS_TRANSFER_INTERPOLATOR_HPP

@@ -40,6 +40,13 @@ std::unique_ptr<TransferOperator<Real>> CreateProjection(
   std::shared_ptr<const PointEvaluatorFactory> source,
   std::shared_ptr<const FunctionSpace> target_space);
 
+/// @brief Projects `source` onto `target`'s space, as CreateProjection(source's
+///        space, target's space)->Apply does. A convenience for a one-off
+///        transfer: build the operator once with CreateProjection for
+///        repeated use.
+/// @throws pcms_error as CreateProjection and TransferOperator::Apply
+void Project(const Function<Real>& source, Function<Real>& target);
+
 struct ConservativeProjectionOptions
 {
   MassMatrixType mass_matrix_type = MassMatrixType::Consistent;

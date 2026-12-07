@@ -52,6 +52,11 @@ private:
   std::unique_ptr<const Form> form_;
 };
 
+/// @return L2Integral(u's space, v's space).Distance(u, v). A convenience for
+///         a one-off distance: build the L2Integral once for repeated use.
+/// @throws pcms_error as L2Integral
+[[nodiscard]] Real L2Distance(const Function<Real>& u, const Function<Real>& v);
+
 } // namespace pcms
 
 #endif // PCMS_TRANSFER_L2_INNER_PRODUCT_HPP

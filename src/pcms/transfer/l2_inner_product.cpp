@@ -89,4 +89,9 @@ Real L2Integral::Norm(const Field<Real>& u) const
   return std::sqrt(form_->Contract(values, values));
 }
 
+Real L2Distance(const Function<Real>& u, const Function<Real>& v)
+{
+  return L2Integral(u.GetSpacePtr(), v.GetSpacePtr()).Distance(u, v);
+}
+
 } // namespace pcms

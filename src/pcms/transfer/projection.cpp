@@ -19,6 +19,12 @@ std::unique_ptr<TransferOperator<Real>> CreateProjection(
                                   {});
 }
 
+void Project(const Function<Real>& source, Function<Real>& target)
+{
+  CreateProjection(source.GetSpacePtr(), target.GetSpacePtr())
+    ->Apply(source, target);
+}
+
 std::unique_ptr<TransferOperator<Real>> detail::CreateProjection(
   std::shared_ptr<const PointEvaluatorFactory> source,
   std::shared_ptr<const FunctionSpace> target_space, ProjectionOptions options)

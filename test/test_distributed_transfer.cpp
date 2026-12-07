@@ -1158,7 +1158,9 @@ enum class Rule
 {
   Gauss,
   MonteCarlo,
-  ControlVariate
+  ControlVariate,
+  SampledMass,
+  CrossFit
 };
 
 const char* RuleName(Rule rule)
@@ -1167,6 +1169,8 @@ const char* RuleName(Rule rule)
     case Rule::Gauss: return "Gauss";
     case Rule::MonteCarlo: return "Monte Carlo";
     case Rule::ControlVariate: return "control variate";
+    case Rule::SampledMass: return "sampled mass";
+    case Rule::CrossFit: return "cross fit";
   }
   return "";
 }
@@ -1188,10 +1192,14 @@ std::unique_ptr<pcms::TransferOperator<Real>> MakeProjection(
     }
     return pcms::CreateProjection(source, target);
   }
-  pcms::ProjectionOptions options{.integration =
-                                    pcms::MonteCarlo{SamplesPerCell, Seed}};
-  if (rule != Rule::ControlVariate) {
+  const pcms::MonteCarlo samples{SamplesPerCell, Seed};
+  pcms::ProjectionOptions options{.integration = samples};
+  if (rule == Rule::MonteCarlo) {
     options.control_variate = pcms::NoControlVariate{};
+  } else if (rule == Rule::SampledMass) {
+    options.mass.integration = samples;
+  } else if (rule == Rule::CrossFit) {
+    options.control_variate = pcms::CrossFit{};
   }
   return pcms::CreateProjection(source, target, options);
 }
@@ -1242,6 +1250,7 @@ void CheckProjection(CaseSetup& setup, bool nested, Rule rule,
   Real max_error = 0;
   Real max_value = 1;
   Real conservation = 0;
+  Real moment_error = 0;
   Real serial_integral_error = 0;
   long long unmatched = 0;
   double apply_time = 0;
@@ -1274,6 +1283,7 @@ void CheckProjection(CaseSetup& setup, bool nested, Rule rule,
     }
     const Real integral = target_integral.Apply(target);
     if (source_integral) {
+      moment_error = std::max(moment_error, pcms::MomentError(source, target));
       const Real expected = source_integral->Apply(source);
       conservation = std::max(conservation, std::abs(integral - expected));
     }
@@ -1292,6 +1302,11 @@ void CheckProjection(CaseSetup& setup, bool nested, Rule rule,
         name + ": projection agrees with the serial projection");
   Check(serial_integral_error <= ProjectionTolerance,
         name + ": the projected integral equals the serial one");
+  // the preserved moments of the target's order, by default
+  if (source_integral) {
+    Check(moment_error <= 1e-12 * max_value,
+          name + ": the 0th and 1st moments are exact");
+  }
   // a source polynomial on each target element: its integral is conserved
   if (nested && source_integral && rule == Rule::Gauss) {
     Check(conservation <= ProjectionTolerance,
@@ -1316,9 +1331,10 @@ void CheckProjection(CaseSetup& setup, bool nested, Rule rule,
           name + ": the moment residuals equal the serial ones");
   }
   if (Rank() == 0) {
-    std::printf("projection    %-84s |d-s| %.1e  |dI| %.1e  create %.3fs "
-                "apply %.4fs\n",
-                name.c_str(), max_error, conservation, create_time, apply_time);
+    std::printf("projection    %-84s |d-s| %.1e  |dI| %.1e  |dM| %.1e  "
+                "create %.3fs apply %.4fs\n",
+                name.c_str(), max_error, conservation, moment_error,
+                create_time, apply_time);
   }
 }
 #endif
@@ -1333,9 +1349,23 @@ void RunCase(Omega_h::Library& library, const TransferCase& c)
                     name);
     CheckInterpolation(setup, name);
 #ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
-    for (const Rule rule :
-         {Rule::Gauss, Rule::MonteCarlo, Rule::ControlVariate}) {
+    for (const Rule rule : {Rule::Gauss, Rule::MonteCarlo, Rule::ControlVariate,
+                            Rule::SampledMass, Rule::CrossFit}) {
       CheckProjection(setup, c.nested, rule, name);
+    }
+    // a moving least squares cross fit on a partitioned target
+    if (Size() > 1 && kind.backend == pcms::LagrangeBackend::OmegaH) {
+      bool thrown = false;
+      try {
+        (void)pcms::CreateProjection(
+          setup.source, setup.target,
+          {.integration = pcms::MonteCarlo{SamplesPerCell, Seed},
+           .control_variate = pcms::CrossFit{.mls_degree = 1}});
+      } catch (const pcms::pcms_error&) {
+        thrown = true;
+      }
+      Check(thrown, name + ": a moving least squares cross fit throws on a "
+                           "partitioned target");
     }
 #endif
   }

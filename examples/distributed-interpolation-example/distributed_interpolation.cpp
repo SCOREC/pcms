@@ -8,6 +8,11 @@
 // finds and asks the owning rank of each point itself. Every rank runs every
 // call below (they are collective).
 //
+// The second part projects a field that is not linear between the same
+// meshes by Monte Carlo sampling: the integral of the field and its first
+// moments (of x and y) are exact to round-off however few the samples, and
+// the result does not depend on the number of ranks.
+//
 // Run with, e.g., mpirun -np 4 ./distributed_interpolation
 #include <Kokkos_Core.hpp>
 #include <Omega_h_build.hpp>
@@ -19,7 +24,9 @@
 #include <pcms/field/function_spaces.hpp>
 #include <pcms/transfer/interpolator.hpp>
 #include <pcms/transfer/l2_inner_product.hpp>
+#include <pcms/transfer/projection.hpp>
 #include <pcms/utility/coordinate_systems/cartesian.hpp>
+#include <pcms/utility/scope_guard.hpp>
 #include <algorithm>
 #include <cstdio>
 #include <exception>
@@ -38,6 +45,15 @@ struct Source
   KOKKOS_FUNCTION Real operator()(const AnalyticPoint& x) const
   {
     return 1.0 + 2.0 * x(0) + 3.0 * x(1) + t;
+  }
+};
+
+// a field P1 does not reproduce
+struct Wave
+{
+  KOKKOS_FUNCTION Real operator()(const AnalyticPoint& x) const
+  {
+    return Kokkos::sin(6.0 * x(0)) * Kokkos::cos(4.0 * x(1)) + x(0) * x(1);
   }
 };
 
@@ -72,6 +88,8 @@ Omega_h::Mesh BuildBox(Omega_h::Library& lib, Omega_h::LO nx, Omega_h::LO ny,
 int main(int argc, char** argv)
 {
   try {
+    // MPI, Kokkos and PETSc (the mass solve of a projection on one rank)
+    const ScopeGuard guard(argc, argv);
     Omega_h::Library lib(&argc, &argv);
     const auto world = lib.world();
 
@@ -79,12 +97,14 @@ int main(int argc, char** argv)
     auto source_mesh = BuildBox(lib, 40, 40, 0);
     auto target_mesh = BuildBox(lib, 27, 33, 1);
 
-    // Geometries and linear Lagrange spaces, exactly as in serial code.
+    // Geometries and linear Lagrange spaces, exactly as in serial code; the
+    // Omega_h evaluators have the transpose a projection needs.
     const auto system = csys::CreateCartesian(2);
-    auto source_space =
-      CreateLagrangeSpace(omega_h::CreateGeometry(source_mesh, system), 1, 1);
-    auto target_space =
-      CreateLagrangeSpace(omega_h::CreateGeometry(target_mesh, system), 1, 1);
+    const LagrangeOptions options{.backend = LagrangeBackend::OmegaH};
+    auto source_space = CreateLagrangeSpace(
+      omega_h::CreateGeometry(source_mesh, system), 1, 1, options);
+    auto target_space = CreateLagrangeSpace(
+      omega_h::CreateGeometry(target_mesh, system), 1, 1, options);
 
     auto source = source_space->CreateFunction<Real>("source");
     auto target = target_space->CreateFunction<Real>("target");
@@ -115,7 +135,24 @@ int main(int argc, char** argv)
       std::printf("interpolated on %d ranks: L2 |target - f| = %.2e\n",
                   world->size(), error);
     }
-    return error < 1e-10 ? 0 : 1;
+
+    // Exact moments: a Monte Carlo projection, 4 samples per target cell,
+    // with the control variate and the moments of the target's order (the
+    // integrals of u, x u and y u) taken from the source's own quadrature.
+    const auto wave_space = CreateAnalyticSpace(system);
+    Interpolate(wave_space->CreateFunction("wave", Wave{}), source);
+    const auto projection =
+      CreateProjection(source_space, target_space,
+                       {.integration = MonteCarlo{.samples_per_cell = 4}});
+    projection->Apply(source, target);
+    const Real moments = MomentError(source, target);
+    const Real total = L2Integral(source_space).Apply(source);
+    if (world->rank() == 0) {
+      std::printf("projected on %d ranks: moment error %.2e of the integral "
+                  "%.6f\n",
+                  world->size(), moments, total);
+    }
+    return error < 1e-10 && moments < 1e-12 ? 0 : 1;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "error: %s\n", e.what());
     return 1;

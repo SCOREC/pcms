@@ -216,8 +216,7 @@ Coo AssembleCoo(const pcms::detail::PointRows& rows,
 class PetscSolver final : public LinearSolver
 {
 public:
-  PetscSolver(const BilinearForm& form,
-              const pcms::detail::LinearSolveOptions& options)
+  PetscSolver(const BilinearForm& form, const pcms::LinearSolveOptions& options)
   {
     const auto& layout = *form.TestSpace()->GetLayout();
     if (layout.IsDistributed()) {
@@ -334,7 +333,7 @@ private:
 } // namespace
 
 std::unique_ptr<LinearSolver> CreatePetscSolver(
-  const BilinearForm& form, const pcms::detail::LinearSolveOptions& options)
+  const BilinearForm& form, const pcms::LinearSolveOptions& options)
 {
   PetscBool initialized = PETSC_FALSE;
   Check(PetscInitialized(&initialized));

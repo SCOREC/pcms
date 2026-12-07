@@ -112,6 +112,14 @@ Quadrature CreateIntersectionQuadrature(std::shared_ptr<const Geometry> source,
     throw pcms_error("CreateIntersectionQuadrature: the geometries must be "
                      "Omega_h geometries");
   }
+  for (const auto* geometry : {s.get(), t.get()}) {
+    if (!pcms::detail::SameCoordinateSystem(
+          geometry->GetCoordinateSystem(),
+          csys::CreateCartesian(geometry->GetMesh().dim()))) {
+      throw pcms_error("CreateIntersectionQuadrature: the geometries must be "
+                       "in the Cartesian system of their mesh dimension");
+    }
+  }
   auto& source_mesh = s->GetMesh();
   auto& target_mesh = t->GetMesh();
   // each rank intersects only its own parts of the two meshes

@@ -50,12 +50,14 @@ Real WeightedDot(const Kokkos::View<const Real*, DeviceMemorySpace>& weights,
 // the points of `quadrature` bound on `geometry`: its own points, else a bind
 // of them that starts from the cells the quadrature names
 std::shared_ptr<const BoundPoints> PointsOn(const Quadrature& quadrature,
-                                            const Geometry& geometry)
+                                            const Geometry& geometry,
+                                            OutOfBoundsPolicy policy)
 {
   if (quadrature.points->GetGeometry().get() == &geometry) {
     return quadrature.points;
   }
-  return geometry.Bind(quadrature.points->LocatedPoints(), quadrature.other);
+  return geometry.Bind(quadrature.points->LocatedPoints(), quadrature.other,
+                       policy);
 }
 
 // a view shaped [rows][columns], reallocated only when its shape changes
@@ -85,7 +87,7 @@ BilinearForm::BilinearForm(std::shared_ptr<const Test> test,
   }
   if (trial_ != test_->space) {
     trial_evaluator_ = trial_->CreatePointEvaluator<Real>(
-      PointsOn(test_->quadrature, *trial_->GetGeometry()));
+      PointsOn(test_->quadrature, *trial_->GetGeometry(), options_.policy));
   }
 }
 

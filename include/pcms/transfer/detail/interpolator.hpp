@@ -47,16 +47,17 @@ public:
   Interpolator(std::shared_ptr<const PointEvaluatorFactory> source,
                std::shared_ptr<const FunctionSpace> target_space,
                OutOfBoundsPolicy policy = {})
-    : source_(Require(std::move(source), "source")),
-      target_space_(
+    : TransferOperator<T>(
+        Require(std::move(source), "source"),
         RequireNodalTarget(Require(std::move(target_space), "target space"))),
-      num_points_(static_cast<LO>(target_space_->GetLayout()
+      num_points_(static_cast<LO>(this->GetTargetSpace()
+                                    ->GetLayout()
                                     ->GetDOFHolderCoordinates()
                                     .GetValues()
                                     .extent(0))),
-      n_comp_(target_space_->GetLayout()->GetNumComponents()),
-      evaluator_(source_->CreatePointEvaluator<T>(
-        BindTargetSites(*source_, *target_space_, policy))),
+      n_comp_(this->GetTargetSpace()->GetLayout()->GetNumComponents()),
+      evaluator_(this->GetSource()->template CreatePointEvaluator<T>(
+        BindTargetSites(*this->GetSource(), *this->GetTargetSpace(), policy))),
       target_values_("interp_output", num_points_, n_comp_)
   {
   }
@@ -84,7 +85,7 @@ private:
                           T beta) const override
   {
     PCMS_FUNCTION_TIMER;
-    if (&source.GetLayout() != target_space_->GetLayout().get()) {
+    if (&source.GetLayout() != this->GetTargetSpace()->GetLayout().get()) {
       throw pcms_error("Interpolator::ApplyTranspose: the source must be a "
                        "field of the target space's layout");
     }
@@ -118,8 +119,6 @@ private:
                           DOFHolderOwners(layout), policy);
   }
 
-  std::shared_ptr<const PointEvaluatorFactory> source_;
-  std::shared_ptr<const FunctionSpace> target_space_;
   LO num_points_;
   int n_comp_;
   std::unique_ptr<PointEvaluator<T>> evaluator_;

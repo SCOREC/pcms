@@ -373,7 +373,8 @@ TEST_CASE("MomentError compares the moments of two functions",
     };
     pcms::Interpolate(smooth, source);
     auto projected = space->CreateFunction<pcms::Real>();
-    pcms::CreateConservativeProjection(fine, space)->Apply(source, projected);
+    pcms::CreateProjection(fine, space, {.integration = pcms::Intersection{}})
+      ->Apply(source, projected);
     CHECK(pcms::MomentError(source, projected) < 1e-13);
     CHECK(pcms::MomentError(source, projected, Moments{2}) < 1e-13);
     CHECK(pcms::MomentError(source, projected, Moments{2},

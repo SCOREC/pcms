@@ -22,7 +22,7 @@
 #include <vector>
 #include "pcms/utility/coordinate_systems/cartesian.hpp"
 #include "pcms/utility/coordinate_systems/cylindrical.hpp"
-#include <pcms/transfer/detail/projection.hpp>
+#include <pcms/transfer/projection.hpp>
 
 namespace pcms
 {
@@ -305,8 +305,7 @@ TEST_CASE("CreateLinearSolver: a target without coefficient operations throws",
   const pcms::transfer::detail::BilinearForm form(space);
   CHECK_THROWS_WITH(
     pcms::transfer::detail::CreateLinearSolver(
-      form, pcms::MassMatrixType::Consistent,
-      pcms::detail::LinearSolveOptions{}),
+      form, pcms::MassMatrixType::Consistent, pcms::LinearSolveOptions{}),
     Catch::Matchers::ContainsSubstring("no coefficient operations"));
 }
 
@@ -339,16 +338,15 @@ TEST_CASE("CreateLinearSolver: the assembled and matrix-free solves recover "
 #else
   CHECK(matrix_free_default);
 #endif
-  for (const auto method :
-       {pcms::detail::LinearSolveOptions::Method::MatrixFree,
+  for (const auto method : {pcms::LinearSolveOptions::Method::MatrixFree,
 #ifdef PCMS_ENABLE_PETSC
-        pcms::detail::LinearSolveOptions::Method::Assembled,
+                            pcms::LinearSolveOptions::Method::Assembled,
 #endif
-        pcms::detail::LinearSolveOptions::Method::Automatic}) {
+                            pcms::LinearSolveOptions::Method::Automatic}) {
     auto x = space->CreateFunction<pcms::Real>();
     pcms::transfer::detail::CreateLinearSolver(
       form, pcms::MassMatrixType::Consistent,
-      pcms::detail::LinearSolveOptions{.method = method})
+      pcms::LinearSolveOptions{.method = method})
       ->Solve(bu, x);
     const auto x_host = x.GetDOFHolderDataHost().GetValues();
     for (std::size_t h = 0; h < x_host.extent(0); ++h) {
@@ -359,7 +357,7 @@ TEST_CASE("CreateLinearSolver: the assembled and matrix-free solves recover "
   Lump(form, lumped);
   auto x = space->CreateFunction<pcms::Real>();
   pcms::transfer::detail::CreateLinearSolver(form, pcms::MassMatrixType::Lumped,
-                                             pcms::detail::LinearSolveOptions{})
+                                             pcms::LinearSolveOptions{})
     ->Solve(bu, x);
   const auto x_host = x.GetDOFHolderDataHost().GetValues();
   const auto b_host = bu.GetDOFHolderDataHost().GetValues();

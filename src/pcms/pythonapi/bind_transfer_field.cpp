@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #if defined(PCMS_ENABLE_OMEGA_H)
 #include "pcms/transfer/omega_h_intersection_quadrature.hpp"
@@ -35,6 +36,20 @@ namespace pcms
 // in the coordinate system, value basis and components of `like`.
 Function<Real> CreatePyAnalyticLike(py::function fn,
                                     const Function<Real>& like);
+
+namespace
+{
+
+ControlVariate ToControlVariate(const py::object& value)
+{
+  if (py::isinstance<NoControlVariate>(value)) {
+    return NoControlVariate{};
+  }
+  return std::shared_ptr<const TransferOperator<Real>>(
+    value.cast<std::shared_ptr<TransferOperator<Real>>>());
+}
+
+} // namespace
 
 void bind_transfer_field_module(py::module& m)
 {
@@ -129,7 +144,7 @@ void bind_transfer_field_module(py::module& m)
       "Indices of the query points that get the out-of-bounds fill value, "
       "read-only");
 
-  py::class_<TransferOperator<Real>>(m, "TransferOperator")
+  py::class_<TransferOperator<Real>, py::smart_holder>(m, "TransferOperator")
     .def("apply", &TransferOperator<Real>::Apply, py::arg("source"),
          py::arg("target"), "Transfer the source field onto the target");
 
@@ -298,17 +313,90 @@ void bind_transfer_field_module(py::module& m)
         py::arg("monomials") = MomentMonomials::Interpolated,
         "The 2-norm of moment_residuals");
 
+  py::class_<Gauss>(m, "Gauss", "The Gauss rule of each cell of a geometry")
+    .def(py::init([](int order) { return Gauss{order}; }),
+         py::arg("order") = -1, "-1: chosen by the consumer")
+    .def_readwrite("order", &Gauss::order);
+  py::class_<MonteCarlo>(m, "MonteCarlo",
+                         "Uniform random samples in each cell of a geometry")
+    .def(py::init([](int samples_per_cell, std::uint64_t seed) {
+           return MonteCarlo{samples_per_cell, seed};
+         }),
+         py::arg("samples_per_cell") = 1,
+         py::arg("seed") = DefaultQuadratureSeed)
+    .def_readwrite("samples_per_cell", &MonteCarlo::samples_per_cell)
+    .def_readwrite("seed", &MonteCarlo::seed);
+  py::class_<Intersection>(
+    m, "Intersection",
+    "The exact intersection of the cells of two Omega_h geometries")
+    .def(py::init<>());
+  py::class_<NoControlVariate>(m, "NoControlVariate", "No control variate")
+    .def(py::init<>());
+
+  py::enum_<LinearSolveOptions::Method>(m, "LinearSolveMethod")
+    .value("Automatic", LinearSolveOptions::Method::Automatic,
+           "Assembled with PETSc on one rank, MatrixFree otherwise")
+    .value("MatrixFree", LinearSolveOptions::Method::MatrixFree,
+           "Conjugate gradients preconditioned by the lumped mass")
+    .value("Assembled", LinearSolveOptions::Method::Assembled,
+           "PETSc KSP on the assembled matrix");
+  py::class_<LinearSolveOptions>(m, "LinearSolveOptions",
+                                 "How the mass system of a projection is "
+                                 "solved")
+    .def(py::init([](LinearSolveOptions::Method method, Real relative_tolerance,
+                     int max_iterations, std::string petsc_options_prefix) {
+           return LinearSolveOptions{method, relative_tolerance, max_iterations,
+                                     std::move(petsc_options_prefix)};
+         }),
+         py::arg("method") = LinearSolveOptions::Method::Automatic,
+         py::arg("relative_tolerance") = 1e-12, py::arg("max_iterations") = 0,
+         py::arg("petsc_options_prefix") = "")
+    .def_readwrite("method", &LinearSolveOptions::method)
+    .def_readwrite("relative_tolerance",
+                   &LinearSolveOptions::relative_tolerance)
+    .def_readwrite("max_iterations", &LinearSolveOptions::max_iterations)
+    .def_readwrite("petsc_options_prefix",
+                   &LinearSolveOptions::petsc_options_prefix);
+  py::class_<MassMatrix>(m, "MassMatrix", "The mass matrix of a projection")
+    .def(
+      py::init([](MassMatrixType type, std::optional<Integration> integration,
+                  LinearSolveOptions solve) {
+        return MassMatrix{type, std::move(integration), std::move(solve)};
+      }),
+      py::arg("type") = MassMatrixType::Consistent,
+      py::arg("integration") = py::none(),
+      py::arg("solve") = LinearSolveOptions{},
+      "`integration`: the rule on the target's geometry (Gauss, "
+      "MonteCarlo, Intersection or a Quadrature); None: the target "
+      "space's own")
+    .def_readwrite("type", &MassMatrix::type)
+    .def_readwrite("integration", &MassMatrix::integration)
+    .def_readwrite("solve", &MassMatrix::solve);
+
   m.def(
     "create_projection",
     [](const Immutable<PointEvaluatorFactory>& source,
-       const Immutable<FunctionSpace>& target_space) {
-      return CreateProjection(source.ptr, target_space.ptr);
+       const Immutable<FunctionSpace>& target_space, Integration integration,
+       const py::object& control_variate, MassMatrix mass,
+       OutOfBoundsPolicy policy) {
+      ProjectionOptions options{.integration = std::move(integration),
+                                .mass = std::move(mass),
+                                .policy = policy};
+      if (!control_variate.is_none()) {
+        options.control_variate = ToControlVariate(control_variate);
+      }
+      return CreateProjection(source.ptr, target_space.ptr, std::move(options));
     },
     py::arg("source"), py::arg("target_space"),
-    "Create a Galerkin projection of `source` onto the target space, with "
-    "the right-hand side on a Gauss rule of the target space's geometry. The "
-    "source is evaluated in the target's coordinate system. Setup is cached; "
-    "call apply() repeatedly.");
+    py::arg("integration") = Gauss{}, py::arg("control_variate") = py::none(),
+    py::arg("mass") = MassMatrix{}, py::arg("policy") = OutOfBoundsPolicy{},
+    "Create a Galerkin projection of `source` onto the target space. "
+    "`integration`: the right-hand side's rule on the target's geometry "
+    "(Gauss, MonteCarlo, Intersection or a Quadrature). `control_variate`: "
+    "None (the default: on for a sampled integration), NoControlVariate or "
+    "an operator from the source onto the target space. `mass`: a "
+    "MassMatrix. The source is evaluated in the target's coordinate system. "
+    "Setup is cached; call apply() repeatedly.");
 
   m.def(
     "project",
@@ -346,45 +434,6 @@ void bind_transfer_field_module(py::module& m)
     "The L2 norm of u - fn on the quadrature of u's space: fn(x) takes an "
     "(n, dim) array of points in u's coordinate system and returns their "
     "values in u's value basis.");
-
-#ifdef PCMS_ENABLE_OMEGA_H
-
-  m.def(
-    "create_conservative_projection",
-    [](const Immutable<FunctionSpace>& source_space,
-       const Immutable<FunctionSpace>& target_space,
-       MassMatrixType mass_matrix_type) {
-      return CreateConservativeProjection(
-        source_space.ptr, target_space.ptr,
-        ConservativeProjectionOptions{.mass_matrix_type = mass_matrix_type});
-    },
-    py::arg("source_space"), py::arg("target_space"),
-    py::arg("mass_matrix_type") = MassMatrixType::Consistent,
-    "Create a mesh-intersection conservative projection between order-1 "
-    "Lagrange spaces on Omega_h meshes. Mesh intersection, quadrature setup, "
-    "and mass-matrix factorization happen here and are cached; call apply() "
-    "repeatedly.");
-
-  m.def(
-    "create_control_variate_projection",
-    [](const Immutable<PointEvaluatorFactory>& source,
-       const Immutable<FunctionSpace>& target_space, int samples_per_element,
-       std::uint64_t seed, MassMatrixType mass_matrix_type) {
-      return CreateControlVariateProjection(
-        source.ptr, target_space.ptr,
-        ControlVariateProjectionOptions{.samples_per_element =
-                                          samples_per_element,
-                                        .seed = seed,
-                                        .mass_matrix_type = mass_matrix_type});
-    },
-    py::arg("source"), py::arg("target_space"), py::arg("samples_per_element"),
-    py::arg("seed") = DefaultQuadratureSeed,
-    py::arg("mass_matrix_type") = MassMatrixType::Consistent,
-    "Create a Monte Carlo (control-variate) conservative projection onto an "
-    "order-1 Omega_h Lagrange space. Sample-point generation, the "
-    "control-variate interpolator, and the mass-matrix factorization are "
-    "cached; call apply() repeatedly.");
-#endif
 }
 
 } // namespace pcms

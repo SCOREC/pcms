@@ -5,6 +5,7 @@
 #include <Omega_h_library.hpp>
 #include <Omega_h_mesh.hpp>
 #include <pcms/field/function_spaces.hpp>
+#include <pcms/transfer/interpolator.hpp>
 #include <pcms/transfer/projection.hpp>
 #include <pcms/field/coordinate_map.hpp>
 #include <pcms/utility/coordinate_systems/cartesian.hpp>
@@ -12,13 +13,12 @@
 #include "field_test_utils.hpp"
 #include <vector>
 #include "pcms/backends/omega_h/omega_h.hpp"
-#include <pcms/transfer/detail/projection.hpp>
 
 // ---------------------------------------------------------------------------
 // Control variate projection
 // ---------------------------------------------------------------------------
 
-TEST_CASE("CreateControlVariateProjection: exact for fields in the target "
+TEST_CASE("A control-variate projection: exact for fields in the target "
           "space even with few samples",
           "[monte_carlo][control_variate]")
 {
@@ -45,14 +45,14 @@ TEST_CASE("CreateControlVariateProjection: exact for fields in the target "
     GENERATE(pcms::MassMatrixType::Consistent, pcms::MassMatrixType::Lumped);
   CAPTURE(static_cast<int>(mass_type));
 
-  auto projection = pcms::CreateControlVariateProjection(
+  auto projection = pcms::CreateProjection(
     source_space, target_space,
-    {.samples_per_element = 4, .mass_matrix_type = mass_type});
+    {.integration = pcms::MonteCarlo{4}, .mass = {.type = mass_type}});
   projection->Apply(source_field, target_field);
   CHECK(pcms::L2NormDifference(target_field, linear) < 1e-9);
 }
 
-TEST_CASE("CreateControlVariateProjection: reduces error vs plain Monte Carlo",
+TEST_CASE("A control-variate projection: reduces error vs plain Monte Carlo",
           "[monte_carlo][control_variate]")
 {
   // For a non-linear field the control variate does not cancel f exactly, but
@@ -74,27 +74,26 @@ TEST_CASE("CreateControlVariateProjection: reduces error vs plain Monte Carlo",
 
   // Reference: exact mesh-intersection quadrature projection.
   auto reference_field = target_space->CreateFunction<pcms::Real>();
-  auto reference_projection =
-    pcms::CreateConservativeProjection(source_space, target_space);
+  auto reference_projection = pcms::CreateProjection(
+    source_space, target_space, {.integration = pcms::Intersection{}});
   reference_projection->Apply(source_field, reference_field);
 
   const int samples_per_element = 64;
   const uint64_t seed = 20240611;
 
   // Plain Monte Carlo projection.
-  pcms::detail::ProjectionOptions mc_options;
-  mc_options.quadrature = pcms::CreateMonteCarloQuadrature(
-    target_space->GetGeometry(), samples_per_element, seed);
-  mc_options.control_variate = false;
   auto mc_field = target_space->CreateFunction<pcms::Real>();
-  pcms::detail::CreateProjection(source_space, target_space, mc_options)
+  pcms::CreateProjection(
+    source_space, target_space,
+    {.integration = pcms::MonteCarlo{samples_per_element, seed},
+     .control_variate = pcms::NoControlVariate{}})
     ->Apply(source_field, mc_field);
 
   // Control-variate projection with the same sampling configuration.
   auto cv_field = target_space->CreateFunction<pcms::Real>();
-  auto cv_projection = pcms::CreateControlVariateProjection(
+  auto cv_projection = pcms::CreateProjection(
     source_space, target_space,
-    {.samples_per_element = samples_per_element, .seed = seed});
+    {.integration = pcms::MonteCarlo{samples_per_element, seed}});
   cv_projection->Apply(source_field, cv_field);
   const auto mc_error = pcms::detail::MaxDifference(mc_field, reference_field);
   const auto cv_error = pcms::detail::MaxDifference(cv_field, reference_field);
@@ -121,15 +120,17 @@ TEST_CASE("CreateProjection: a Monte Carlo quadrature uses the control variate "
   const uint64_t seed = 7;
 
   auto by_default = target_space->CreateFunction<pcms::Real>();
-  pcms::detail::CreateProjection(
+  pcms::CreateProjection(
     source_space, target_space,
-    {.quadrature = pcms::CreateMonteCarloQuadrature(target_space->GetGeometry(),
-                                                    samples_per_element, seed)})
+    {.integration = pcms::CreateMonteCarloQuadrature(
+       target_space->GetGeometry(), samples_per_element, seed)})
     ->Apply(source, by_default);
   auto explicit_cv = target_space->CreateFunction<pcms::Real>();
-  pcms::CreateControlVariateProjection(
+  pcms::CreateProjection(
     source_space, target_space,
-    {.samples_per_element = samples_per_element, .seed = seed})
+    {.integration = pcms::MonteCarlo{samples_per_element, seed},
+     .control_variate =
+       pcms::CreateInterpolator<pcms::Real>(source_space, target_space)})
     ->Apply(source, explicit_cv);
 
   CHECK(pcms::detail::MaxDifference(by_default, explicit_cv) < 1e-12);
@@ -140,7 +141,7 @@ TEST_CASE("CreateProjection: a Monte Carlo quadrature uses the control variate "
 // ---------------------------------------------------------------------------
 
 TEST_CASE(
-  "CreateControlVariateProjection (3D): reduces error vs plain Monte Carlo",
+  "A control-variate projection (3D): reduces error vs plain Monte Carlo",
   "[monte_carlo][control_variate][3d]")
 {
   Omega_h::Library lib;
@@ -157,24 +158,23 @@ TEST_CASE(
   pcms::Interpolate(quadratic, source);
 
   auto reference = target_space->CreateFunction<pcms::Real>();
-  auto ref_proj =
-    pcms::CreateConservativeProjection(source_space, target_space);
+  auto ref_proj = pcms::CreateProjection(source_space, target_space,
+                                         {.integration = pcms::Intersection{}});
   ref_proj->Apply(source, reference);
 
   const int nsample = 64;
   const uint64_t seed = 20240611;
 
-  pcms::detail::ProjectionOptions mc_options;
-  mc_options.quadrature = pcms::CreateMonteCarloQuadrature(
-    target_space->GetGeometry(), nsample, seed);
-  mc_options.control_variate = false;
   auto mc_field = target_space->CreateFunction<pcms::Real>();
-  pcms::detail::CreateProjection(source_space, target_space, mc_options)
+  pcms::CreateProjection(source_space, target_space,
+                         {.integration = pcms::MonteCarlo{nsample, seed},
+                          .control_variate = pcms::NoControlVariate{}})
     ->Apply(source, mc_field);
 
   auto cv_field = target_space->CreateFunction<pcms::Real>();
-  auto cv = pcms::CreateControlVariateProjection(
-    source_space, target_space, {.samples_per_element = nsample, .seed = seed});
+  auto cv =
+    pcms::CreateProjection(source_space, target_space,
+                           {.integration = pcms::MonteCarlo{nsample, seed}});
   cv->Apply(source, cv_field);
   const auto mc_err = pcms::detail::MaxDifference(mc_field, reference);
   const auto cv_err = pcms::detail::MaxDifference(cv_field, reference);
@@ -203,7 +203,7 @@ struct SwapXY
 
 } // namespace
 
-TEST_CASE("CreateControlVariateProjection from a mapped space maps the "
+TEST_CASE("A control-variate projection from a mapped space maps the "
           "sample points",
           "[monte_carlo][control_variate]")
 {
@@ -225,15 +225,12 @@ TEST_CASE("CreateControlVariateProjection from a mapped space maps the "
   };
   pcms::Interpolate(linear, source_field);
 
-  auto projection = pcms::detail::CreateProjection(
+  auto projection = pcms::CreateProjection(
     pcms::CreateMappedSpace(source_space,
                             pcms::CreateCoordinateMap<2, 2>(
                               pcms::csys::CreateCartesian(2),
                               pcms::csys::CreateCartesian(2), SwapXY{})),
-    target_space,
-    {.quadrature =
-       pcms::CreateMonteCarloQuadrature(target_space->GetGeometry(), 4),
-     .control_variate = true});
+    target_space, {.integration = pcms::MonteCarlo{4}});
   projection->Apply(source_field, target_field);
   CHECK(pcms::L2NormDifference(target_field, swapped_linear) < 1e-9);
 }

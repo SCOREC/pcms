@@ -3,7 +3,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <Kokkos_Core.hpp>
 #include <pcms/field/coordinate_map.hpp>
-#include <pcms/transfer/detail/projection.hpp>
+#include <pcms/transfer/projection.hpp>
 #include <pcms/transfer/interpolator.hpp>
 #include <pcms/transfer/l2_inner_product.hpp>
 #include <pcms/utility/coordinate_systems/cylindrical.hpp>
@@ -217,11 +217,11 @@ TEST_CASE("Periodic Lagrange: the matrix-free projection onto a refined "
   for (const auto mass :
        {pcms::MassMatrixType::Consistent, pcms::MassMatrixType::Lumped}) {
     CAPTURE(static_cast<int>(mass));
-    pcms::detail::ProjectionOptions options;
-    options.mass_matrix_type = mass;
-    options.solve.relative_tolerance = 1e-14;
+    pcms::ProjectionOptions options;
+    options.mass.type = mass;
+    options.mass.solve.relative_tolerance = 1e-14;
     auto target = target_space->CreateFunction<Real>();
-    pcms::detail::CreateProjection(source_space, target_space, options)
+    pcms::CreateProjection(source_space, target_space, options)
       ->Apply(source, target);
     CHECK(integral.Apply(target) == Catch::Approx(expected).epsilon(1e-13));
   }

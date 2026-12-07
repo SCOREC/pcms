@@ -53,7 +53,7 @@ def _run_example(script, *args):
 
 
 def test_conservative_transfer_example():
-    if not hasattr(pcms, "create_conservative_projection"):
+    if not hasattr(pcms, "create_intersection_quadrature"):
         _skip_or_fail("pcms was built without OMEGA_H")
     stdout = _run_example("example_conservative_transfer.py")
     assert "Field transfer completed" in stdout

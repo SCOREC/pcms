@@ -3,6 +3,7 @@
 
 #include "pcms/field/field.hpp"
 #include "pcms/field/function_space.hpp"
+#include "pcms/field/out_of_bounds_policy.hpp"
 #include "pcms/field/point_evaluator.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
 #include "pcms/geometry/quadrature.hpp"
@@ -23,6 +24,8 @@ struct FormOptions
   /// whether vectors and covectors pair through the metric of their
   /// coordinate system
   bool metric = false;
+  /// the out-of-bounds policy of the trial's evaluation
+  OutOfBoundsPolicy policy;
 };
 
 /// @brief B = E_test^T W G E_trial: the trial evaluated at the points of a

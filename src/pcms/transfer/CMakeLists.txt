@@ -7,7 +7,6 @@ set(PCMS_FIELD_TRANSFER_HEADERS
     ../../../include/pcms/transfer/copy.hpp
     ../../../include/pcms/transfer/detail/copy.hpp
     ../../../include/pcms/transfer/detail/interpolator.hpp
-    ../../../include/pcms/transfer/detail/projection.hpp
     ../../../include/pcms/transfer/transfer_operator.hpp
     ../../../include/pcms/transfer/detail/transfer_operator.hpp
     ../../../include/pcms/transfer/mass_matrix_type.hpp

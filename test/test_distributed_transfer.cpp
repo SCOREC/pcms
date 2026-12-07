@@ -23,7 +23,7 @@
 #include "pcms/field/function_spaces.hpp"
 #include "pcms/localization/distributed_localization.hpp"
 #include "pcms/geometry/quadrature.hpp"
-#include "pcms/transfer/detail/projection.hpp"
+#include "pcms/transfer/projection.hpp"
 #include "pcms/transfer/interpolator.hpp"
 #include "pcms/transfer/l2_inner_product.hpp"
 #include "pcms/transfer/projection.hpp"
@@ -1183,16 +1183,17 @@ std::unique_ptr<pcms::TransferOperator<Real>> MakeProjection(
     // the Gauss rules of Omega_h geometries go up to degree 2, below the
     // degree 3 a P2 source asks for
     if (source->ReproducedPolynomialDegree() > 1) {
-      return pcms::detail::CreateProjection(
-        source, target, {.quadrature = target->GetQuadrature()});
+      return pcms::CreateProjection(source, target,
+                                    {.integration = target->GetQuadrature()});
     }
     return pcms::CreateProjection(source, target);
   }
-  return pcms::detail::CreateProjection(
-    source, target,
-    {.quadrature = pcms::CreateMonteCarloQuadrature(target->GetGeometry(),
-                                                    SamplesPerCell, Seed),
-     .control_variate = rule == Rule::ControlVariate});
+  pcms::ProjectionOptions options{.integration =
+                                    pcms::MonteCarlo{SamplesPerCell, Seed}};
+  if (rule != Rule::ControlVariate) {
+    options.control_variate = pcms::NoControlVariate{};
+  }
+  return pcms::CreateProjection(source, target, options);
 }
 
 // The L2 projection of F against the serial projection, and the integral it

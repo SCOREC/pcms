@@ -59,8 +59,8 @@ TEST_CASE("OmegaHConservativeProjection reproduces constant and linear fields",
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
 
-  auto projection =
-    pcms::CreateConservativeProjection(source_space, target_space);
+  auto projection = pcms::CreateProjection(
+    source_space, target_space, {.integration = pcms::Intersection{}});
 
   SECTION("constant field is preserved and conserved")
   {
@@ -114,8 +114,9 @@ TEST_CASE("OmegaHConservativeProjection conserves the integral",
     GENERATE(pcms::MassMatrixType::Consistent, pcms::MassMatrixType::Lumped);
   CAPTURE(static_cast<int>(mass_type));
 
-  auto projection = pcms::CreateConservativeProjection(
-    source_space, target_space, {.mass_matrix_type = mass_type});
+  auto projection = pcms::CreateProjection(
+    source_space, target_space,
+    {.integration = pcms::Intersection{}, .mass = {.type = mass_type}});
 
   const auto quadratic = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
   {
@@ -156,9 +157,10 @@ TEST_CASE("OmegaHConservativeProjection with lumped mass reproduces constants, "
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
 
-  auto projection = pcms::CreateConservativeProjection(
-    source_space, target_space,
-    {.mass_matrix_type = pcms::MassMatrixType::Lumped});
+  auto projection =
+    pcms::CreateProjection(source_space, target_space,
+                           {.integration = pcms::Intersection{},
+                            .mass = {.type = pcms::MassMatrixType::Lumped}});
 
   SECTION("constant field is preserved and conserved")
   {
@@ -242,8 +244,8 @@ TEST_CASE("OmegaHConservativeProjection writes reordered target GIDs in local "
   };
   pcms::Interpolate(linear, source);
 
-  auto projection =
-    pcms::CreateConservativeProjection(source_space, target_space);
+  auto projection = pcms::CreateProjection(
+    source_space, target_space, {.integration = pcms::Intersection{}});
   projection->Apply(source, target);
 
   pcms::test::CheckAtHolders(
@@ -276,8 +278,8 @@ TEST_CASE("OmegaHConservativeProjection maps sparse target GIDs to active "
   };
   pcms::Interpolate(linear, source);
 
-  auto projection =
-    pcms::CreateConservativeProjection(source_space, target_space);
+  auto projection = pcms::CreateProjection(
+    source_space, target_space, {.integration = pcms::Intersection{}});
   projection->Apply(source, target);
 
   pcms::test::CheckAtHolders(
@@ -305,8 +307,8 @@ TEST_CASE("OmegaHConservativeProjection P0 source to P1 target",
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
 
-  auto projection =
-    pcms::CreateConservativeProjection(source_space, target_space);
+  auto projection = pcms::CreateProjection(
+    source_space, target_space, {.integration = pcms::Intersection{}});
 
   SECTION("constant field is preserved and conserved")
   {
@@ -359,8 +361,8 @@ TEST_CASE("OmegaHConservativeProjection P1 source to P0 target",
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
 
-  auto projection =
-    pcms::CreateConservativeProjection(source_space, target_space);
+  auto projection = pcms::CreateProjection(
+    source_space, target_space, {.integration = pcms::Intersection{}});
 
   SECTION("constant field is preserved and conserved")
   {

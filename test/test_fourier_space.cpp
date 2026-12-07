@@ -11,7 +11,7 @@
 #include <cmath>
 #include <numbers>
 #include <vector>
-#include <pcms/transfer/detail/projection.hpp>
+#include <pcms/transfer/projection.hpp>
 
 // A real Fourier space on the periodic interval [0, 2 pi): the modes 1,
 // cos(kx), sin(kx) for k = 1..K, an equispaced trapezoid rule as its
@@ -322,13 +322,13 @@ TEST_CASE("Fourier space: projection onto a space with more or fewer modes "
   for (const int target_harmonics : {1, 2, 4}) {
     CAPTURE(target_harmonics);
     const auto target_space = MakeFourierSpace(geometry, target_harmonics);
-    pcms::detail::ProjectionOptions options;
+    pcms::ProjectionOptions options;
     // the source times the target: trigonometric degree up to the two
     // harmonics
-    options.quadrature = pcms::CreateGaussQuadrature(
+    options.integration = pcms::CreateGaussQuadrature(
       geometry, source_harmonics + target_harmonics);
     auto target = target_space->CreateFunction<Real>();
-    pcms::detail::CreateProjection(source_space, target_space, options)
+    pcms::CreateProjection(source_space, target_space, options)
       ->Apply(source, target);
     const auto values = target.GetDOFHolderDataHost().GetValues();
     REQUIRE(values.extent(0) == 2 * target_harmonics + 1);
@@ -342,8 +342,7 @@ TEST_CASE("Fourier space: projection onto a space with more or fewer modes "
   // the assembled method needs the evaluation matrix, which this evaluator
   // does not provide
   const auto target_space = MakeFourierSpace(geometry, 2);
-  pcms::detail::ProjectionOptions assembled;
-  assembled.solve.method = pcms::detail::LinearSolveOptions::Method::Assembled;
-  CHECK_THROWS(
-    pcms::detail::CreateProjection(source_space, target_space, assembled));
+  pcms::ProjectionOptions assembled;
+  assembled.mass.solve.method = pcms::LinearSolveOptions::Method::Assembled;
+  CHECK_THROWS(pcms::CreateProjection(source_space, target_space, assembled));
 }

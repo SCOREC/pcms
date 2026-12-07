@@ -118,8 +118,8 @@ def test_moment_error_needs_one_coordinate_system():
         pcms.moment_error(cartesian, rz)
 
 
-@pytest.mark.skipif(not hasattr(pcms, "create_conservative_projection"),
-                    reason="needs OMEGA_H_MESHFIELDS")
+@pytest.mark.skipif(not hasattr(pcms, "create_intersection_quadrature"),
+                    reason="needs OMEGA_H")
 def test_conservative_projection_preserves_moments(world):
     def mesh(n):
         return omega_h.build_box(
@@ -135,8 +135,8 @@ def test_conservative_projection_preserves_moments(world):
     source = _function(source_space,
                        lambda x: 1.0 + x[:, 0] ** 2 - 2 * x[:, 0] * x[:, 1])
     target = target_space.create_function()
-    pcms.create_conservative_projection(source_space, target_space).apply(
-        source, target)
+    pcms.create_projection(source_space, target_space,
+                           integration=pcms.Intersection()).apply(source, target)
     assert pcms.moment_error(source, target) < 1e-12
     assert pcms.moment_error(source, target, pcms.Moments(2),
                              pcms.MomentMonomials.Exact) > 1e-6

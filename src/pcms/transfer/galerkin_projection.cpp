@@ -1,6 +1,11 @@
 #include "pcms/transfer/galerkin_projection.hpp"
+#include "pcms/configuration.hpp"
 #include "pcms/field/detail/field_ops.hpp"
+#ifdef PCMS_ENABLE_OMEGA_H
+#include "pcms/transfer/omega_h_intersection_quadrature.hpp"
+#endif
 #include <algorithm>
+#include <type_traits>
 
 namespace pcms::transfer
 {
@@ -8,21 +13,74 @@ namespace pcms::transfer
 namespace
 {
 
-Quadrature MakeQuadrature(const PointEvaluatorFactory& source,
-                          const FunctionSpace& target_space,
-                          const pcms::detail::ProjectionOptions& options)
+// the quadrature of `integration` on the target's geometry; Gauss order -1:
+// the target's own rule if it has the degree of the product of the source and
+// the target, else the Gauss rule of that degree
+Quadrature MakeQuadrature(const Integration& integration,
+                          const PointEvaluatorFactory& source,
+                          const FunctionSpace& target)
 {
-  if (options.quadrature) {
-    return *options.quadrature;
-  }
+  const auto& geometry = target.GetGeometry();
   const int s = source.ReproducedPolynomialDegree();
-  const int t = target_space.ReproducedPolynomialDegree();
+  const int t = target.ReproducedPolynomialDegree();
   const int degree = s < 0 || t < 0 ? 2 : std::max(2, s + t);
-  const auto& natural = target_space.GetQuadrature();
-  if (natural.degree >= degree) {
-    return natural;
+  return std::visit(
+    [&](const auto& rule) -> Quadrature {
+      using Rule = std::decay_t<decltype(rule)>;
+      if constexpr (std::is_same_v<Rule, Gauss>) {
+        if (rule.order >= 0) {
+          return CreateGaussQuadrature(geometry, rule.order);
+        }
+        const auto& natural = target.GetQuadrature();
+        return natural.degree >= degree
+                 ? natural
+                 : CreateGaussQuadrature(geometry, degree);
+      } else if constexpr (std::is_same_v<Rule, MonteCarlo>) {
+        return CreateMonteCarloQuadrature(geometry, rule.samples_per_cell,
+                                          rule.seed);
+      } else if constexpr (std::is_same_v<Rule, Intersection>) {
+#ifdef PCMS_ENABLE_OMEGA_H
+        return omega_h::CreateIntersectionQuadrature(source.GetGeometry(),
+                                                     geometry, degree);
+#else
+        throw pcms_error("CreateProjection: the Intersection integration "
+                         "needs PCMS_ENABLE_OMEGA_H");
+#endif
+      } else {
+        return rule;
+      }
+    },
+    integration);
+}
+
+// whether `a` and `b` give the same quadrature
+bool SameRule(const Integration& a, const Integration& b)
+{
+  return a.index() == b.index() &&
+         std::visit(
+           [&](const auto& rule) {
+             using Rule = std::decay_t<decltype(rule)>;
+             if constexpr (std::is_same_v<Rule, Quadrature>) {
+               return rule.points == std::get<Quadrature>(b).points;
+             } else {
+               return rule == std::get<Rule>(b);
+             }
+           },
+           a);
+}
+
+// the quadrature of the mass matrix: the right-hand side's for the same rule
+std::optional<Quadrature> MassQuadrature(const ProjectionOptions& options,
+                                         const Quadrature& right_hand_side,
+                                         const FunctionSpace& target)
+{
+  if (!options.mass.integration) {
+    return std::nullopt;
   }
-  return CreateGaussQuadrature(target_space.GetGeometry(), degree);
+  if (SameRule(*options.mass.integration, options.integration)) {
+    return right_hand_side;
+  }
+  return MakeQuadrature(*options.mass.integration, target, target);
 }
 
 } // namespace
@@ -30,37 +88,55 @@ Quadrature MakeQuadrature(const PointEvaluatorFactory& source,
 GalerkinProjection::GalerkinProjection(
   std::shared_ptr<const PointEvaluatorFactory> source,
   std::shared_ptr<const FunctionSpace> target_space,
-  pcms::detail::ProjectionOptions options)
-  : target_space_(std::move(target_space)),
-    right_hand_side_(target_space_, source,
-                     detail::FormOptions{.quadrature = MakeQuadrature(
-                                           *source, *target_space_, options)}),
-    mass_(target_space_),
-    functional_(target_space_->CreateFunction<Real>()),
-    coefficients_(target_space_->CreateFunction<Real>()),
-    correction_(target_space_->CreateFunction<Real>())
+  const ProjectionOptions& options)
+  : TransferOperator<Real>(source, target_space),
+    right_hand_side_(
+      target_space, source,
+      detail::FormOptions{.quadrature = MakeQuadrature(options.integration,
+                                                       *source, *target_space),
+                          .policy = options.policy}),
+    mass_(target_space,
+          detail::FormOptions{
+            .quadrature = MassQuadrature(
+              options, right_hand_side_.GetQuadrature(), *target_space)}),
+    functional_(target_space->CreateFunction<Real>()),
+    coefficients_(target_space->CreateFunction<Real>()),
+    correction_(target_space->CreateFunction<Real>())
 {
-  detail::RequireCoefficientOperations(target_space_, "GalerkinProjection");
+  detail::RequireCoefficientOperations(target_space, "GalerkinProjection");
   if (!mass_.TestEvaluator().SupportsTranspose()) {
     throw pcms_error("GalerkinProjection: the target space's evaluator does "
                      "not support the transpose");
   }
-  const FunctionSpace& target = *target_space_;
   solver_ =
-    detail::CreateLinearSolver(mass_, options.mass_matrix_type, options.solve);
-  if (options.control_variate.value_or(right_hand_side_.GetQuadrature().degree <
-                                       0)) {
-    if (target.HasNodalDOFs()) {
-      interpolation_ = std::make_unique<pcms::detail::Interpolator<Real>>(
-        source, target_space_);
-    } else {
-      pcms::detail::ProjectionOptions inner = options;
-      inner.quadrature = target.GetQuadrature();
-      inner.control_variate = false;
-      interpolation_ = std::make_unique<GalerkinProjection>(
-        source, target_space_, std::move(inner));
+    detail::CreateLinearSolver(mass_, options.mass.type, options.mass.solve);
+  if (const auto* given =
+        options.control_variate
+          ? std::get_if<std::shared_ptr<const TransferOperator<Real>>>(
+              &*options.control_variate)
+          : nullptr) {
+    if (*given == nullptr || (*given)->GetSource() != source ||
+        (*given)->GetTargetSpace() != target_space) {
+      throw pcms_error("CreateProjection: the control variate must be an "
+                       "operator from the source onto the target space");
     }
-    control_variate_.emplace(right_hand_side_.WithTrial(target_space_));
+    control_ = *given;
+  } else if (!options.control_variate &&
+             right_hand_side_.GetQuadrature().degree < 0) {
+    if (target_space->HasNodalDOFs()) {
+      control_ = std::make_shared<pcms::detail::Interpolator<Real>>(
+        source, target_space, options.policy);
+    } else {
+      control_ = std::make_shared<GalerkinProjection>(
+        source, target_space,
+        ProjectionOptions{.integration = target_space->GetQuadrature(),
+                          .control_variate = NoControlVariate{},
+                          .mass = options.mass,
+                          .policy = options.policy});
+    }
+  }
+  if (control_ != nullptr) {
+    control_variate_.emplace(right_hand_side_.WithTrial(target_space));
   }
 }
 
@@ -69,7 +145,7 @@ Function<Real>& GalerkinProjection::InBasis(Function<Real>& scratch,
 {
   const auto& current = scratch.GetData().GetValueBasis();
   if (current != basis || current.units != basis.units) {
-    scratch = target_space_->CreateFunction<Real>("", basis);
+    scratch = GetTargetSpace()->CreateFunction<Real>("", basis);
   }
   return scratch;
 }
@@ -77,13 +153,14 @@ Function<Real>& GalerkinProjection::InBasis(Function<Real>& scratch,
 void GalerkinProjection::ApplyImpl(const Field<Real>& source,
                                    Field<Real>& target) const
 {
+  const auto& target_space = *GetTargetSpace();
   if (source.GetLayout().GetNumComponents() !=
-        target_space_->GetLayout()->GetNumComponents() ||
+        target_space.GetLayout()->GetNumComponents() ||
       source.GetData().GetValueType() != target.GetData().GetValueType()) {
     throw pcms_error("GalerkinProjection::Apply: the source and the target "
                      "must have the same value type and number of components");
   }
-  if (&target.GetLayout() != target_space_->GetLayout().get()) {
+  if (&target.GetLayout() != target_space.GetLayout().get()) {
     throw pcms_error("GalerkinProjection::Apply: target field layout mismatch");
   }
   ValueBasis basis =
@@ -92,11 +169,11 @@ void GalerkinProjection::ApplyImpl(const Field<Real>& source,
   auto& functional = InBasis(functional_, basis);
   right_hand_side_.Apply(source, functional);
   if (control_variate_) {
-    // b -= B_VV I u
-    auto& interpolant = InBasis(coefficients_, basis);
+    // b -= B_VV C u
+    auto& control = InBasis(coefficients_, basis);
     auto& correction = InBasis(correction_, basis);
-    interpolation_->Apply(source, interpolant);
-    control_variate_->Apply(interpolant, correction);
+    control_->Apply(source, control);
+    control_variate_->Apply(control, correction);
     pcms::detail::LinearSum(Real(-1), correction, Real(1), functional,
                             functional);
   }
@@ -109,7 +186,7 @@ void GalerkinProjection::ApplyImpl(const Field<Real>& source,
 bool GalerkinProjection::SupportsTranspose() const noexcept
 {
   return right_hand_side_.TrialEvaluator().SupportsTranspose() &&
-         (interpolation_ == nullptr || interpolation_->SupportsTranspose());
+         (control_ == nullptr || control_->SupportsTranspose());
 }
 
 void GalerkinProjection::ApplyTransposeImpl(const Field<Real>& source,
@@ -120,7 +197,7 @@ void GalerkinProjection::ApplyTransposeImpl(const Field<Real>& source,
     throw pcms_error("GalerkinProjection::ApplyTranspose: needs a source "
                      "evaluator and a control variate with the transpose");
   }
-  if (&source.GetLayout() != target_space_->GetLayout().get()) {
+  if (&source.GetLayout() != GetTargetSpace()->GetLayout().get()) {
     throw pcms_error("GalerkinProjection::ApplyTranspose: the source must be "
                      "a field of the target space's layout");
   }
@@ -130,12 +207,12 @@ void GalerkinProjection::ApplyTransposeImpl(const Field<Real>& source,
   solver_->Solve(source, z);
   right_hand_side_.ApplyTranspose(z, target, beta);
   if (control_variate_) {
-    // + I^T (v - B_VV z)
+    // + C^T (v - B_VV z)
     auto& residual = InBasis(functional_, basis);
     auto& correction = InBasis(correction_, basis);
     control_variate_->Apply(z, correction);
     pcms::detail::LinearSum(Real(1), source, Real(-1), correction, residual);
-    pcms::detail::ApplyTranspose(*interpolation_, residual, target, Real(1));
+    pcms::detail::ApplyTranspose(*control_, residual, target, Real(1));
   }
 }
 

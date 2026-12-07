@@ -13,7 +13,7 @@
 #include <cmath>
 #include <numbers>
 #include "pcms/field/point_rows.hpp"
-#include <pcms/transfer/detail/projection.hpp>
+#include <pcms/transfer/projection.hpp>
 
 namespace
 {
@@ -444,11 +444,11 @@ TEST_CASE("Galerkin projection into a uniform grid keeps the integral",
     for (const auto mass :
          {pcms::MassMatrixType::Consistent, pcms::MassMatrixType::Lumped}) {
       CAPTURE(order, static_cast<int>(mass));
-      pcms::detail::ProjectionOptions options;
-      options.mass_matrix_type = mass;
-      options.solve.relative_tolerance = 1e-14;
+      pcms::ProjectionOptions options;
+      options.mass.type = mass;
+      options.mass.solve.relative_tolerance = 1e-14;
       auto target = target_space->CreateFunction<Real>("n");
-      pcms::detail::CreateProjection(source_space, target_space, options)
+      pcms::CreateProjection(source_space, target_space, options)
         ->Apply(source, target);
       CHECK(integral.Apply(target) == Catch::Approx(expected).epsilon(1e-12));
     }
@@ -483,12 +483,12 @@ TEST_CASE("BOUT++-like embedded grid with a given metric: quadrature and "
   for (const auto mass :
        {pcms::MassMatrixType::Consistent, pcms::MassMatrixType::Lumped}) {
     CAPTURE(static_cast<int>(mass));
-    pcms::detail::ProjectionOptions options;
-    options.mass_matrix_type = mass;
-    options.solve.relative_tolerance = 1e-14;
-    options.quadrature = quadrature;
+    pcms::ProjectionOptions options;
+    options.mass.type = mass;
+    options.mass.solve.relative_tolerance = 1e-14;
+    options.integration = quadrature;
     auto target = fine.fields->CreateFunction<Real>("P");
-    pcms::detail::CreateProjection(coarse.fields, fine.fields, options)
+    pcms::CreateProjection(coarse.fields, fine.fields, options)
       ->Apply(source, target);
     CHECK(pcms::L2Integral(fine.fields).Apply(target) ==
           Catch::Approx(expected).epsilon(1e-12));

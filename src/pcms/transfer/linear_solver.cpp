@@ -174,7 +174,7 @@ void CgSolver::Solve(const Field<Real>& functional, Field<Real>& solution) const
 
 std::unique_ptr<LinearSolver> CreateLinearSolver(
   const BilinearForm& form, MassMatrixType type,
-  const pcms::detail::LinearSolveOptions& options)
+  const pcms::LinearSolveOptions& options)
 {
   if (!form.IsSquare()) {
     throw pcms_error("CreateLinearSolver: the form is not square");
@@ -183,8 +183,8 @@ std::unique_ptr<LinearSolver> CreateLinearSolver(
   if (type == MassMatrixType::Lumped) {
     return std::make_unique<LumpedSolver>(form);
   }
-  if (options.method == pcms::detail::LinearSolveOptions::Method::Assembled ||
-      (options.method == pcms::detail::LinearSolveOptions::Method::Automatic &&
+  if (options.method == pcms::LinearSolveOptions::Method::Assembled ||
+      (options.method == pcms::LinearSolveOptions::Method::Automatic &&
        CanAssemble(form))) {
 #ifdef PCMS_ENABLE_PETSC
     return CreatePetscSolver(form, options);

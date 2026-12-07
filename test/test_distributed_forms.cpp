@@ -10,6 +10,7 @@
 #include "pcms/field/detail/field_ops.hpp"
 #include "pcms/field/function_spaces.hpp"
 #include "pcms/transfer/forms.hpp"
+#include "pcms/transfer/interpolator.hpp"
 #include "pcms/transfer/linear_solver.hpp"
 #include "pcms/transfer/l2_inner_product.hpp"
 #include "pcms/transfer/projection.hpp"
@@ -20,7 +21,6 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include <pcms/transfer/detail/projection.hpp>
 
 using pcms::GO;
 using pcms::LO;
@@ -380,8 +380,9 @@ void RunProjectionCases(Omega_h::Library& library, int dim, bool ghosted)
       CheckProjection(*pcms::CreateProjection(space, space), space, space, true,
                       Name(ghosted, dim, what + " onto itself"));
       CheckProjection(
-        *pcms::detail::CreateProjection(space, space,
-                                        {.control_variate = true}),
+        *pcms::CreateProjection(
+          space, space,
+          {.control_variate = pcms::CreateInterpolator<Real>(space, space)}),
         space, space, true,
         Name(ghosted, dim, what + " onto itself, control variate"));
       CheckL2Integrals(space, Lagrange(serial_geometry, order, nc),
@@ -396,7 +397,9 @@ void RunProjectionCases(Omega_h::Library& library, int dim, bool ghosted)
       CheckProjection(*pcms::CreateProjection(p1, target), p1, target,
                       order == 1, Name(ghosted, dim, what));
       CheckProjection(
-        *pcms::detail::CreateProjection(p1, target, {.control_variate = true}),
+        *pcms::CreateProjection(
+          p1, target,
+          {.control_variate = pcms::CreateInterpolator<Real>(p1, target)}),
         p1, target, order == 1, Name(ghosted, dim, what + ", control variate"));
     }
   }

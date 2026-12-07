@@ -7,6 +7,7 @@
 #include "pcms/field/point_evaluator.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
 #include "pcms/field/preserve.hpp"
+#include "pcms/field/value_array.hpp"
 #include "pcms/geometry/quadrature.hpp"
 #include "pcms/utility/types.hpp"
 #include <Kokkos_Core.hpp>
@@ -82,18 +83,32 @@ template <typename F>
   return L2NormDifference(u, detail::AnalyticLike(fn, u));
 }
 
-/// @return the differences of the moments of the source and the target,
-///        [monomial * components + component]: the integrals of each
-///        component of u times each monomial of `moments`, the source's by
-///        its space's quadrature and the target's by its own. Interpolated
-///        monomials of a degree the target space does not reproduce are
-///        evaluated at the source's quadrature points, which must lie in the
-///        target's geometry. Collective over the ranks of each geometry.
+/// @brief Differences of the moments of two functions.
+struct MomentResidualValues
+{
+  /// [monomial][component], in the value basis of the functions
+  ValueArray<Real, HostMemorySpace> residuals;
+  /// [monomial][coordinate]: the exponent of each coordinate in each monomial
+  Kokkos::View<int**, HostMemorySpace> exponents;
+  /// the monomials are of (x - centre) / scale
+  std::vector<Real> centre;
+  Real scale = 1;
+};
+
+/// @return the differences of the moments of the source and the target: the
+///         integrals of each component of u times each monomial of
+///         `moments`, the source's by its space's quadrature and the target's
+///         by its own. The monomials are of (x - centre) / scale, with the
+///         centroid of the target's domain and its RMS distance from it.
+///         Interpolated monomials of a degree the target space does not
+///         reproduce are evaluated at the source's quadrature points, which
+///         must lie in the target's geometry. Collective over the ranks of
+///         each geometry.
 /// @throws pcms_error if the coordinate systems, the numbers of components or
 ///         the value bases of the source and the target differ,
 ///         `moments.degree` is below -1, a space has no quadrature, or
 ///         interpolated monomials do not interpolate into the target space
-[[nodiscard]] std::vector<Real> MomentResiduals(
+[[nodiscard]] MomentResidualValues MomentResiduals(
   const Function<Real>& source, const Function<Real>& target,
   const Moments& moments = {},
   MomentMonomials monomials = MomentMonomials::Interpolated);

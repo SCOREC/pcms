@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -59,7 +60,7 @@ Real SumOfWeights(const Quadrature& quadrature)
 // coordinates, [monomial][coordinate] in graded order, and their degrees
 struct Monomials
 {
-  Kokkos::View<int**, DeviceMemorySpace> exponents;
+  Kokkos::View<int**, HostMemorySpace> exponents;
   std::vector<int> degrees;
 };
 
@@ -89,23 +90,24 @@ Monomials CreateMonomials(int dimension, int degree)
     AppendExponents(d, 0, exponent, exponents);
     monomials.degrees.resize(exponents.size(), d);
   }
-  monomials.exponents = Kokkos::View<int**, DeviceMemorySpace>(
+  monomials.exponents = Kokkos::View<int**, HostMemorySpace>(
     "pcms_monomial_exponents", exponents.size(), dimension);
-  auto host = Kokkos::create_mirror_view(monomials.exponents);
   for (std::size_t k = 0; k < exponents.size(); ++k) {
     for (int d = 0; d < dimension; ++d) {
-      host(k, d) = exponents[k][d];
+      monomials.exponents(k, d) = exponents[k][d];
     }
   }
-  Kokkos::deep_copy(monomials.exponents, host);
   return monomials;
 }
 
-// v(c) = monomial c at x, or monomial `monomial` in every component if it
-// is not -1
+// v(c) = monomial c of (x - centre) / scale, or monomial `monomial` in every
+// component if it is not -1. With one component per monomial, one analytic
+// function evaluates every monomial at once.
 struct MonomialValues
 {
-  Kokkos::View<const int**, DeviceMemorySpace> exponents;
+  Kokkos::View<const int**, Kokkos::LayoutRight, DeviceMemorySpace> exponents;
+  Kokkos::Array<Real, 3> centre{};
+  Real scale = 1;
   int monomial = -1;
 
   KOKKOS_FUNCTION void operator()(const AnalyticPoint& x,
@@ -115,8 +117,9 @@ struct MonomialValues
       const int k = monomial < 0 ? static_cast<int>(c) : monomial;
       Real m = 1;
       for (std::size_t d = 0; d < exponents.extent(1); ++d) {
+        const Real xi = (x(d) - centre[d]) / scale;
         for (int e = 0; e < exponents(k, d); ++e) {
-          m *= x(d);
+          m *= xi;
         }
       }
       v(c) = m;
@@ -124,30 +127,50 @@ struct MonomialValues
   }
 };
 
-// the integrals of u(c) g(j) by the form's quadrature, [j * components + c],
-// over the ranks of its geometry
-std::vector<Real> Integrals(const transfer::detail::BilinearForm& form,
-                            Rank2View<const Real, DeviceMemorySpace> u,
-                            Rank2View<const Real, DeviceMemorySpace> g)
+// sums over the points p of w(p) u(p, c) g(p, j) at [j * components + c], or,
+// `diagonal`, of w(p) u(p, c) g(p, c) at [c]
+struct WeightedProducts
 {
-  const auto& quadrature = form.GetQuadrature();
-  const auto weights = quadrature.weights;
-  std::vector<Real> integrals;
-  integrals.reserve(static_cast<std::size_t>(g.extent(1)) * u.extent(1));
-  for (std::size_t j = 0; j < g.extent(1); ++j) {
-    for (std::size_t c = 0; c < u.extent(1); ++c) {
-      Real sum = 0;
-      Kokkos::parallel_reduce(
-        "pcms::MomentResiduals",
-        Kokkos::RangePolicy<DeviceMemorySpace::execution_space>(
-          0, weights.extent(0)),
-        KOKKOS_LAMBDA(const std::size_t p, Real& partial) {
-          partial += weights(p) * u(p, c) * g(p, j);
-        },
-        sum);
-      integrals.push_back(sum);
+  using value_type = Real[];
+  using size_type = std::size_t;
+
+  size_type value_count;
+  Kokkos::View<const Real*, DeviceMemorySpace> weights;
+  Rank2View<const Real, DeviceMemorySpace> u;
+  Rank2View<const Real, DeviceMemorySpace> g;
+  bool diagonal;
+
+  KOKKOS_FUNCTION void operator()(std::size_t p, value_type sums) const
+  {
+    const LO nc = u.extent(1);
+    for (LO j = 0; j < (diagonal ? 1 : g.extent(1)); ++j) {
+      for (LO c = 0; c < nc; ++c) {
+        sums[j * nc + c] += weights(p) * u(p, c) * g(p, diagonal ? c : j);
+      }
     }
   }
+};
+
+// the integrals of u(c) g(j) by the form's quadrature, [j * components + c],
+// or of u(c) g(c), [c], if `diagonal`, over the ranks of its geometry
+std::vector<Real> Integrals(const transfer::detail::BilinearForm& form,
+                            Rank2View<const Real, DeviceMemorySpace> u,
+                            Rank2View<const Real, DeviceMemorySpace> g,
+                            bool diagonal = false)
+{
+  const auto& quadrature = form.GetQuadrature();
+  const auto columns = static_cast<std::size_t>(diagonal ? 1 : g.extent(1));
+  const WeightedProducts products{columns *
+                                    static_cast<std::size_t>(u.extent(1)),
+                                  quadrature.weights, u, g, diagonal};
+  std::vector<Real> integrals(products.value_count);
+  Kokkos::parallel_reduce(
+    "pcms::MomentResiduals",
+    Kokkos::RangePolicy<DeviceMemorySpace::execution_space>(
+      0, quadrature.weights.extent(0)),
+    products,
+    Kokkos::View<Real*, HostMemorySpace, Kokkos::MemoryUnmanaged>(
+      integrals.data(), integrals.size()));
   pcms::detail::SumOverRanks(*quadrature.points->GetGeometry(), integrals);
   return integrals;
 }
@@ -158,6 +181,9 @@ class L2Integral::Form : public transfer::detail::BilinearForm
 {
 public:
   using BilinearForm::BilinearForm;
+
+  // Measure(), computed on first use (not thread-safe)
+  mutable std::optional<Real> measure;
 };
 
 L2Integral::L2Integral(std::shared_ptr<const FunctionSpace> space,
@@ -220,7 +246,10 @@ Real L2NormDifference(const Function<Real>& u, const Function<Real>& v)
 
 Real L2Integral::Measure() const
 {
-  return SumOfWeights(form_->GetQuadrature());
+  if (!form_->measure) {
+    form_->measure = SumOfWeights(form_->GetQuadrature());
+  }
+  return *form_->measure;
 }
 
 Real L2Integral::RMS(const Field<Real>& u, const Field<Real>& v) const
@@ -228,10 +257,10 @@ Real L2Integral::RMS(const Field<Real>& u, const Field<Real>& v) const
   return Distance(u, v) / std::sqrt(Measure());
 }
 
-std::vector<Real> MomentResiduals(const Function<Real>& source,
-                                  const Function<Real>& target,
-                                  const Moments& moments,
-                                  MomentMonomials monomials)
+MomentResidualValues MomentResiduals(const Function<Real>& source,
+                                     const Function<Real>& target,
+                                     const Moments& moments,
+                                     MomentMonomials monomials)
 {
   const auto& system = target.GetSpace().GetCoordinateSystem();
   if (!pcms::detail::SameCoordinateSystem(
@@ -251,8 +280,7 @@ std::vector<Real> MomentResiduals(const Function<Real>& source,
   const int reproduced = target.GetSpace().ReproducedPolynomialDegree();
   const int degree =
     moments.degree >= 0 ? moments.degree : std::max(reproduced, 0);
-  const auto set = CreateMonomials(system->Dimension(), degree);
-  const int count = static_cast<int>(set.degrees.size());
+  const int dim = system->Dimension();
 
   const transfer::detail::BilinearForm source_form(source.GetSpacePtr());
   const transfer::detail::BilinearForm target_form(target.GetSpacePtr());
@@ -263,21 +291,55 @@ std::vector<Real> MomentResiduals(const Function<Real>& source,
                      "the same value basis");
   }
 
-  // the monomials themselves, which interpolate to themselves up to the
-  // reproduced degree
-  const auto exact = CreateAnalyticFunction<Real>(
-    MonomialValues{set.exponents}, system, ValueBasis::Scalar(), count);
-  const auto source_exact = source_form.WithTrial(exact.GetSpacePtr());
-  const auto target_exact = target_form.WithTrial(exact.GetSpacePtr());
-  auto residuals = Integrals(source_form, u.GetValues(),
-                             source_exact.EvaluateTrial(exact).GetValues());
-  const auto target_moments = Integrals(
-    target_form, t.GetValues(), target_exact.EvaluateTrial(exact).GetValues());
-  for (std::size_t i = 0; i < residuals.size(); ++i) {
-    residuals[i] -= target_moments[i];
+  // the centroid of the target's domain and its RMS radius, from the
+  // integrals of 1, x_d and x_d^2
+  const auto linear = Kokkos::create_mirror_view_and_copy(
+    DeviceMemorySpace{}, CreateMonomials(dim, 1).exponents);
+  const auto position = CreateAnalyticFunction<Real>(
+    MonomialValues{linear}, system, ValueBasis::Scalar(), dim + 1);
+  const auto target_position = target_form.WithTrial(position.GetSpacePtr());
+  const auto x = target_position.EvaluateTrial(position).GetValues();
+  const auto sums = Integrals(target_form, x, x);
+  const auto n = static_cast<std::size_t>(dim) + 1;
+  MonomialValues all{{}, {}, 0.0};
+  std::vector<Real> centre(static_cast<std::size_t>(dim));
+  for (std::size_t d = 0; d < centre.size(); ++d) {
+    centre[d] = sums[d + 1] / sums[0];
+    all.centre[d] = centre[d];
+    all.scale += sums[(d + 1) * n + d + 1] / sums[0] - centre[d] * centre[d];
+  }
+  all.scale = all.scale > 0 ? std::sqrt(all.scale) : 1.0;
+
+  const auto set = CreateMonomials(dim, degree);
+  const auto count = static_cast<int>(set.degrees.size());
+  all.exponents =
+    Kokkos::create_mirror_view_and_copy(DeviceMemorySpace{}, set.exponents);
+  MomentResidualValues out{ValueArray<Real, HostMemorySpace>(
+                             u.GetBasis(), static_cast<std::size_t>(count),
+                             static_cast<std::size_t>(components)),
+                           set.exponents, centre, all.scale};
+  const auto residuals = out.residuals.GetValues();
+
+  // every monomial itself, which interpolates to itself up to the reproduced
+  // degree
+  const auto exact =
+    CreateAnalyticFunction<Real>(all, system, ValueBasis::Scalar(), count);
+  const auto s = Integrals(source_form, u.GetValues(),
+                           source_form.WithTrial(exact.GetSpacePtr())
+                             .EvaluateTrial(exact)
+                             .GetValues());
+  const auto r = Integrals(target_form, t.GetValues(),
+                           target_form.WithTrial(exact.GetSpacePtr())
+                             .EvaluateTrial(exact)
+                             .GetValues());
+  for (int k = 0; k < count; ++k) {
+    for (int c = 0; c < components; ++c) {
+      const auto i = static_cast<std::size_t>(k) * components + c;
+      residuals(k, c) = s[i] - r[i];
+    }
   }
   if (monomials == MomentMonomials::Exact || degree <= reproduced) {
-    return residuals;
+    return out;
   }
 
   // the others interpolated in the target space, in every component
@@ -286,7 +348,7 @@ std::vector<Real> MomentResiduals(const Function<Real>& source,
   auto interpolated = target.GetSpace().CreateFunction<Real>();
   const auto space =
     CreateAnalyticSpace(system, ValueBasis::Scalar(), components);
-  auto m = space->CreateFunction(MonomialValues{set.exponents, 0});
+  auto m = space->CreateFunction(all);
   const auto interpolate =
     CreateInterpolator<Real>(space, target.GetSpacePtr());
   for (int k = 0; k < count; ++k) {
@@ -295,27 +357,29 @@ std::vector<Real> MomentResiduals(const Function<Real>& source,
     }
     AnalyticFunctor<MonomialValues>(m).monomial = k;
     interpolate->Apply(m, interpolated);
-    const auto s =
+    const auto sk =
       Integrals(source_form, u.GetValues(),
-                source_on_target.EvaluateTrial(interpolated).GetValues());
-    const auto r =
+                source_on_target.EvaluateTrial(interpolated).GetValues(), true);
+    const auto rk =
       Integrals(target_form, t.GetValues(),
-                target_on_target.EvaluateTrial(interpolated).GetValues());
-    // component c against component c of the interpolated monomial
+                target_on_target.EvaluateTrial(interpolated).GetValues(), true);
     for (int c = 0; c < components; ++c) {
-      residuals[k * components + c] =
-        s[c * components + c] - r[c * components + c];
+      residuals(k, c) = sk[c] - rk[c];
     }
   }
-  return residuals;
+  return out;
 }
 
 Real MomentError(const Function<Real>& source, const Function<Real>& target,
                  const Moments& moments, MomentMonomials monomials)
 {
+  const auto result = MomentResiduals(source, target, moments, monomials);
+  const auto residuals = result.residuals.GetValues();
   Real sum = 0;
-  for (const Real d : MomentResiduals(source, target, moments, monomials)) {
-    sum += d * d;
+  for (LO k = 0; k < residuals.extent(0); ++k) {
+    for (LO c = 0; c < residuals.extent(1); ++c) {
+      sum += residuals(k, c) * residuals(k, c);
+    }
   }
   return std::sqrt(sum);
 }

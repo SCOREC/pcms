@@ -76,19 +76,22 @@ def test_moment_error():
     u = _function(space, lambda x: 1.0 + x[:, 0] - x[:, 1])
     shifted = _function(other, lambda x: c + 1.0 + x[:, 0] - x[:, 1])
     assert pcms.moment_error(u, u) == 0.0
-    # the moments of c against 1, x and y on the unit square
+    # the moments of c against 1, X = (x - 1/2) / s and Y on the unit square,
+    # s^2 = 1/6 the mean of |x - (1/2, 1/2)|^2
     assert pcms.moment_error(u, shifted, pcms.Moments(0)) == pytest.approx(
         c, rel=1e-13)
     # Q1 reproduces degree 1, the default
-    assert pcms.moment_error(u, shifted) == pytest.approx(c * math.sqrt(1.5),
-                                                          rel=1e-13)
+    assert pcms.moment_error(u, shifted) == pytest.approx(c, rel=1e-13)
     residuals = pcms.moment_residuals(u, shifted)
-    assert residuals == pytest.approx([-c, -c / 2, -c / 2], rel=1e-13)
-    # x^2 and y^2 are interpolated on the target grid
+    assert residuals.residuals.get_values()[:, 0] == pytest.approx(
+        [-c, 0, 0], abs=1e-13)
+    assert residuals.exponents.tolist() == [[0, 0], [1, 0], [0, 1]]
+    assert residuals.centre == pytest.approx([0.5, 0.5], rel=1e-13)
+    assert residuals.scale == pytest.approx(1 / math.sqrt(6), rel=1e-13)
+    # X^2 and Y^2 (integrals 1/2) are interpolated on the target grid
     exact = pcms.moment_error(u, shifted, pcms.Moments(2),
                               pcms.MomentMonomials.Exact)
-    assert exact == pytest.approx(
-        c * math.sqrt(1.5 + 2.0 / 9.0 + 1.0 / 16.0), rel=1e-13)
+    assert exact == pytest.approx(c * math.sqrt(1.5), rel=1e-13)
     assert pcms.moment_error(u, shifted, pcms.Moments(2)) > exact
     with pytest.raises(RuntimeError):
         pcms.moment_error(u, shifted, pcms.Moments(-2))
@@ -99,7 +102,7 @@ def test_moment_error_of_vector_fields():
     c = 0.5
     w = _function(space, lambda x: x)
     shifted = _function(space, lambda x: x + [c, -c])
-    assert pcms.moment_error(w, shifted) == pytest.approx(c * math.sqrt(3.0),
+    assert pcms.moment_error(w, shifted) == pytest.approx(c * math.sqrt(2.0),
                                                           rel=1e-13)
     scalar = _function(_p1(_grid_geometry()), lambda x: x[:, 0])
     with pytest.raises(RuntimeError):

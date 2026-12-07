@@ -308,46 +308,62 @@ TEST_CASE("MomentError compares the moments of two functions",
   using pcms::MomentMonomials;
   using pcms::Moments;
   CHECK(pcms::MomentError(u, u) == 0.0);
-  // the moments of c against 1, x and y on the unit square; P1 reproduces
+  // the monomials of X = (x - 1/2) / s and Y, s^2 = 1/6 the mean of
+  // |x - (1/2, 1/2)|^2 on the unit square; c against 1, X and Y: P1 reproduces
   // degree 1, the default
   CHECK(pcms::MomentError(u, shifted, Moments{0}) == Approx(c).epsilon(1e-13));
-  CHECK(pcms::MomentError(u, shifted) ==
-        Approx(c * std::sqrt(1.5)).epsilon(1e-13));
+  CHECK(pcms::MomentError(u, shifted) == Approx(c).epsilon(1e-13));
   const auto residuals = pcms::MomentResiduals(u, shifted);
-  REQUIRE(residuals.size() == 3);
-  CHECK(residuals[0] == Approx(-c).epsilon(1e-13));
-  CHECK(residuals[1] == Approx(-c / 2).epsilon(1e-13));
-  // and against x^2, x y and y^2
+  const auto r = residuals.residuals.GetValues();
+  REQUIRE(r.extent(0) == 3);
+  REQUIRE(r.extent(1) == 1);
+  CHECK(r(0, 0) == Approx(-c).epsilon(1e-13));
+  CHECK(std::abs(r(1, 0)) < 1e-13);
+  CHECK(residuals.exponents(1, 0) == 1);
+  CHECK(residuals.exponents(1, 1) == 0);
+  CHECK(residuals.centre[0] == Approx(0.5).epsilon(1e-13));
+  CHECK(residuals.centre[1] == Approx(0.5).epsilon(1e-13));
+  CHECK(residuals.scale == Approx(1 / std::sqrt(6.0)).epsilon(1e-13));
+  // and against X^2 (integral 1/2), X Y (0) and Y^2 (1/2)
   CHECK(pcms::MomentError(u, shifted, Moments{2}, MomentMonomials::Exact) ==
-        Approx(c * std::sqrt(1.5 + 2.0 / 9.0 + 1.0 / 16.0)).epsilon(1e-13));
+        Approx(c * std::sqrt(1.5)).epsilon(1e-13));
   CHECK_THROWS_AS(pcms::MomentError(u, shifted, Moments{-2}), pcms::pcms_error);
 
   SECTION("interpolated monomials are those of the target space")
   {
-    // c against the P1 interpolants of x^2, x y and y^2
+    // c against the P1 interpolants of X^2, X Y and Y^2
+    const pcms::Real s = std::sqrt(6.0);
     auto m = space->CreateFunction<pcms::Real>();
-    pcms::Real expected = 1.5;
-    pcms::Interpolate(
-      pcms::test::AnalyticLike(
-        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) * x(0); }, m),
-      m);
+    pcms::Real expected = 1;
+    pcms::Interpolate(pcms::test::AnalyticLike(
+                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                          return s * s * (x(0) - 0.5) * (x(0) - 0.5);
+                        },
+                        m),
+                      m);
     expected += std::pow(pcms::test::Integral(m), 2);
-    pcms::Interpolate(
-      pcms::test::AnalyticLike(
-        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) * x(1); }, m),
-      m);
+    pcms::Interpolate(pcms::test::AnalyticLike(
+                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                          return s * s * (x(0) - 0.5) * (x(1) - 0.5);
+                        },
+                        m),
+                      m);
     expected += std::pow(pcms::test::Integral(m), 2);
-    pcms::Interpolate(
-      pcms::test::AnalyticLike(
-        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(1) * x(1); }, m),
-      m);
+    pcms::Interpolate(pcms::test::AnalyticLike(
+                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                          return s * s * (x(1) - 0.5) * (x(1) - 0.5);
+                        },
+                        m),
+                      m);
     expected += std::pow(pcms::test::Integral(m), 2);
     const pcms::Real interpolated = pcms::MomentError(u, shifted, Moments{2});
     CHECK(interpolated == Approx(c * std::sqrt(expected)).epsilon(1e-13));
     CHECK(std::abs(interpolated - pcms::MomentError(u, shifted, Moments{2},
                                                     MomentMonomials::Exact)) >
           1e-3);
-    CHECK(pcms::MomentResiduals(u, shifted, Moments{3}).size() == 10);
+    CHECK(pcms::MomentResiduals(u, shifted, Moments{3})
+            .residuals.GetValues()
+            .extent(0) == 10);
   }
 
   SECTION("a conservative projection preserves the moments of its space")
@@ -395,7 +411,7 @@ TEST_CASE("MomentError compares the moments of two functions",
                         w_shifted),
                       w_shifted);
     CHECK(pcms::MomentError(w, w_shifted) ==
-          Approx(c * std::sqrt(3.0)).epsilon(1e-13));
+          Approx(c * std::sqrt(2.0)).epsilon(1e-13));
     // each component differs by c in magnitude, as u and shifted do
     CHECK(pcms::MomentError(w, w_shifted, Moments{2}) ==
           Approx(std::sqrt(2.0) * pcms::MomentError(u, shifted, Moments{2}))

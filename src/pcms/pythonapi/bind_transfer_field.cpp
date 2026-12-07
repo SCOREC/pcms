@@ -268,12 +268,31 @@ void bind_transfer_field_module(py::module& m)
            "a constraint on a transfer into it preserves")
     .value("Exact", MomentMonomials::Exact, "The monomials themselves");
 
+  py::class_<MomentResidualValues>(
+    m, "MomentResidualValues", "Differences of the moments of two functions")
+    .def_property_readonly(
+      "residuals",
+      [](const MomentResidualValues& self) {
+        return PyValueView{self.residuals.GetBasis(),
+                           ToNumpy(self.residuals.GetValues())};
+      },
+      "[monomial][component], in the value basis of the functions")
+    .def_property_readonly(
+      "exponents",
+      [](const MomentResidualValues& self) {
+        return ToNumpy(MakeConstRank2View(self.exponents));
+      },
+      "[monomial][coordinate]: the exponent of each coordinate in each "
+      "monomial")
+    .def_readonly("centre", &MomentResidualValues::centre,
+                  "The monomials are of (x - centre) / scale")
+    .def_readonly("scale", &MomentResidualValues::scale);
+
   m.def("moment_residuals", &MomentResiduals, py::arg("source"),
         py::arg("target"), py::arg("moments") = Moments{},
         py::arg("monomials") = MomentMonomials::Interpolated,
-        "The differences of the moments of the source and the target, "
-        "[monomial * components + component], each integral by its space's "
-        "quadrature");
+        "The differences of the moments of the source and the target, each "
+        "integral by its space's quadrature");
   m.def("moment_error", &MomentError, py::arg("source"), py::arg("target"),
         py::arg("moments") = Moments{},
         py::arg("monomials") = MomentMonomials::Interpolated,

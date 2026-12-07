@@ -170,7 +170,7 @@ jobs:
       with:
         repo-name: 'redev-openmpi'
         repo-path: 'SCOREC/redev'
-        repo-ref: '1e4c876f786b420f060695ba2c1079447e975b69'
+        repo-ref: '7331d7c3b7c1dde913339778b8301cf87d3a84aa'
         cache: true
         options: '-DCMAKE_CXX_COMPILER=`which mpicxx`
                   -DMPIEXEC_EXECUTABLE=`which mpirun`

@@ -266,7 +266,8 @@ void check_reductions(const std::shared_ptr<const pcms::FunctionSpace>& space,
           "L2Integral::Inner is not the sum over the ranks");
   require(std::fabs(integral.Norm(u) - std::sqrt(20.0 / 3.0)) < 1.0e-12,
           "L2Integral::Norm is not the sum over the ranks");
-  require(integral.Distance(u, u) == 0.0, "L2Integral::Distance(u, u) != 0");
+  require(integral.NormDifference(u, u) == 0.0,
+          "L2Integral::NormDifference(u, u) != 0");
   const auto geometry = space->GetGeometry();
   const pcms::L2Integral intersection(
     space, nullptr,

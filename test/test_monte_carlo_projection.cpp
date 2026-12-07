@@ -50,7 +50,7 @@ TEST_CASE("CreateControlVariateProjection: exact for fields in the target "
     source_space, target_space,
     {.samples_per_element = 4, .mass_matrix_type = mass_type});
   projection->Apply(source_field, target_field);
-  CHECK(pcms::L2Distance(
+  CHECK(pcms::L2NormDifference(
           target_field, pcms::test::AnalyticLike(linear, target_field)) < 1e-9);
 }
 
@@ -237,10 +237,10 @@ TEST_CASE("CreateControlVariateProjection from a mapped space maps the "
        pcms::CreateMonteCarloQuadrature(target_space->GetGeometry(), 4),
      .control_variate = true});
   projection->Apply(source_field, target_field);
-  CHECK(pcms::L2Distance(target_field,
-                         pcms::test::AnalyticLike(
-                           KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                             return 3.0 * x(1) - x(0) + 0.25;
-                           },
-                           target_field)) < 1e-9);
+  CHECK(pcms::L2NormDifference(target_field,
+                               pcms::test::AnalyticLike(
+                                 KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                                   return 3.0 * x(1) - x(0) + 0.25;
+                                 },
+                                 target_field)) < 1e-9);
 }

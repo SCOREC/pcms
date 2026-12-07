@@ -107,7 +107,7 @@ TEST_CASE("OmegaHConservativeProjection (3D): same-mesh reference tet is "
       source);
     projection->Apply(source, target);
     REQUIRE(
-      pcms::L2Distance(
+      pcms::L2NormDifference(
         target, pcms::test::AnalyticLike(
                   KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; },
                   target)) < 1e-12);
@@ -121,11 +121,11 @@ TEST_CASE("OmegaHConservativeProjection (3D): same-mesh reference tet is "
                         source),
                       source);
     projection->Apply(source, target);
-    REQUIRE(
-      pcms::L2Distance(target, pcms::test::AnalyticLike(
-                                 KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                                   return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
-                                 },
-                                 target)) < 1e-12);
+    REQUIRE(pcms::L2NormDifference(
+              target, pcms::test::AnalyticLike(
+                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                          return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+                        },
+                        target)) < 1e-12);
   }
 }

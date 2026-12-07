@@ -256,7 +256,7 @@ TEST_CASE("An analytic function projects onto Omega_h Lagrange spaces")
   const auto f = AnalyticLike(Linears{}, g);
   pcms::Project(f, g);
   if (order == 1) {
-    CHECK(pcms::L2Distance(g, f) < 1e-10);
+    CHECK(pcms::L2NormDifference(g, f) < 1e-10);
   } else {
     CheckLinearAtHolders(g, 1e-10);
   }

@@ -42,7 +42,8 @@ public:
   [[nodiscard]] Real Inner(const Field<Real>& u, const Field<Real>& v) const;
 
   /// @return sqrt of the integral of |u - v|^2, from the pointwise difference
-  [[nodiscard]] Real Distance(const Field<Real>& u, const Field<Real>& v) const;
+  [[nodiscard]] Real NormDifference(const Field<Real>& u,
+                                    const Field<Real>& v) const;
 
   /// @return sqrt of the integral of |u|^2
   [[nodiscard]] Real Norm(const Field<Real>& u) const;
@@ -52,10 +53,12 @@ private:
   std::unique_ptr<const Form> form_;
 };
 
-/// @return L2Integral(u's space, v's space).Distance(u, v). A convenience for
-///         a one-off distance: build the L2Integral once for repeated use.
+/// @return L2Integral(u's space, v's space).NormDifference(u, v). A
+///         convenience for a one-off norm: build the L2Integral once for
+///         repeated use.
 /// @throws pcms_error as L2Integral
-[[nodiscard]] Real L2Distance(const Function<Real>& u, const Function<Real>& v);
+[[nodiscard]] Real L2NormDifference(const Function<Real>& u,
+                                    const Function<Real>& v);
 
 } // namespace pcms
 

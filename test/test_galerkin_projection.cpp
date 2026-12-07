@@ -363,7 +363,7 @@ TEST_CASE("CreateProjection with a reference-rule quadrature reproduces fields "
     pcms::detail::CreateProjection(source_space, target_space, options);
   projection->Apply(source, target);
   // a constant is in both spaces: the projection is the constant
-  CHECK(pcms::L2Distance(target, pcms::test::AnalyticLike(two, target)) <
+  CHECK(pcms::L2NormDifference(target, pcms::test::AnalyticLike(two, target)) <
         1e-10);
 }
 
@@ -399,8 +399,8 @@ TEST_CASE("CreateProjection projects several components at once",
   auto projection = pcms::detail::CreateProjection(
     source_space, target_space, {.control_variate = control_variate});
   projection->Apply(source, target);
-  CHECK(pcms::L2Distance(target, pcms::test::AnalyticLike(linear, target)) <
-        1e-10);
+  CHECK(pcms::L2NormDifference(
+          target, pcms::test::AnalyticLike(linear, target)) < 1e-10);
 }
 
 TEST_CASE("CreateProjection from a mapped space writes the target's "
@@ -440,14 +440,15 @@ TEST_CASE("CreateProjection from a mapped space writes the target's "
     pcms::CreateMappedSpace(source_space, pcms::CreateCartesianToCylindrical()),
     target_space, options);
   projection->Apply(source, target);
-  CHECK(pcms::L2Distance(target, pcms::test::AnalyticLike(
-                                   KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
-                                                 const pcms::AnalyticValue& v) {
-                                     v(0) = x(0);
-                                     v(1) = x(1);
-                                     v(2) = 0;
-                                   },
-                                   target)) < 1e-10);
+  CHECK(pcms::L2NormDifference(target,
+                               pcms::test::AnalyticLike(
+                                 KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                                               const pcms::AnalyticValue& v) {
+                                   v(0) = x(0);
+                                   v(1) = x(1);
+                                   v(2) = 0;
+                                 },
+                                 target)) < 1e-10);
   auto functional = source_space->CreateFunction<pcms::Real>("f", vector);
   CHECK_NOTHROW(projection->ApplyTranspose(target, functional));
 }

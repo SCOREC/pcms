@@ -38,7 +38,8 @@ TEST_CASE("L2Integral is exact for polynomials of the space",
   CHECK(product.Inner(u, v) == Approx(7.0 / 12.0).epsilon(1e-13));
   CHECK(product.Inner(u, u) == Approx(1.0 / 3.0).epsilon(1e-13));
   // |x - (x + y)|^2 = y^2
-  CHECK(product.Distance(u, v) == Approx(std::sqrt(1.0 / 3.0)).epsilon(1e-13));
+  CHECK(product.NormDifference(u, v) ==
+        Approx(std::sqrt(1.0 / 3.0)).epsilon(1e-13));
   const pcms::L2Integral integral(space);
   CHECK(integral.Apply(v) == Approx(1.0).epsilon(1e-13));
   CHECK(integral.Norm(u) == Approx(std::sqrt(1.0 / 3.0)).epsilon(1e-13));
@@ -61,7 +62,7 @@ TEST_CASE("L2Integral pairs a function with a source on another mesh",
   pcms::Interpolate(pcms::test::AnalyticLike(linear, u), u);
   pcms::Interpolate(pcms::test::AnalyticLike(linear, v), v);
   const pcms::L2Integral product(coarse_space, fine_space);
-  CHECK(product.Distance(u, v) < 1e-14);
+  CHECK(product.NormDifference(u, v) < 1e-14);
   CHECK(product.Inner(u, v) == Approx(2.0 / 3.0).epsilon(1e-13)); // E[f^2]
   // a given quadrature must be on u's geometry
   CHECK_THROWS_AS(
@@ -70,8 +71,9 @@ TEST_CASE("L2Integral pairs a function with a source on another mesh",
     pcms::pcms_error);
 }
 
-TEST_CASE("L2Integral::Distance of nearly equal fields keeps its accuracy",
-          "[l2][quadrature]")
+TEST_CASE(
+  "L2Integral::NormDifference of nearly equal fields keeps its accuracy",
+  "[l2][quadrature]")
 {
   Omega_h::Library lib;
   auto mesh = pcms::test::BuildSquareMesh(lib, 3);
@@ -92,7 +94,7 @@ TEST_CASE("L2Integral::Distance of nearly equal fields keeps its accuracy",
                     v);
   const pcms::L2Integral product(space, space);
   const double exact = epsilon * std::sqrt(1.0 / 3.0);
-  CHECK(product.Distance(u, v) == Approx(exact).epsilon(1e-6));
+  CHECK(product.NormDifference(u, v) == Approx(exact).epsilon(1e-6));
   // the expansion would not: |u|^2 - 2 u.v + |v|^2 is a difference of numbers
   // near 1e8 with a result near 1e-13
   const double expanded =

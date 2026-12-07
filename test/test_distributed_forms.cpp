@@ -342,7 +342,8 @@ void CheckL2Integrals(const Space& space, const Space& serial,
   check(integral.Norm(u), serial_integral.Norm(serial_u), "Norm");
   check(integral.Inner(u, u), serial_integral.Inner(serial_u, serial_u),
         "Inner");
-  check(integral.Distance(u, zero), serial_integral.Norm(serial_u), "Distance");
+  check(integral.NormDifference(u, zero), serial_integral.Norm(serial_u),
+        "Distance");
 }
 
 void RunProjectionCases(Omega_h::Library& library, int dim, bool ghosted)

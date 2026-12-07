@@ -1,6 +1,6 @@
 """
 Tests for create_analytic_space, create_analytic_function and the one-shot
-interpolate, project and l2_distance.
+interpolate, project and l2_norm_difference.
 """
 
 import numpy as np
@@ -147,13 +147,13 @@ def test_create_function_needs_a_callable_on_an_analytic_space():
         space.create_function(lambda x: x[:, 0])
 
 
-def test_project_and_l2_distance():
+def test_project_and_l2_norm_difference():
     space = _grid_space()
     f = pcms.create_analytic_function(lambda x: 1 + x[:, 0] - 2 * x[:, 1],
                                       space.get_coordinate_system())
     g = space.create_function("g")
     pcms.project(f, g)
-    assert pcms.l2_distance(g, f) < 1e-10
+    assert pcms.l2_norm_difference(g, f) < 1e-10
     zero = space.create_function("zero")
     # the integral of (1 + x - 2y)^2 on [-1, 1] x [0.5, 1.5]
-    assert pcms.l2_distance(zero, f) == pytest.approx(np.sqrt(10 / 3))
+    assert pcms.l2_norm_difference(zero, f) == pytest.approx(np.sqrt(10 / 3))

@@ -52,7 +52,7 @@ TEST_CASE("OmegaHConservativeProjection (3D tets) reproduces constant and "
     projection->Apply(source, target);
 
     REQUIRE(
-      pcms::L2Distance(
+      pcms::L2NormDifference(
         target, pcms::test::AnalyticLike(
                   KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; },
                   target)) < 1e-9);
@@ -71,12 +71,12 @@ TEST_CASE("OmegaHConservativeProjection (3D tets) reproduces constant and "
 
     projection->Apply(source, target);
 
-    REQUIRE(
-      pcms::L2Distance(target, pcms::test::AnalyticLike(
-                                 KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                                   return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
-                                 },
-                                 target)) < 1e-8);
+    REQUIRE(pcms::L2NormDifference(
+              target, pcms::test::AnalyticLike(
+                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                          return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+                        },
+                        target)) < 1e-8);
     REQUIRE(pcms::test::Integral(target) ==
             Catch::Approx(pcms::test::Integral(source)).margin(1e-8));
   }
@@ -231,12 +231,12 @@ TEST_CASE("CreateControlVariateProjection (3D tets) is exact for target-space "
     source_space, target_space, {.samples_per_element = 8, .seed = 12345});
   projection->Apply(source, target);
 
-  REQUIRE(
-    pcms::L2Distance(target, pcms::test::AnalyticLike(
-                               KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                                 return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
-                               },
-                               target)) < 1e-8);
+  REQUIRE(pcms::L2NormDifference(
+            target, pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+                      },
+                      target)) < 1e-8);
   REQUIRE(pcms::test::Integral(target) ==
           Catch::Approx(pcms::test::Integral(source)).margin(1e-8));
 }

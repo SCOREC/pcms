@@ -73,7 +73,7 @@ TEST_CASE("OmegaHConservativeProjection reproduces constant and linear fields",
     projection->Apply(source, target);
 
     REQUIRE(
-      pcms::L2Distance(
+      pcms::L2NormDifference(
         target, pcms::test::AnalyticLike(
                   KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; },
                   target)) < 1e-10);
@@ -91,12 +91,12 @@ TEST_CASE("OmegaHConservativeProjection reproduces constant and linear fields",
 
     projection->Apply(source, target);
 
-    REQUIRE(
-      pcms::L2Distance(target, pcms::test::AnalyticLike(
-                                 KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                                   return x(0) + x(1);
-                                 },
-                                 target)) < 1e-9);
+    REQUIRE(pcms::L2NormDifference(
+              target, pcms::test::AnalyticLike(
+                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                          return x(0) + x(1);
+                        },
+                        target)) < 1e-9);
     REQUIRE(pcms::test::Integral(target) ==
             Catch::Approx(pcms::test::Integral(source)).margin(1e-9));
   }
@@ -181,7 +181,7 @@ TEST_CASE("OmegaHConservativeProjection with lumped mass reproduces constants, "
     projection->Apply(source, target);
 
     REQUIRE(
-      pcms::L2Distance(
+      pcms::L2NormDifference(
         target, pcms::test::AnalyticLike(
                   KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; },
                   target)) < 1e-10);
@@ -207,12 +207,12 @@ TEST_CASE("OmegaHConservativeProjection with lumped mass reproduces constants, "
     // solver tolerance. A consistent mass matrix reproduces the field to
     // 1e-9 (see the exact-reproduction test above), so a large error here
     // proves the lumped path was actually taken.
-    CHECK(
-      pcms::L2Distance(target, pcms::test::AnalyticLike(
-                                 KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                                   return x(0) + x(1);
-                                 },
-                                 target)) > 1e-3);
+    CHECK(pcms::L2NormDifference(target,
+                                 pcms::test::AnalyticLike(
+                                   KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                                     return x(0) + x(1);
+                                   },
+                                   target)) > 1e-3);
 
     pcms::test::RequireBoundedBy(target, source);
   }
@@ -338,7 +338,7 @@ TEST_CASE("OmegaHConservativeProjection P0 source to P1 target",
     projection->Apply(source, target);
 
     REQUIRE(
-      pcms::L2Distance(
+      pcms::L2NormDifference(
         target, pcms::test::AnalyticLike(
                   KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; },
                   target)) < 1e-10);
@@ -396,7 +396,7 @@ TEST_CASE("OmegaHConservativeProjection P1 source to P0 target",
     projection->Apply(source, target);
 
     REQUIRE(
-      pcms::L2Distance(
+      pcms::L2NormDifference(
         target, pcms::test::AnalyticLike(
                   KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; },
                   target)) < 1e-10);

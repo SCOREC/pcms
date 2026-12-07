@@ -229,8 +229,8 @@ void bind_transfer_field_module(py::module& m)
     ".apply(source, target). For repeated transfers, create the projection "
     "once.");
 
-  m.def("l2_distance", &L2Distance, py::arg("u"), py::arg("v"),
-        "The L2 distance of u and v on the quadrature of u's space");
+  m.def("l2_norm_difference", &L2NormDifference, py::arg("u"), py::arg("v"),
+        "The L2 norm of u - v on the quadrature of u's space");
 
 #ifdef PCMS_ENABLE_OMEGA_H
 

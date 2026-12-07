@@ -19,6 +19,9 @@ add_subdirectory(fields/coordinate-systems)
 add_subdirectory(transfer/vector-fields)
 if(TARGET Omega_h::omega_h)
   add_subdirectory(fields/mesh-fields)
+  if(TARGET pcms::coupler)
+    add_subdirectory(coupling/client-server)
+  endif()
 endif()
 
 # In-tree only: uses PCMS's mpi_test.

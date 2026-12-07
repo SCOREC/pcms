@@ -7,6 +7,8 @@ message("TESTING ON SYSTEM WITH ${HOST_NPROC} CPU Cores")
 set(rendezvous 1)
 set(notRendezvous 0)
 
+find_package(Catch2 3)
+
 # coupling tests need the coupler (redev/ADIOS2)
 if(PCMS_ENABLE_OMEGA_H AND TARGET pcms::coupler)
   add_exe(test_ohClassPtn)
@@ -50,14 +52,19 @@ if(PCMS_ENABLE_OMEGA_H AND TARGET pcms::coupler)
   add_exe(test_distributed_coupling)
   add_exe(test_distributed_evaluation)
   target_link_libraries(test_distributed_evaluation pcms::transfer)
-  add_exe(test_distributed_forms)
-  target_link_libraries(test_distributed_forms pcms::transfer)
+  if(Catch2_FOUND)
+    # test_distributed_forms uses field_test_utils.hpp
+    add_exe(test_distributed_forms)
+    target_link_libraries(test_distributed_forms pcms::transfer Catch2::Catch2)
+  endif()
   if(PCMS_ENABLE_OMEGA_H_MESHFIELDS)
     # distributed_test_utils.hpp includes the (private) MeshFields field data
     foreach(t test_distributed_layout test_distributed_field
               test_distributed_coupling test_distributed_evaluation
               test_distributed_forms)
-      target_link_libraries(${t} meshfields::meshfields)
+      if(TARGET ${t})
+        target_link_libraries(${t} meshfields::meshfields)
+      endif()
     endforeach()
   endif()
   if(HOST_NPROC GREATER_EQUAL 2)
@@ -72,11 +79,11 @@ if(PCMS_ENABLE_OMEGA_H AND TARGET pcms::coupler)
     mpi_test(test_distributed_evaluation_4p 4
              $<TARGET_FILE:test_distributed_evaluation>)
   endif()
-  if(HOST_NPROC GREATER_EQUAL 2)
+  if(TARGET test_distributed_forms AND HOST_NPROC GREATER_EQUAL 2)
     mpi_test(test_distributed_forms_2p 2
              $<TARGET_FILE:test_distributed_forms>)
   endif()
-  if(HOST_NPROC GREATER_EQUAL 4)
+  if(TARGET test_distributed_forms AND HOST_NPROC GREATER_EQUAL 4)
     mpi_test(test_distributed_forms_4p 4
              $<TARGET_FILE:test_distributed_forms>)
   endif()
@@ -502,7 +509,6 @@ if(TARGET pcms::coupler)
   endif()
 endif()
 # unit tests
-find_package(Catch2 3)
 if(Catch2_FOUND)
   message(
     STATUS "Found Catch2: ${Catch2_DIR} (found version ${Catch2_VERSION})")

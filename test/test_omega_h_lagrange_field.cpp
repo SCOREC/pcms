@@ -205,11 +205,12 @@ TEST_CASE("OmegaHLagrangeField order-1: linear function evaluation")
   auto factory = pcms::CreateLagrangeSpace(geometry, 1, 1);
   auto field = factory->CreateFunction<Real>();
 
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    field);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      field),
+                    field);
   pcms::test::CheckEvaluation(
     factory, field, pcms::test::StandardEvalCoords2D(),
     OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
@@ -225,11 +226,12 @@ TEST_CASE("MeshFieldsAdapter order-1: linear function evaluation (shared util)")
   auto factory = pcms::CreateLagrangeSpace(geometry, 1, 1);
   auto field = factory->CreateFunction<Real>();
 
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    field);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      field),
+                    field);
   pcms::test::CheckEvaluation(
     factory, field, pcms::test::StandardEvalCoords2D(),
     OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
@@ -243,11 +245,12 @@ TEST_CASE("OmegaHLagrangeField order-1: out-of-bounds FILL mode")
   auto factory = pcms::CreateLagrangeSpace(geometry, 1, 1);
   auto field = factory->CreateFunction<Real>();
 
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    field);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      field),
+                    field);
 
   Real fill_value = -999.0;
   auto outside = pcms::test::StandardOutsideCoords2D();
@@ -348,11 +351,12 @@ TEST_CASE("OmegaHLagrangeField: field valid after layout destruction")
       pcms::CreateGeometry(mesh, pcms::detail::DeferredCartesian());
     auto factory = pcms::CreateLagrangeSpace(geometry, 1, 1);
     auto function = factory->CreateFunction<Real>();
-    pcms::test::Interpolate(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-        return pcms::test::linear_f(x(0), x(1));
-      },
-      function);
+    pcms::Interpolate(pcms::test::AnalyticLike(
+                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                          return pcms::test::linear_f(x(0), x(1));
+                        },
+                        function),
+                      function);
     field.emplace(std::move(function));
   } // factory goes out of scope; field keeps layout alive
 

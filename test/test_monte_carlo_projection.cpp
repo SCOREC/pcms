@@ -39,7 +39,8 @@ TEST_CASE("CreateControlVariateProjection: exact for fields in the target "
   {
     return 3.0 * x(0) - x(1) + 0.25;
   };
-  pcms::test::Interpolate(linear, source_field);
+  pcms::Interpolate(pcms::test::AnalyticLike(linear, source_field),
+                    source_field);
 
   const auto mass_type =
     GENERATE(pcms::MassMatrixType::Consistent, pcms::MassMatrixType::Lumped);
@@ -49,7 +50,8 @@ TEST_CASE("CreateControlVariateProjection: exact for fields in the target "
     source_space, target_space,
     {.samples_per_element = 4, .mass_matrix_type = mass_type});
   projection->Apply(source_field, target_field);
-  CHECK(pcms::test::L2Error(target_field, linear) < 1e-9);
+  CHECK(pcms::L2Distance(
+          target_field, pcms::test::AnalyticLike(linear, target_field)) < 1e-9);
 }
 
 TEST_CASE("CreateControlVariateProjection: reduces error vs plain Monte Carlo",
@@ -66,11 +68,12 @@ TEST_CASE("CreateControlVariateProjection: reduces error vs plain Monte Carlo",
   auto target_space = pcms::test::MakeP1Space(target_mesh);
 
   auto source_field = source_space->CreateFunction<pcms::Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return x(0) * x(0) + x(0) * x(1) + 0.5 * x(1) * x(1);
-    },
-    source_field);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return x(0) * x(0) + x(0) * x(1) + 0.5 * x(1) * x(1);
+                      },
+                      source_field),
+                    source_field);
 
   // Reference: exact mesh-intersection quadrature projection.
   auto reference_field = target_space->CreateFunction<pcms::Real>();
@@ -112,9 +115,12 @@ TEST_CASE("CreateProjection: a Monte Carlo quadrature uses the control variate "
   auto source_space = pcms::test::MakeP1Space(source_mesh);
   auto target_space = pcms::test::MakeP1Space(target_mesh);
   auto source = source_space->CreateFunction<pcms::Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) * x(0) + x(1); },
-    source);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return x(0) * x(0) + x(1);
+                      },
+                      source),
+                    source);
   const int samples_per_element = 16;
   const uint64_t seed = 7;
 
@@ -148,11 +154,12 @@ TEST_CASE(
   auto target_space = pcms::test::MakeP1Space(target_mesh);
 
   auto source = source_space->CreateFunction<pcms::Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return x(0) * x(0) + x(1) * x(1) + x(2) * x(2);
-    },
-    source);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return x(0) * x(0) + x(1) * x(1) + x(2) * x(2);
+                      },
+                      source),
+                    source);
 
   auto reference = target_space->CreateFunction<pcms::Real>();
   auto ref_proj =
@@ -213,11 +220,12 @@ TEST_CASE("CreateControlVariateProjection from a mapped space maps the "
 
   auto source_field = source_space->CreateFunction<pcms::Real>();
   auto target_field = target_space->CreateFunction<pcms::Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return 3.0 * x(0) - x(1) + 0.25;
-    },
-    source_field);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return 3.0 * x(0) - x(1) + 0.25;
+                      },
+                      source_field),
+                    source_field);
 
   auto projection = pcms::detail::CreateProjection(
     pcms::CreateMappedSpace(source_space,
@@ -229,8 +237,10 @@ TEST_CASE("CreateControlVariateProjection from a mapped space maps the "
        pcms::CreateMonteCarloQuadrature(target_space->GetGeometry(), 4),
      .control_variate = true});
   projection->Apply(source_field, target_field);
-  CHECK(pcms::test::L2Error(
-          target_field, KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-            return 3.0 * x(1) - x(0) + 0.25;
-          }) < 1e-9);
+  CHECK(pcms::L2Distance(target_field,
+                         pcms::test::AnalyticLike(
+                           KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                             return 3.0 * x(1) - x(0) + 0.25;
+                           },
+                           target_field)) < 1e-9);
 }

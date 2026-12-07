@@ -160,7 +160,7 @@ template <typename F>
 pcms::Function<Real> InParameters(const EmbeddedFixture& f, const F& fn)
 {
   auto on_grid = f.parameters->CreateFunction<Real>("f");
-  pcms::test::Interpolate(fn, on_grid);
+  pcms::Interpolate(pcms::test::AnalyticLike(fn, on_grid), on_grid);
   auto field = f.space->CreateFunction<Real>("f");
   pcms::CreateCopy<Real>(f.parameters, f.space)->Apply(on_grid, field);
   return field;
@@ -286,13 +286,14 @@ TEST_CASE("Seen from the parameter system, parameter-system vectors evaluate "
                                  .variance = pcms::values::Vector};
   // e1 of the parameter system
   auto e1 = space->CreateFunction<Real>("e1", natural);
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
-                  const pcms::AnalyticValue& v) {
-      v(0) = 1;
-      v(1) = 0;
-    },
-    e1);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
+                                    const pcms::AnalyticValue& v) {
+                        v(0) = 1;
+                        v(1) = 0;
+                      },
+                      e1),
+                    e1);
   CHECK(evaluator->OutputBasis(e1.GetData().GetValueBasis()) == natural);
   const auto e1_values = pcms::test::EvaluateToHost(*evaluator, e1, natural, 2);
   // the unit R vector: J^-1 (1, 0) in parameter components
@@ -300,13 +301,14 @@ TEST_CASE("Seen from the parameter system, parameter-system vectors evaluate "
     "R", {.system = f.embedded->GetCoordinateSystem(),
           .scaling = pcms::ComponentScaling::Natural,
           .variance = pcms::values::Vector});
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
-                  const pcms::AnalyticValue& v) {
-      v(0) = 1;
-      v(1) = 0;
-    },
-    unit_r);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
+                                    const pcms::AnalyticValue& v) {
+                        v(0) = 1;
+                        v(1) = 0;
+                      },
+                      unit_r),
+                    unit_r);
   CHECK(evaluator->OutputBasis(unit_r.GetData().GetValueBasis()) == natural);
   const auto pulled =
     pcms::test::EvaluateToHost(*evaluator, unit_r, natural, 2);
@@ -350,13 +352,14 @@ TEST_CASE("Physical components in the parameter system take their metric "
     "e1", {.system = xi,
            .scaling = pcms::ComponentScaling::Natural,
            .variance = pcms::values::Vector});
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
-                  const pcms::AnalyticValue& v) {
-      v(0) = 1;
-      v(1) = 0;
-    },
-    e1);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
+                                    const pcms::AnalyticValue& v) {
+                        v(0) = 1;
+                        v(1) = 0;
+                      },
+                      e1),
+                    e1);
   const pcms::ValueBasis physical{.system = xi,
                                   .scaling = pcms::ComponentScaling::Physical,
                                   .variance = pcms::values::Vector};
@@ -614,8 +617,10 @@ std::shared_ptr<const pcms::FunctionSpace> PlaneSpace(const EmbeddedFixture& f)
 pcms::Function<Real> LinearInRZ(const pcms::FunctionSpace& plane)
 {
   auto source = plane.CreateFunction<Real>("f");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + 2 * x(1); },
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + 2 * x(1); },
+      source),
     source);
   return source;
 }
@@ -959,14 +964,15 @@ std::shared_ptr<const pcms::Function<Real>> ConstantMetric(
     std::make_shared<pcms::Function<Real>>(space->CreateFunction<Real>(
       "g", {.scaling = pcms::ComponentScaling::Natural, .variance = variance}));
   const Kokkos::Array<Real, 4> values{g[0], g[1], g[2], g[3]};
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
-                  const pcms::AnalyticValue& v) {
-      for (int k = 0; k < 4; ++k) {
-        v(k) = values[k];
-      }
-    },
-    *metric);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
+                                    const pcms::AnalyticValue& v) {
+                        for (int k = 0; k < 4; ++k) {
+                          v(k) = values[k];
+                        }
+                      },
+                      *metric),
+                    *metric);
   return metric;
 }
 
@@ -1058,14 +1064,18 @@ TEST_CASE("An embedded geometry uses a given volume factor",
       pcms::CreateEmbeddedGeometry(grid, position, std::move(options)),
       scalars);
     auto one = space->CreateFunction<Real>("one");
-    pcms::test::Interpolate(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return 1; }, one);
+    pcms::Interpolate(
+      pcms::test::AnalyticLike(
+        KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return 1; }, one),
+      one);
     return pcms::L2Integral(space).Apply(one);
   };
   auto volume = std::make_shared<pcms::Function<Real>>(
     scalars->CreateFunction<Real>("volume"));
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return 3.5; }, *volume);
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return 3.5; }, *volume),
+    *volume);
   for (const auto& metric : {std::shared_ptr<const pcms::Function<Real>>{},
                              ConstantMetric(grid, InducedMetric(4.0), true)}) {
     CAPTURE(metric != nullptr);
@@ -1079,9 +1089,12 @@ TEST_CASE("An embedded geometry uses a given volume factor",
   // a volume per cell: the mean of 1 + x + 2 y at the 16 cell centers
   auto cells = std::make_shared<pcms::Function<Real>>(
     pcms::CreateLagrangeSpace(grid, 0, 1)->CreateFunction<Real>("volume"));
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return 1 + x(0) + 2 * x(1); },
-    *cells);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return 1 + x(0) + 2 * x(1);
+                      },
+                      *cells),
+                    *cells);
   CHECK_THAT(area({.volume = cells}), WithinAbs(2.5, 1e-12));
   const auto vectors = pcms::CreateLagrangeSpace(grid, 1, 2);
   const auto vector =
@@ -1115,8 +1128,10 @@ TEST_CASE("An embedded surface has the area of its induced metric",
   const auto space =
     pcms::CreateEmbeddedSpace(embedded, pcms::CreateLagrangeSpace(grid, 1, 1));
   auto one = space->CreateFunction<Real>("one");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return 1; }, one);
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return 1; }, one),
+    one);
   // |(1, 0, 0.5) x (0, 1, 0.25)|
   CHECK_THAT(pcms::L2Integral(space).Apply(one),
              WithinRel(std::sqrt(1.3125), 1e-12));
@@ -1126,8 +1141,11 @@ TEST_CASE("An embedded surface has the area of its induced metric",
     pcms::OutOfBoundsPolicy{pcms::OutOfBoundsMode::FILL, -7.0});
   CHECK(bound->MissingPoints().extent(0) == 1);
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + 2 * x(1); }, f);
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + 2 * x(1); },
+      f),
+    f);
   const auto values = pcms::test::EvaluateToHost(
     *space->CreatePointEvaluator<Real>(bound), f, f.GetData().GetValueBasis());
   CHECK_THAT(values(0, 0), WithinAbs(1.5, 1e-10));

@@ -234,14 +234,15 @@ std::shared_ptr<const pcms::Function<Real>> ConstantInverseMetric(
   for (int k = 0; k < 9; ++k) {
     values[k] = GInv[k];
   }
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
-                  const pcms::AnalyticValue& v) {
-      for (int k = 0; k < 9; ++k) {
-        v(k) = values[k];
-      }
-    },
-    *g_inv);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
+                                    const pcms::AnalyticValue& v) {
+                        for (int k = 0; k < 9; ++k) {
+                          v(k) = values[k];
+                        }
+                      },
+                      *g_inv),
+                    *g_inv);
   return g_inv;
 }
 

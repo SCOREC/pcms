@@ -225,10 +225,12 @@ TEST_CASE("BilinearForm: a trial on another mesh, applied, transposed and "
   auto u = trial_space->CreateFunction<pcms::Real>();
   auto v = test_space->CreateFunction<pcms::Real>();
   auto w = test_space->CreateFunction<pcms::Real>();
-  pcms::test::Interpolate(linear, u);
-  pcms::test::Interpolate(linear, w);
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + x(1); }, v);
+  pcms::Interpolate(pcms::test::AnalyticLike(linear, u), u);
+  pcms::Interpolate(pcms::test::AnalyticLike(linear, w), w);
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + x(1); }, v),
+    v);
   // int (x + y) (1 + x - 2 y) over the unit square
   const pcms::Real exact = 5.0 / 12.0;
   const pcms::transfer::detail::BilinearForm form(test_space, trial_space);
@@ -316,11 +318,12 @@ TEST_CASE("CreateLinearSolver: the assembled and matrix-free solves recover "
   const auto space = pcms::test::MakeP1Space(mesh);
   const auto form = MassForm(space);
   auto u = space->CreateFunction<pcms::Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return Kokkos::sin(3 * x(0)) + x(1) * x(1);
-    },
-    u);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return Kokkos::sin(3 * x(0)) + x(1) * x(1);
+                      },
+                      u),
+                    u);
   auto bu = space->CreateFunction<pcms::Real>();
   form.Apply(u, bu);
   const auto u_host = u.GetDOFHolderDataHost().GetValues();
@@ -378,8 +381,10 @@ TEST_CASE("BilinearForm: an evaluate-only space pairs but does not apply",
     pcms::uniform_grid::CreateGeometry(grid, pcms::csys::CreateCartesian(1));
   const auto spline = pcms::CreateSplineSpace(geometry);
   auto f = spline->CreateFunction<pcms::Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) * x(0); }, f);
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) * x(0); }, f),
+    f);
   const pcms::transfer::detail::BilinearForm form(
     spline, pcms::transfer::detail::FormOptions{
               .quadrature = pcms::CreateGaussQuadrature(geometry, 6)});

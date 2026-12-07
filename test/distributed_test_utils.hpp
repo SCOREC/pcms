@@ -191,11 +191,6 @@ KOKKOS_INLINE_FUNCTION Real Linear(const Coordinate& x, int dim, int c)
   return value;
 }
 
-inline Real Linear(const Real* x, int dim, int c)
-{
-  return Linear([x](int d) { return x[d]; }, dim, c);
-}
-
 /// @return a function of `space` interpolating Linear, synchronized
 inline pcms::Function<Real> LinearField(const pcms::FunctionSpace& space)
 {
@@ -207,8 +202,7 @@ inline pcms::Function<Real> LinearField(const pcms::FunctionSpace& space)
     },
     space.GetCoordinateSystem(), {}, space.GetLayout()->GetNumComponents());
   auto field = space.CreateFunction<Real>();
-  pcms::CreateInterpolator(linear.GetSpacePtr(), space.shared_from_this())
-    ->Apply(linear, field);
+  pcms::Interpolate(linear, field);
   return field;
 }
 

@@ -101,25 +101,31 @@ TEST_CASE("OmegaHConservativeProjection (3D): same-mesh reference tet is "
   SECTION("constant field")
   {
     const double c = 2.5;
-    pcms::test::Interpolate(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source);
+    pcms::Interpolate(
+      pcms::test::AnalyticLike(
+        KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source),
+      source);
     projection->Apply(source, target);
-    REQUIRE(pcms::test::L2Error(
-              target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) {
-                return c;
-              }) < 1e-12);
+    REQUIRE(
+      pcms::L2Distance(
+        target, pcms::test::AnalyticLike(
+                  KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; },
+                  target)) < 1e-12);
   }
   SECTION("linear field")
   {
-    pcms::test::Interpolate(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-        return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
-      },
-      source);
+    pcms::Interpolate(pcms::test::AnalyticLike(
+                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                          return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+                        },
+                        source),
+                      source);
     projection->Apply(source, target);
-    REQUIRE(pcms::test::L2Error(
-              target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
-              }) < 1e-12);
+    REQUIRE(
+      pcms::L2Distance(target, pcms::test::AnalyticLike(
+                                 KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                                   return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+                                 },
+                                 target)) < 1e-12);
   }
 }

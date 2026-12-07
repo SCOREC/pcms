@@ -327,29 +327,6 @@ inline std::vector<Real> EvaluateReferenceFunction(const std::vector<Real>& pts,
                            expected_host.data() + expected_host.extent(0));
 }
 
-// Interpolates the analytic function fn (CreateAnalyticFunction) onto
-// `field`, in its basis.
-template <typename F>
-void Interpolate(const F& fn, Function<Real>& field)
-{
-  const auto exact = CreateAnalyticFunction(
-    fn, field.GetSpace().GetCoordinateSystem(), field.GetData().GetValueBasis(),
-    field.GetLayout().GetNumComponents());
-  CreateInterpolator(exact.GetSpacePtr(), field.GetSpacePtr())
-    ->Apply(exact, field);
-}
-
-// The L2 distance of `u` from the analytic function fn
-// (CreateAnalyticFunction), on the quadrature of u's space.
-template <typename F>
-Real L2Error(const Function<Real>& u, const F& fn)
-{
-  const auto exact = CreateAnalyticFunction(
-    fn, u.GetSpace().GetCoordinateSystem(), u.GetData().GetValueBasis(),
-    u.GetLayout().GetNumComponents());
-  return L2Integral(u.GetSpacePtr(), exact.GetSpacePtr()).Distance(u, exact);
-}
-
 // The analytic function fn (CreateAnalyticFunction) with like's coordinate
 // system, value basis and number of components.
 template <typename F>

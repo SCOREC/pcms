@@ -165,11 +165,12 @@ TEST_CASE("PointEvaluator: OmegaH order-1 linear evaluation")
     pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH});
 
   auto field_data = factory->CreateFunction<Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    field_data);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      field_data),
+                    field_data);
 
   auto pts = pcms::test::StandardEvalCoords2D();
   int n = static_cast<int>(pts.size()) / 2;
@@ -199,13 +200,16 @@ TEST_CASE("PointEvaluator: same evaluator reused for two FieldData objects")
   auto field_b = factory->CreateFunction<Real>();
 
   // field_a: linear_f;  field_b: constant 42
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    field_a);
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return Real(42); },
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      field_a),
+                    field_a);
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return Real(42); },
+      field_b),
     field_b);
 
   auto pts = pcms::test::StandardEvalCoords2D();
@@ -237,11 +241,12 @@ TEST_CASE("PointEvaluator: OmegaH order-1 out-of-bounds fill")
     pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH});
 
   auto field_data = factory->CreateFunction<Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    field_data);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      field_data),
+                    field_data);
 
   // Points clearly outside [0,1]^2
   const auto outside_pts = pcms::test::StandardOutsideCoords2D();
@@ -269,11 +274,12 @@ TEST_CASE("PointEvaluator: UniformGrid order-1 linear evaluation")
     1, 1);
 
   auto field_data = factory->CreateFunction<Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    field_data);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      field_data),
+                    field_data);
   auto pts = pcms::test::StandardEvalCoords2D();
   int n = static_cast<int>(pts.size()) / 2;
   auto evaluator = factory->CreatePointEvaluator<Real>(
@@ -296,11 +302,12 @@ TEST_CASE("PointEvaluator: SplineFunctionSpace uniform-grid evaluation")
     grid, pcms::detail::DeferredCartesian()));
 
   auto field_data = factory->CreateFunction<Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    field_data);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      field_data),
+                    field_data);
   auto pts = pcms::test::StandardEvalCoords2D();
   int n = static_cast<int>(pts.size()) / 2;
   auto evaluator = factory->CreatePointEvaluator<Real>(
@@ -331,11 +338,12 @@ TEST_CASE("PointEvaluator: uniform grids report the points they fill")
                                   grid, pcms::detail::DeferredCartesian()),
                                 1, 1);
     auto field = factory->CreateFunction<Real>();
-    pcms::test::Interpolate(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-        return linear(x(0), x(1));
-      },
-      field);
+    pcms::Interpolate(pcms::test::AnalyticLike(
+                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                          return linear(x(0), x(1));
+                        },
+                        field),
+                      field);
     pcms::test::CheckEvaluationWithFill(factory, field, pts, is_inside, linear,
                                         -999.0, 1e-8);
   }
@@ -344,11 +352,12 @@ TEST_CASE("PointEvaluator: uniform grids report the points they fill")
     auto factory = pcms::CreateSplineSpace(pcms::uniform_grid::CreateGeometry(
       grid, pcms::detail::DeferredCartesian()));
     auto field = factory->CreateFunction<Real>();
-    pcms::test::Interpolate(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-        return linear(x(0), x(1));
-      },
-      field);
+    pcms::Interpolate(pcms::test::AnalyticLike(
+                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                          return linear(x(0), x(1));
+                        },
+                        field),
+                      field);
     pcms::test::CheckEvaluationWithFill(factory, field, pts, is_inside, linear,
                                         -999.0, 1e-8);
   }
@@ -487,11 +496,12 @@ TEST_CASE("PointEvaluator: MeshFields order-1 linear evaluation")
     pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::MeshFields});
 
   auto field_data = factory->CreateFunction<Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    field_data);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      field_data),
+                    field_data);
 
   auto pts = pcms::test::StandardEvalCoords2D();
   int n = static_cast<int>(pts.size()) / 2;
@@ -515,11 +525,12 @@ TEST_CASE("PointEvaluator: MeshFields out-of-bounds fill")
     pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::MeshFields});
 
   auto field_data = factory->CreateFunction<Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    field_data);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      field_data),
+                    field_data);
 
   const auto outside_pts = pcms::test::StandardOutsideCoords2D();
   pcms::OutOfBoundsPolicy policy{pcms::OutOfBoundsMode::FILL, -999.0};
@@ -543,13 +554,16 @@ TEST_CASE(
 
   auto field_a = factory->CreateFunction<Real>();
   auto field_b = factory->CreateFunction<Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    field_a);
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return Real(42); },
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      field_a),
+                    field_a);
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return Real(42); },
+      field_b),
     field_b);
 
   auto pts = pcms::test::StandardEvalCoords2D();
@@ -581,12 +595,14 @@ TEST_CASE("PointEvaluator: MeshFields order-1 multi-component (2) evaluation")
   auto layout = factory->GetLayout();
   REQUIRE(layout->GetNumComponents() == 2);
 
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
-      v(0) = x(0) + x(1);
-      v(1) = 2.0 * x(0) - x(1);
-    },
-    field);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                                    const pcms::AnalyticValue& v) {
+                        v(0) = x(0) + x(1);
+                        v(1) = 2.0 * x(0) - x(1);
+                      },
+                      field),
+                    field);
 
   auto pts = pcms::test::StandardEvalCoords2D();
   int n = static_cast<int>(pts.size()) / 2;
@@ -623,13 +639,15 @@ TEST_CASE("PointEvaluator: MeshFields order-1 multi-component (3) evaluation")
   auto layout = factory->GetLayout();
   REQUIRE(layout->GetNumComponents() == 3);
 
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
-      v(0) = x(0);
-      v(1) = x(1);
-      v(2) = x(0) * x(1);
-    },
-    field);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                                    const pcms::AnalyticValue& v) {
+                        v(0) = x(0);
+                        v(1) = x(1);
+                        v(2) = x(0) * x(1);
+                      },
+                      field),
+                    field);
 
   auto pts = pcms::test::StandardEvalCoords2D();
   int n = static_cast<int>(pts.size()) / 2;

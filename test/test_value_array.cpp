@@ -41,14 +41,15 @@ pcms::Function<Real> ETheta(const pcms::FunctionSpace& space)
 {
   auto e_theta =
     space.CreateFunction<Real>("e_theta", ValueBasis::PhysicalVector());
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
-                  const pcms::AnalyticValue& v) {
-      v(0) = 0.0;
-      v(1) = 1.0;
-      v(2) = 0.0;
-    },
-    e_theta);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
+                                    const pcms::AnalyticValue& v) {
+                        v(0) = 0.0;
+                        v(1) = 1.0;
+                        v(2) = 0.0;
+                      },
+                      e_theta),
+                    e_theta);
   return e_theta;
 }
 

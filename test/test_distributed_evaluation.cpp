@@ -192,7 +192,11 @@ void CheckEvaluate(const pcms::FunctionSpace& space,
   for (LO p = 0; p < evaluator->NumPoints(); ++p) {
     for (int c = 0; c < nc; ++c) {
       const Real expected = distributed_test::Linear(
-        &points[static_cast<std::size_t>(p) * dim], dim, c);
+        [&](int d) {
+          return points[static_cast<std::size_t>(p) * dim +
+                        static_cast<std::size_t>(d)];
+        },
+        dim, c);
       if (std::abs(values(p, c) - expected) > 1e-12) {
         if (wrong == 0) {
           std::fprintf(stderr, "[rank %d] %s: point %d comp %d: %g != %g\n",
@@ -224,15 +228,12 @@ void CheckAnalyticTransfers(const pcms::FunctionSpace& space,
       }
     },
     space.GetCoordinateSystem(), {}, nc);
-  const auto target = space.shared_from_this();
   for (const bool project : {false, true}) {
     auto field = space.CreateFunction<Real>();
     if (project) {
-      pcms::CreateProjection(linear.GetSpacePtr(), target)
-        ->Apply(linear, field);
+      pcms::Project(linear, field);
     } else {
-      pcms::CreateInterpolator(linear.GetSpacePtr(), target)
-        ->Apply(linear, field);
+      pcms::Interpolate(linear, field);
     }
     const auto values = field.GetDOFHolderDataHost().GetValues();
     int wrong = 0;

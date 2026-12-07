@@ -37,11 +37,13 @@ TEST_CASE("MLS repeated evaluation timing", "[mls][timing]")
       pcms::NeighbourhoodOptions{.radius = 0.12, .min_supports = 12}),
     pcms::MLSOptions{.degree = 2});
   auto field = fs->CreateFunction<pcms::Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return Kokkos::sin(3 * x(0)) * Kokkos::cos(2 * x(1)) + x(0) * x(1);
-    },
-    field);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return Kokkos::sin(3 * x(0)) * Kokkos::cos(2 * x(1)) +
+                               x(0) * x(1);
+                      },
+                      field),
+                    field);
   std::mt19937 rng(3);
   std::uniform_real_distribution<double> uniform(0.05, 0.95);
   std::vector<pcms::Real> points(std::size_t{4000} * 2);
@@ -130,13 +132,15 @@ TEST_CASE("MLS evaluator: several components, the same rows for each",
   const auto space = MakeCloudSpace(9, 3, 1);
   const auto scalar_space = MakeCloudSpace(9, 1, 1);
   auto field = space->CreateFunction<pcms::Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
-      v(0) = 1 + x(0) - 2 * x(1);
-      v(1) = 3 * x(0) + x(1);
-      v(2) = -2.0;
-    },
-    field);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                                    const pcms::AnalyticValue& v) {
+                        v(0) = 1 + x(0) - 2 * x(1);
+                        v(1) = 3 * x(0) + x(1);
+                        v(2) = -2.0;
+                      },
+                      field),
+                    field);
   std::mt19937 rng(8);
   std::uniform_real_distribution<double> uniform(0.1, 0.9);
   std::vector<pcms::Real> points(200);
@@ -157,9 +161,12 @@ TEST_CASE("MLS evaluator: several components, the same rows for each",
   }
   // the scalar space's evaluator gives the first component identically
   auto scalar = scalar_space->CreateFunction<pcms::Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return 1 + x(0) - 2 * x(1); },
-    scalar);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return 1 + x(0) - 2 * x(1);
+                      },
+                      scalar),
+                    scalar);
   const auto scalar_evaluator = scalar_space->CreatePointEvaluator<pcms::Real>(
     pcms::test::Bind(*scalar_space->GetGeometry(), points));
   Kokkos::View<pcms::Real**, pcms::DeviceMemorySpace> scalar_out("out", 100, 1);

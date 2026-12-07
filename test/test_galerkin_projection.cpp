@@ -355,7 +355,7 @@ TEST_CASE("CreateProjection with a reference-rule quadrature reproduces fields "
   {
     return 2.0;
   };
-  pcms::test::Interpolate(two, source);
+  pcms::Interpolate(pcms::test::AnalyticLike(two, source), source);
   pcms::detail::ProjectionOptions options;
   options.quadrature =
     pcms::CreateGaussQuadrature(target_space->GetGeometry(), 2);
@@ -363,7 +363,8 @@ TEST_CASE("CreateProjection with a reference-rule quadrature reproduces fields "
     pcms::detail::CreateProjection(source_space, target_space, options);
   projection->Apply(source, target);
   // a constant is in both spaces: the projection is the constant
-  CHECK(pcms::test::L2Error(target, two) < 1e-10);
+  CHECK(pcms::L2Distance(target, pcms::test::AnalyticLike(two, target)) <
+        1e-10);
 }
 
 TEST_CASE("CreateProjection projects several components at once",
@@ -394,11 +395,12 @@ TEST_CASE("CreateProjection projects several components at once",
     v(0) = x(0) + x(1);
     v(1) = 2 * x(0) - x(1) + 0.5;
   };
-  pcms::test::Interpolate(linear, source);
+  pcms::Interpolate(pcms::test::AnalyticLike(linear, source), source);
   auto projection = pcms::detail::CreateProjection(
     source_space, target_space, {.control_variate = control_variate});
   projection->Apply(source, target);
-  CHECK(pcms::test::L2Error(target, linear) < 1e-10);
+  CHECK(pcms::L2Distance(target, pcms::test::AnalyticLike(linear, target)) <
+        1e-10);
 }
 
 TEST_CASE("CreateProjection from a mapped space writes the target's "
@@ -422,13 +424,15 @@ TEST_CASE("CreateProjection from a mapped space writes the target's "
                                 .variance = pcms::values::Vector};
   // R e_R: (x, y, 0)
   auto source = source_space->CreateFunction<pcms::Real>("v", vector);
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
-      v(0) = x(0);
-      v(1) = 0;
-      v(2) = 0;
-    },
-    source);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                                    const pcms::AnalyticValue& v) {
+                        v(0) = x(0);
+                        v(1) = 0;
+                        v(2) = 0;
+                      },
+                      source),
+                    source);
   auto target = target_space->CreateFunction<pcms::Real>("v", vector);
   pcms::detail::ProjectionOptions options;
   options.solve.relative_tolerance = 1e-13;
@@ -436,13 +440,14 @@ TEST_CASE("CreateProjection from a mapped space writes the target's "
     pcms::CreateMappedSpace(source_space, pcms::CreateCartesianToCylindrical()),
     target_space, options);
   projection->Apply(source, target);
-  CHECK(pcms::test::L2Error(
-          target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
-                                const pcms::AnalyticValue& v) {
-            v(0) = x(0);
-            v(1) = x(1);
-            v(2) = 0;
-          }) < 1e-10);
+  CHECK(pcms::L2Distance(target, pcms::test::AnalyticLike(
+                                   KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                                                 const pcms::AnalyticValue& v) {
+                                     v(0) = x(0);
+                                     v(1) = x(1);
+                                     v(2) = 0;
+                                   },
+                                   target)) < 1e-10);
   auto functional = source_space->CreateFunction<pcms::Real>("f", vector);
   CHECK_NOTHROW(projection->ApplyTranspose(target, functional));
 }
@@ -560,11 +565,12 @@ TEST_CASE("projection: both solve methods and the lumped mass",
   const auto source_space = pcms::test::MakeP1Space(source_geometry);
   const auto target_space = pcms::test::MakeP1Space(target_mesh);
   auto source = source_space->CreateFunction<pcms::Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return std::sin(4 * x(0)) * std::cos(3 * x(1));
-    },
-    source);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return std::sin(4 * x(0)) * std::cos(3 * x(1));
+                      },
+                      source),
+                    source);
   const auto project = [&](pcms::detail::ProjectionOptions options) {
     auto target = target_space->CreateFunction<pcms::Real>();
     pcms::detail::CreateProjection(source_space, target_space, options)

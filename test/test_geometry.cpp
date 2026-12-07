@@ -170,11 +170,12 @@ TEST_CASE("One bind serves every space on a geometry")
   REQUIRE(cells->GetGeometry() == geometry);
 
   auto f = scalars->CreateFunction<Real>("f");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    f);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      f),
+                    f);
   const auto pts = pcms::test::StandardEvalCoords2D();
   const auto bound = pcms::test::Bind(*geometry, pts);
   REQUIRE(bound->GetGeometry() == geometry);
@@ -189,13 +190,15 @@ TEST_CASE("One bind serves every space on a geometry")
 
   // the three components of the vector space see the same points
   auto g = vectors->CreateFunction<Real>("g");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
-      for (int c = 0; c < 3; ++c) {
-        v(c) = pcms::test::linear_f(x(0), x(1)) + c;
-      }
-    },
-    g);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                                    const pcms::AnalyticValue& v) {
+                        for (int c = 0; c < 3; ++c) {
+                          v(c) = pcms::test::linear_f(x(0), x(1)) + c;
+                        }
+                      },
+                      g),
+                    g);
   const auto values =
     pcms::test::EvaluateToHost(*vectors->CreatePointEvaluator<Real>(bound), g,
                                g.GetData().GetValueBasis(), 3);
@@ -335,11 +338,12 @@ TEST_CASE("Correct owner hints give the search's bind")
   auto geometry = MakeGeometry(mesh);
   auto space = MakeSpace(geometry, 1, 1);
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    f);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      f),
+                    f);
 
   // the element centroids, with their elements as owners
   const LO nelems = mesh.nelems();
@@ -434,17 +438,19 @@ TEST_CASE("Search options are honoured")
   auto coarse_space = MakeSpace(coarse, 1, 1);
   auto derived_space = MakeSpace(derived, 1, 1);
   auto f = coarse_space->CreateFunction<Real>("f");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    f);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      f),
+                    f);
   auto g = derived_space->CreateFunction<Real>("g");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    g);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      g),
+                    g);
 
   // inside and outside points
   std::vector<Real> pts = pcms::test::StandardEvalCoords2D();
@@ -710,11 +716,12 @@ TEST_CASE("Points the adjacency search cannot start from are missing")
       vertices, pcms::NeighbourhoodOptions{.radius = 0.5, .min_supports = 3}),
     pcms::MLSOptions{.degree = 1});
   auto f = space->CreateFunction<Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    f);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      f),
+                    f);
   const std::vector<Real> pts{0.25, 0.25, 5.5, 5.5};
   auto coords = pcms::test::CreateDeviceCoordinateView(pts, system);
   const auto bound = space->GetGeometry()->Bind(
@@ -1077,17 +1084,19 @@ TEST_CASE("Omega_h evaluators use the entity the search finds",
       return 1.0 + 2.0 * p[0] - 3.0 * p[1] + (dim == 3 ? 0.5 * p[2] : 0.0);
     };
     if (dim == 2) {
-      pcms::test::Interpolate(
-        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-          return 1.0 + 2.0 * x(0) - 3.0 * x(1);
-        },
-        f1);
+      pcms::Interpolate(pcms::test::AnalyticLike(
+                          KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                            return 1.0 + 2.0 * x(0) - 3.0 * x(1);
+                          },
+                          f1),
+                        f1);
     } else {
-      pcms::test::Interpolate(
-        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-          return 1.0 + 2.0 * x(0) - 3.0 * x(1) + 0.5 * x(2);
-        },
-        f1);
+      pcms::Interpolate(pcms::test::AnalyticLike(
+                          KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                            return 1.0 + 2.0 * x(0) - 3.0 * x(1) + 0.5 * x(2);
+                          },
+                          f1),
+                        f1);
     }
     const auto values = EvaluateColdAndWarm(geometry, p1, f1, pts);
     for (LO i = 0; i < n; ++i) {
@@ -1148,16 +1157,18 @@ TEST_CASE("MeshFields values at shared entities equal the Omega_h P1 values",
   {
     return 1.0 + 2.0 * x - 3.0 * y + 0.25 * x * y;
   };
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return quadratic_ish(x(0), x(1));
-    },
-    f_omega_h);
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return quadratic_ish(x(0), x(1));
-    },
-    f_mesh_fields);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return quadratic_ish(x(0), x(1));
+                      },
+                      f_omega_h),
+                    f_omega_h);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return quadratic_ish(x(0), x(1));
+                      },
+                      f_mesh_fields),
+                    f_mesh_fields);
   const auto coords = pcms::test::CreateDeviceCoordinateView(
     pts, geometry->GetCoordinateSystem());
   const auto bound = geometry->Bind(coords.coordinate_view);
@@ -1185,11 +1196,12 @@ TEST_CASE("MeshFields evaluates P2 fields through the geometry's bind")
   auto p2 = CreateLagrangeSpace(
     geometry, 2, 1, LagrangeOptions{.backend = LagrangeBackend::MeshFields});
   auto f2 = p2->CreateFunction<Real>("f2");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return Quadratic(x(0), x(1));
-    },
-    f2);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return Quadratic(x(0), x(1));
+                      },
+                      f2),
+                    f2);
 
   const auto pts = pcms::test::StandardEvalCoords2D();
   const auto bound = pcms::test::Bind(*geometry, pts);

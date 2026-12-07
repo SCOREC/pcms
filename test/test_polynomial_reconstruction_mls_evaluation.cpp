@@ -103,8 +103,10 @@ void CheckPolynomialReproduction(unsigned degree,
                                  .min_supports = degree < 2u ? 8 : 16}),
     pcms::MLSOptions{.degree = degree, .basis = basis});
   auto field = fs->CreateFunction<Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return func(x(0), x(1)); },
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return func(x(0), x(1)); },
+      field),
     field);
 
   auto pts = pcms::test::StandardEvalCoords2D();
@@ -162,14 +164,18 @@ TEST_CASE("PolynomialReconstructionFunctionSpace MLS: same PointEvaluator "
   auto field_a = fs->CreateFunction<Real>();
   auto field_b = fs->CreateFunction<Real>();
 
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return pcms::test::linear_f(x(0), x(1));
-    },
-    field_a);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return pcms::test::linear_f(x(0), x(1));
+                      },
+                      field_a),
+                    field_a);
   const Real cval = 7.0;
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return cval; }, field_b);
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return cval; },
+      field_b),
+    field_b);
 
   auto pts = pcms::test::StandardEvalCoords2D();
   // Create the PointEvaluator once and reuse it for both fields.
@@ -224,8 +230,10 @@ TEST_CASE("PolynomialReconstructionFunctionSpace MLS: default MLSOptions — "
     pcms::point_cloud::CreateGeometry(pcms::CoordinateView<HostMemorySpace>(
       pcms::detail::DeferredCartesian(), coords_view)));
   auto field = fs->CreateFunction<Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return Real(1.0); },
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return Real(1.0); },
+      field),
     field);
 
   auto pts = pcms::test::StandardEvalCoords2D();
@@ -441,11 +449,12 @@ TEST_CASE("PolynomialReconstructionFunctionSpace MLS: 3D point clouds preserve "
   }
 
   auto field = fs->CreateFunction<Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return x(0) + 2.0 * x(1) + 3.0 * x(2);
-    },
-    field);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return x(0) + 2.0 * x(1) + 3.0 * x(2);
+                      },
+                      field),
+                    field);
 
   std::vector<Real> pts{0.5, 0.5, 0.25, 0.5, 0.5, 0.75};
   auto evaluator =

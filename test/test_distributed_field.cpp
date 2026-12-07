@@ -246,7 +246,7 @@ void check_reductions(const std::shared_ptr<const pcms::FunctionSpace>& space,
     },
     space->GetCoordinateSystem());
   auto u = space->CreateFunction<Real>();
-  pcms::CreateInterpolator(exact.GetSpacePtr(), space)->Apply(exact, u);
+  pcms::Interpolate(exact, u);
   Real dot = 0.0;
   for (int i = 0; i <= n; ++i) {
     for (int j = 0; j <= n; ++j) {

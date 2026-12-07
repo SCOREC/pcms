@@ -46,8 +46,10 @@ TEST_CASE("Spline gradients")
 {
   auto space = MakeSplineSpace();
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Cubic(x(0), x(1)); },
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Cubic(x(0), x(1)); },
+      f),
     f);
 
   const std::vector<Real> pts = {0.3, -0.7, 1.1, 0.2, 1.7, 0.9, 0.55, 0.45};
@@ -92,11 +94,15 @@ TEST_CASE("Evaluators reject fields of another function space")
   auto other = MakeSplineSpace();
   auto f = space->CreateFunction<Real>("f");
   auto g = other->CreateFunction<Real>("g");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Cubic(x(0), x(1)); },
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Cubic(x(0), x(1)); },
+      f),
     f);
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Cubic(x(0), x(1)); },
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Cubic(x(0), x(1)); },
+      g),
     g);
 
   const std::vector<Real> pts = {0.3, -0.7, 1.1, 0.2};
@@ -119,8 +125,10 @@ TEST_CASE("Gradients fill the out-of-bounds rows")
 {
   auto space = MakeSplineSpace();
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Cubic(x(0), x(1)); },
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Cubic(x(0), x(1)); },
+      f),
     f);
   const std::vector<Real> pts = {0.5, 0.5, 3.0, 0.0};
   const auto bound = pcms::test::Bind(
@@ -140,8 +148,10 @@ TEST_CASE("Interpolating a field and its gradient")
 {
   std::shared_ptr<const pcms::FunctionSpace> source = MakeSplineSpace();
   auto f = source->CreateFunction<Real>("f");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Cubic(x(0), x(1)); },
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Cubic(x(0), x(1)); },
+      f),
     f);
 
   // Targets on a coarser grid strictly inside the source grid.
@@ -287,25 +297,23 @@ TEST_CASE("A cylindrical gradient interpolated into a physical covector",
   const auto source = CylindricalSpace(false, 1);
   const auto target = CylindricalSpace(true, 3);
   auto f = source->CreateFunction<Real>("f");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return 2.0 * x(0) + 3.0 * x(1) - x(2);
-    },
-    f);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return 2.0 * x(0) + 3.0 * x(1) - x(2);
+                      },
+                      f),
+                    f);
   auto gradient = target->CreateFunction<Real>(
     "grad f", {.scaling = pcms::ComponentScaling::Physical,
                .variance = pcms::values::Covector});
   pcms::CreateInterpolator<Real>(pcms::Gradient(source), target)
     ->Apply(f, gradient);
-  const auto coords = pcms::test::CopyCoordinatesToHost(
-    target->GetLayout()->GetDOFHolderCoordinates().GetValues());
-  const auto g = gradient.GetDOFHolderDataHost().GetValues();
-  for (size_t i = 0; i < coords.extent(0); ++i) {
-    CAPTURE(i);
-    REQUIRE_THAT(g(i, 0), WithinAbs(2.0, pcms::test::EvalTol));
-    REQUIRE_THAT(g(i, 1), WithinAbs(3.0 / coords(i, 0), pcms::test::EvalTol));
-    REQUIRE_THAT(g(i, 2), WithinAbs(-1.0, pcms::test::EvalTol));
-  }
+  pcms::test::CheckAtHolders(
+    gradient,
+    [](const auto& x, size_t i, int c) {
+      return c == 0 ? 2.0 : (c == 1 ? 3.0 / x(i, 0) : -1.0);
+    },
+    pcms::test::EvalTol);
 }
 
 TEST_CASE("An interpolator that converts the scaling keeps the fill value",
@@ -321,11 +329,12 @@ TEST_CASE("An interpolator that converts the scaling keeps the fill value",
                                 grid, pcms::csys::CreateCylindricalRThetaZ()),
                               1, 3);
   auto f = source->CreateFunction<Real>("f");
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return 2.0 * x(0) + 3.0 * x(1) - x(2);
-    },
-    f);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return 2.0 * x(0) + 3.0 * x(1) - x(2);
+                      },
+                      f),
+                    f);
   auto gradient = target->CreateFunction<Real>(
     "grad f", {.scaling = pcms::ComponentScaling::Physical,
                .variance = pcms::values::Covector});
@@ -387,14 +396,15 @@ TEST_CASE("A copy converts natural components to physical ones and back",
   auto back = space->CreateFunction<Real>(
     "b", {.scaling = pcms::ComponentScaling::Natural,
           .variance = pcms::values::Vector});
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
-                  const pcms::AnalyticValue& v) {
-      v(0) = 1.0;
-      v(1) = 1.0;
-      v(2) = 1.0;
-    },
-    natural);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
+                                    const pcms::AnalyticValue& v) {
+                        v(0) = 1.0;
+                        v(1) = 1.0;
+                        v(2) = 1.0;
+                      },
+                      natural),
+                    natural);
   const auto copy = pcms::CreateCopy<Real>(space, space);
   copy->Apply(natural, physical);
   copy->Apply(physical, back);

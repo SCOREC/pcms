@@ -44,33 +44,39 @@ TEST_CASE("OmegaHConservativeProjection (3D tets) reproduces constant and "
   SECTION("constant field is preserved and conserved")
   {
     const double c = 2.0;
-    pcms::test::Interpolate(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source);
+    pcms::Interpolate(
+      pcms::test::AnalyticLike(
+        KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source),
+      source);
 
     projection->Apply(source, target);
 
-    REQUIRE(pcms::test::L2Error(
-              target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) {
-                return c;
-              }) < 1e-9);
+    REQUIRE(
+      pcms::L2Distance(
+        target, pcms::test::AnalyticLike(
+                  KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; },
+                  target)) < 1e-9);
     REQUIRE(pcms::test::Integral(target) ==
             Catch::Approx(pcms::test::Integral(source)).margin(1e-9));
   }
 
   SECTION("linear field is reproduced on target vertices and conserved")
   {
-    pcms::test::Interpolate(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-        return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
-      },
-      source);
+    pcms::Interpolate(pcms::test::AnalyticLike(
+                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                          return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+                        },
+                        source),
+                      source);
 
     projection->Apply(source, target);
 
-    REQUIRE(pcms::test::L2Error(
-              target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
-              }) < 1e-8);
+    REQUIRE(
+      pcms::L2Distance(target, pcms::test::AnalyticLike(
+                                 KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                                   return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+                                 },
+                                 target)) < 1e-8);
     REQUIRE(pcms::test::Integral(target) ==
             Catch::Approx(pcms::test::Integral(source)).margin(1e-8));
   }
@@ -122,11 +128,12 @@ TEST_CASE("OmegaHConservativeProjection (3D tets) conserves the integral for a "
   auto projection =
     pcms::CreateConservativeProjection(source_space, target_space);
 
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
-    },
-    source);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+                      },
+                      source),
+                    source);
 
   projection->Apply(source, target);
 
@@ -144,11 +151,12 @@ TEST_CASE("Copy transfer (3D tets) reproduces the source field",
   auto source = space->CreateFunction<pcms::Real>();
   auto target = space->CreateFunction<pcms::Real>();
 
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
-    },
-    source);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+                      },
+                      source),
+                    source);
 
   const auto copy = pcms::CreateCopy<pcms::Real>(space, space);
   copy->Apply(source, target);
@@ -171,11 +179,12 @@ TEST_CASE("Interpolation transfer (3D tets) reproduces a linear field",
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
 
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
-    },
-    source);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+                      },
+                      source),
+                    source);
 
   const auto interp =
     pcms::CreateInterpolator<pcms::Real>(source_space, target_space);
@@ -211,20 +220,23 @@ TEST_CASE("CreateControlVariateProjection (3D tets) is exact for target-space "
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
 
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
-    },
-    source);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+                      },
+                      source),
+                    source);
 
   auto projection = pcms::CreateControlVariateProjection(
     source_space, target_space, {.samples_per_element = 8, .seed = 12345});
   projection->Apply(source, target);
 
-  REQUIRE(pcms::test::L2Error(
-            target, KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-              return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
-            }) < 1e-8);
+  REQUIRE(
+    pcms::L2Distance(target, pcms::test::AnalyticLike(
+                               KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                                 return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+                               },
+                               target)) < 1e-8);
   REQUIRE(pcms::test::Integral(target) ==
           Catch::Approx(pcms::test::Integral(source)).margin(1e-8));
 }

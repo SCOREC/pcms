@@ -36,11 +36,12 @@ TEST_CASE("interpolate linear 2d omega_h_field")
   auto factory = pcms::CreateLagrangeSpace(geometry, 1, 1);
   auto field = factory->CreateFunction<Real>();
   auto interpolated = factory->CreateFunction<Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return -0.3 * x(0) + 0.5 * x(1);
-    },
-    field);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return -0.3 * x(0) + 0.5 * x(1);
+                      },
+                      field),
+                    field);
 
   const auto interp = pcms::CreateInterpolator<Real>(factory, factory);
   interp->Apply(field, interpolated);
@@ -70,11 +71,12 @@ TEST_CASE("interpolate quadratic 2d meshfields_field")
     pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::MeshFields});
   auto field = factory2->CreateFunction<Real>();
   auto interpolated = factory2->CreateFunction<Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return interpolation_linear_f(x(0), x(1));
-    },
-    field);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return interpolation_linear_f(x(0), x(1));
+                      },
+                      field),
+                    field);
 
   const auto interp = pcms::CreateInterpolator<Real>(factory2, factory2);
   interp->Apply(field, interpolated);
@@ -128,11 +130,12 @@ TEST_CASE("Interpolator: construct once, apply twice with different data")
   const auto interp = pcms::CreateInterpolator<pcms::Real>(factory, factory);
 
   // First application: linear function f(x,y) = -0.3*x + 0.5*y
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return -0.3 * x(0) + 0.5 * x(1);
-    },
-    source);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return -0.3 * x(0) + 0.5 * x(1);
+                      },
+                      source),
+                    source);
   interp->Apply(source, target);
 
   {
@@ -150,8 +153,10 @@ TEST_CASE("Interpolator: construct once, apply twice with different data")
   // Second application: constant function f(x,y) = 7.0
   // Apply is called without re-constructing the interpolator (no
   // re-localization).
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return 7.0; }, source);
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return 7.0; }, source),
+    source);
   interp->Apply(source, target);
 
   {

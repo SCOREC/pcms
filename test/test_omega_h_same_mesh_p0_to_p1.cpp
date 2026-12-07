@@ -348,12 +348,11 @@ std::vector<double> ProjectSameMesh(Omega_h::Mesh& mesh,
   auto target_space = pcms::test::MakeP1Space(geometry);
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
-  pcms::Interpolate(pcms::test::AnalyticLike(
-                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                        return SourceValue(x(0), x(1), Dim == 3 ? x(2) : 0.0);
-                      },
-                      source),
-                    source);
+  const auto source_value = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return SourceValue(x(0), x(1), Dim == 3 ? x(2) : 0.0);
+  };
+  pcms::Interpolate(source_value, source);
 
   auto projection = pcms::CreateConservativeProjection(
     source_space, target_space, {.mass_matrix_type = mass_type});

@@ -221,13 +221,13 @@ void CheckAnalyticTransfers(const pcms::FunctionSpace& space,
   pcms::detail::CopyDeviceRank2ViewToDeviceView(device, holders);
   const auto coords = ToHost(device);
   const int dim = static_cast<int>(coords.extent(1));
-  const auto linear = pcms::CreateAnalyticFunction(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
-      for (int c = 0; c < static_cast<int>(v.extent(0)); ++c) {
-        v(c) = distributed_test::Linear(x, static_cast<int>(x.extent(0)), c);
-      }
-    },
-    space.GetCoordinateSystem(), {}, nc);
+  const auto linear =
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v)
+  {
+    for (int c = 0; c < static_cast<int>(v.extent(0)); ++c) {
+      v(c) = distributed_test::Linear(x, static_cast<int>(x.extent(0)), c);
+    }
+  };
   for (const bool project : {false, true}) {
     auto field = space.CreateFunction<Real>();
     if (project) {

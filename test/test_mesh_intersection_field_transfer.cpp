@@ -65,38 +65,30 @@ TEST_CASE("OmegaHConservativeProjection reproduces constant and linear fields",
   SECTION("constant field is preserved and conserved")
   {
     const double c = 2.0;
-    pcms::Interpolate(
-      pcms::test::AnalyticLike(
-        KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source),
-      source);
+    const auto constant = KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/)
+    {
+      return c;
+    };
+    pcms::Interpolate(constant, source);
 
     projection->Apply(source, target);
 
-    REQUIRE(
-      pcms::L2NormDifference(
-        target, pcms::test::AnalyticLike(
-                  KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; },
-                  target)) < 1e-10);
+    REQUIRE(pcms::L2NormDifference(target, constant) < 1e-10);
     REQUIRE(pcms::test::Integral(target) ==
             Catch::Approx(pcms::test::Integral(source)).margin(1e-10));
   }
 
   SECTION("linear field is reproduced on target vertices and conserved")
   {
-    pcms::Interpolate(
-      pcms::test::AnalyticLike(
-        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + x(1); },
-        source),
-      source);
+    const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+    {
+      return x(0) + x(1);
+    };
+    pcms::Interpolate(linear, source);
 
     projection->Apply(source, target);
 
-    REQUIRE(pcms::L2NormDifference(
-              target, pcms::test::AnalyticLike(
-                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                          return x(0) + x(1);
-                        },
-                        target)) < 1e-9);
+    REQUIRE(pcms::L2NormDifference(target, linear) < 1e-9);
     REQUIRE(pcms::test::Integral(target) ==
             Catch::Approx(pcms::test::Integral(source)).margin(1e-9));
   }
@@ -125,24 +117,22 @@ TEST_CASE("OmegaHConservativeProjection conserves the integral",
   auto projection = pcms::CreateConservativeProjection(
     source_space, target_space, {.mass_matrix_type = mass_type});
 
-  pcms::Interpolate(pcms::test::AnalyticLike(
-                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                        return x(0) * x(0) + x(0) * x(1) + 0.5 * x(1) * x(1);
-                      },
-                      source),
-                    source);
+  const auto quadratic = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return x(0) * x(0) + x(0) * x(1) + 0.5 * x(1) * x(1);
+  };
+  pcms::Interpolate(quadratic, source);
   projection->Apply(source, target);
   REQUIRE(pcms::test::Integral(target) ==
           Catch::Approx(pcms::test::Integral(source)).margin(1e-12));
 
   // Second Apply with a different source field — verifies cached state is
   // reused correctly and is not stale.
-  pcms::Interpolate(pcms::test::AnalyticLike(
-                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                        return 2.0 * x(0) - x(1) + 0.5;
-                      },
-                      source),
-                    source);
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return 2.0 * x(0) - x(1) + 0.5;
+  };
+  pcms::Interpolate(linear, source);
   projection->Apply(source, target);
   REQUIRE(pcms::test::Integral(target) ==
           Catch::Approx(pcms::test::Integral(source)).margin(1e-12));
@@ -173,29 +163,26 @@ TEST_CASE("OmegaHConservativeProjection with lumped mass reproduces constants, "
   SECTION("constant field is preserved and conserved")
   {
     const double c = 2.0;
-    pcms::Interpolate(
-      pcms::test::AnalyticLike(
-        KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source),
-      source);
+    const auto constant = KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/)
+    {
+      return c;
+    };
+    pcms::Interpolate(constant, source);
 
     projection->Apply(source, target);
 
-    REQUIRE(
-      pcms::L2NormDifference(
-        target, pcms::test::AnalyticLike(
-                  KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; },
-                  target)) < 1e-10);
+    REQUIRE(pcms::L2NormDifference(target, constant) < 1e-10);
     REQUIRE(pcms::test::Integral(target) ==
             Catch::Approx(pcms::test::Integral(source)).margin(1e-10));
   }
 
   SECTION("linear field conserves the integral but is not nodally exact")
   {
-    pcms::Interpolate(
-      pcms::test::AnalyticLike(
-        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + x(1); },
-        source),
-      source);
+    const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+    {
+      return x(0) + x(1);
+    };
+    pcms::Interpolate(linear, source);
 
     projection->Apply(source, target);
 
@@ -207,12 +194,7 @@ TEST_CASE("OmegaHConservativeProjection with lumped mass reproduces constants, "
     // solver tolerance. A consistent mass matrix reproduces the field to
     // 1e-9 (see the exact-reproduction test above), so a large error here
     // proves the lumped path was actually taken.
-    CHECK(pcms::L2NormDifference(target,
-                                 pcms::test::AnalyticLike(
-                                   KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                                     return x(0) + x(1);
-                                   },
-                                   target)) > 1e-3);
+    CHECK(pcms::L2NormDifference(target, linear) > 1e-3);
 
     pcms::test::RequireBoundedBy(target, source);
   }
@@ -222,12 +204,11 @@ TEST_CASE("OmegaHConservativeProjection with lumped mass reproduces constants, "
     // A hat centered on v0: nodal values (1, 0, 0, 0).
     // This function can cause overshoot/undershoot with
     // L2 projection
-    pcms::Interpolate(pcms::test::AnalyticLike(
-                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                          return (1.0 - x(0)) * (1.0 - x(1));
-                        },
-                        source),
-                      source);
+    const auto hat = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+    {
+      return (1.0 - x(0)) * (1.0 - x(1));
+    };
+    pcms::Interpolate(hat, source);
 
     projection->Apply(source, target);
 
@@ -255,11 +236,11 @@ TEST_CASE("OmegaHConservativeProjection writes reordered target GIDs in local "
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
 
-  pcms::Interpolate(
-    pcms::test::AnalyticLike(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + 2.0 * x(1); },
-      source),
-    source);
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return x(0) + 2.0 * x(1);
+  };
+  pcms::Interpolate(linear, source);
 
   auto projection =
     pcms::CreateConservativeProjection(source_space, target_space);
@@ -289,11 +270,11 @@ TEST_CASE("OmegaHConservativeProjection maps sparse target GIDs to active "
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
 
-  pcms::Interpolate(
-    pcms::test::AnalyticLike(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) + 2.0 * x(1); },
-      source),
-    source);
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return x(0) + 2.0 * x(1);
+  };
+  pcms::Interpolate(linear, source);
 
   auto projection =
     pcms::CreateConservativeProjection(source_space, target_space);
@@ -330,30 +311,26 @@ TEST_CASE("OmegaHConservativeProjection P0 source to P1 target",
   SECTION("constant field is preserved and conserved")
   {
     const double c = 3.5;
-    pcms::Interpolate(
-      pcms::test::AnalyticLike(
-        KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source),
-      source);
+    const auto constant = KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/)
+    {
+      return c;
+    };
+    pcms::Interpolate(constant, source);
 
     projection->Apply(source, target);
 
-    REQUIRE(
-      pcms::L2NormDifference(
-        target, pcms::test::AnalyticLike(
-                  KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; },
-                  target)) < 1e-10);
+    REQUIRE(pcms::L2NormDifference(target, constant) < 1e-10);
     REQUIRE(pcms::test::Integral(target) ==
             Catch::Approx(pcms::test::Integral(source)).margin(1e-10));
   }
 
   SECTION("non-constant P0 source conserves the integral")
   {
-    pcms::Interpolate(pcms::test::AnalyticLike(
-                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                          return x(0) + 2.0 * x(1);
-                        },
-                        source),
-                      source);
+    const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+    {
+      return x(0) + 2.0 * x(1);
+    };
+    pcms::Interpolate(linear, source);
 
     projection->Apply(source, target);
 
@@ -388,18 +365,15 @@ TEST_CASE("OmegaHConservativeProjection P1 source to P0 target",
   SECTION("constant field is preserved and conserved")
   {
     const double c = -1.25;
-    pcms::Interpolate(
-      pcms::test::AnalyticLike(
-        KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source),
-      source);
+    const auto constant = KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/)
+    {
+      return c;
+    };
+    pcms::Interpolate(constant, source);
 
     projection->Apply(source, target);
 
-    REQUIRE(
-      pcms::L2NormDifference(
-        target, pcms::test::AnalyticLike(
-                  KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; },
-                  target)) < 1e-10);
+    REQUIRE(pcms::L2NormDifference(target, constant) < 1e-10);
     REQUIRE(pcms::test::Integral(target) ==
             Catch::Approx(pcms::test::Integral(source)).margin(1e-10));
   }
@@ -407,12 +381,11 @@ TEST_CASE("OmegaHConservativeProjection P1 source to P0 target",
   SECTION("linear field projects to cell average and conserves the integral")
   {
     const auto f = [](double x, double y) { return x + 2.0 * y; };
-    pcms::Interpolate(pcms::test::AnalyticLike(
-                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                          return x(0) + 2.0 * x(1);
-                        },
-                        source),
-                      source);
+    const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+    {
+      return x(0) + 2.0 * x(1);
+    };
+    pcms::Interpolate(linear, source);
 
     projection->Apply(source, target);
 

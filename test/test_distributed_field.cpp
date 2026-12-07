@@ -240,11 +240,10 @@ void check_reductions(const std::shared_ptr<const pcms::FunctionSpace>& space,
 {
   const auto& layout = *space->GetLayout();
   require(layout.IsDistributed(), "the layout is not distributed");
-  const auto exact = pcms::CreateAnalyticFunction(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return 1.0 + linear_f(x(0), x(1));
-    },
-    space->GetCoordinateSystem());
+  const auto exact = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return 1.0 + linear_f(x(0), x(1));
+  };
   auto u = space->CreateFunction<Real>();
   pcms::Interpolate(exact, u);
   Real dot = 0.0;

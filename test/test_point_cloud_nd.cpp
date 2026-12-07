@@ -68,10 +68,11 @@ Real Linear(const std::vector<Real>& pts, int dim, int i)
 
 void SetLinear(pcms::Function<Real>& f)
 {
-  pcms::Interpolate(
-    pcms::test::AnalyticLike(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return Linear(x); }, f),
-    f);
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return Linear(x);
+  };
+  pcms::Interpolate(linear, f);
 }
 
 pcms::CoordinateView<HostMemorySpace> HostCoords(std::vector<Real>& pts,

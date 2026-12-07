@@ -327,16 +327,6 @@ inline std::vector<Real> EvaluateReferenceFunction(const std::vector<Real>& pts,
                            expected_host.data() + expected_host.extent(0));
 }
 
-// The analytic function fn (CreateAnalyticFunction) with like's coordinate
-// system, value basis and number of components.
-template <typename F>
-Function<Real> AnalyticLike(const F& fn, const Function<Real>& like)
-{
-  return CreateAnalyticFunction(fn, like.GetSpace().GetCoordinateSystem(),
-                                like.GetData().GetValueBasis(),
-                                like.GetLayout().GetNumComponents());
-}
-
 // `g` holds f(x, i, c) at the DOF holders x(i, d) of its space.
 template <typename F>
 void CheckAtHolders(const Function<Real>& g, F f, Real tol)

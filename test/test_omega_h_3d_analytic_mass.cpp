@@ -101,31 +101,22 @@ TEST_CASE("OmegaHConservativeProjection (3D): same-mesh reference tet is "
   SECTION("constant field")
   {
     const double c = 2.5;
-    pcms::Interpolate(
-      pcms::test::AnalyticLike(
-        KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; }, source),
-      source);
+    const auto constant = KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/)
+    {
+      return c;
+    };
+    pcms::Interpolate(constant, source);
     projection->Apply(source, target);
-    REQUIRE(
-      pcms::L2NormDifference(
-        target, pcms::test::AnalyticLike(
-                  KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/) { return c; },
-                  target)) < 1e-12);
+    REQUIRE(pcms::L2NormDifference(target, constant) < 1e-12);
   }
   SECTION("linear field")
   {
-    pcms::Interpolate(pcms::test::AnalyticLike(
-                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                          return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
-                        },
-                        source),
-                      source);
+    const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+    {
+      return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
+    };
+    pcms::Interpolate(linear, source);
     projection->Apply(source, target);
-    REQUIRE(pcms::L2NormDifference(
-              target, pcms::test::AnalyticLike(
-                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-                          return 1.0 + x(0) + 2.0 * x(1) + 3.0 * x(2);
-                        },
-                        target)) < 1e-12);
+    REQUIRE(pcms::L2NormDifference(target, linear) < 1e-12);
   }
 }

@@ -194,13 +194,13 @@ KOKKOS_INLINE_FUNCTION Real Linear(const Coordinate& x, int dim, int c)
 /// @return a function of `space` interpolating Linear, synchronized
 inline pcms::Function<Real> LinearField(const pcms::FunctionSpace& space)
 {
-  const auto linear = pcms::CreateAnalyticFunction(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
-      for (int c = 0; c < static_cast<int>(v.extent(0)); ++c) {
-        v(c) = Linear(x, static_cast<int>(x.extent(0)), c);
-      }
-    },
-    space.GetCoordinateSystem(), {}, space.GetLayout()->GetNumComponents());
+  const auto linear =
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v)
+  {
+    for (int c = 0; c < static_cast<int>(v.extent(0)); ++c) {
+      v(c) = Linear(x, static_cast<int>(x.extent(0)), c);
+    }
+  };
   auto field = space.CreateFunction<Real>();
   pcms::Interpolate(linear, field);
   return field;

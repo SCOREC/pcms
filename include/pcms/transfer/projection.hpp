@@ -35,8 +35,10 @@ namespace pcms
 /// source in another frame needs a target geometry embedded in that frame.
 /// The operator holds `source` and `target_space`.
 /// @throws pcms_error if `source` or `target_space` is null, the source has no
-///         geometry, or the target space's evaluator does not support the
-///         transpose or has no natural quadrature
+///         geometry, the target space's evaluator does not support the
+///         transpose or has no natural quadrature, or the target geometry has
+///         no Gauss rule of the degree needed (Omega_h: degrees 1 and 2, so a
+///         P2 source onto a P1 target, which needs 3, throws)
 std::unique_ptr<TransferOperator<Real>> CreateProjection(
   std::shared_ptr<const PointEvaluatorFactory> source,
   std::shared_ptr<const FunctionSpace> target_space);

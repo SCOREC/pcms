@@ -225,6 +225,41 @@ void BilinearForm::Apply(const Field<Real>& u, Field<Real>& functional) const
     functional);
 }
 
+void BilinearForm::ApplyDifference(const Field<Real>& u,
+                                   const BilinearForm& other,
+                                   const Field<Real>& g,
+                                   Field<Real>& functional) const
+{
+  const auto& evaluator = TrialEvaluator();
+  const auto& other_evaluator = other.TrialEvaluator();
+  ValueBasis basis =
+    DualBasis(evaluator.OutputBasis(u.GetData().GetValueBasis()));
+  basis.units = functional.GetData().GetValueBasis().units;
+  const auto n = evaluator.NumPoints();
+  const auto nc = evaluator.NumOutputComponents(u);
+  if (other_evaluator.NumPoints() != n ||
+      other_evaluator.NumOutputComponents(g) != nc) {
+    throw pcms_error("BilinearForm::ApplyDifference: the forms' points or "
+                     "components differ");
+  }
+  auto& values = Shaped(trial_values_, n, nc);
+  auto& subtrahend = Shaped(g_values_, n, nc);
+  evaluator.EvaluateInBasis(
+    u, ValueView<Real, DeviceMemorySpace>(basis, MakeRank2View(values)));
+  other_evaluator.EvaluateInBasis(
+    g, ValueView<Real, DeviceMemorySpace>(basis, MakeRank2View(subtrahend)));
+  Kokkos::parallel_for(
+    "pcms::transfer::BilinearForm::ApplyDifference",
+    Kokkos::MDRangePolicy<DeviceMemorySpace::execution_space, Kokkos::Rank<2>>(
+      {0, 0}, {static_cast<int64_t>(n), static_cast<int64_t>(nc)}),
+    KOKKOS_LAMBDA(const int64_t i, const int64_t c) {
+      values(i, c) -= subtrahend(i, c);
+    });
+  Assemble(
+    ValueView<const Real, DeviceMemorySpace>(basis, MakeConstRank2View(values)),
+    functional);
+}
+
 void BilinearForm::ApplyTranspose(const Field<Real>& v, Field<Real>& functional,
                                   Real beta) const
 {

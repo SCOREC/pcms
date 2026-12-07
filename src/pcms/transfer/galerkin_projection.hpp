@@ -20,8 +20,9 @@ namespace pcms::transfer
 //   x = M^-1 B_VS u,   M = B(V) on the mass matrix's quadrature,
 // with B_VS the form of the source S on the right-hand side's quadrature.
 // With a control variate C, only the residual is projected:
-//   x = C u + M^-1 (B_VS u - B_VV C u),
-// with B_VV the form of V on the right-hand side's points. Preserved
+//   x = C u + M^-1 E^T W (f - c),
+// with f the source and c = (C u) at the right-hand side's points, the
+// residual taken there before the one test transpose. Preserved
 // functionals then correct x (PreservedFunctionals).
 class GalerkinProjection : public TransferOperator<Real>
 {

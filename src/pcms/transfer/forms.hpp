@@ -64,6 +64,13 @@ public:
   void Assemble(ValueView<const Real, DeviceMemorySpace> samples,
                 Field<Real>& functional) const;
 
+  /// @brief functional = B u - C g, with `other` a form of this form's test
+  ///        space and quadrature (e.g. WithTrial); the difference is taken
+  ///        at the points, before the test transpose
+  /// @throws pcms_error if the forms' points or components differ
+  void ApplyDifference(const Field<Real>& u, const BilinearForm& other,
+                       const Field<Real>& g, Field<Real>& functional) const;
+
   /// @return v^T B u, over the ranks of the quadrature's geometry
   ///         (collective)
   [[nodiscard]] Real Pair(const Field<Real>& v, const Field<Real>& u) const;

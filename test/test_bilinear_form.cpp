@@ -12,6 +12,7 @@
 #include <pcms/backends/omega_h/lagrange_layout.hpp>
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/transfer/forms.hpp>
+#include <pcms/transfer/interpolator.hpp>
 #include <pcms/transfer/linear_solver.hpp>
 #include <pcms/configuration.hpp>
 #include "field_test_utils.hpp"
@@ -395,4 +396,38 @@ TEST_CASE("BilinearForm: an evaluate-only space pairs but does not apply",
                     Catch::Matchers::ContainsSubstring("not supported"));
   CHECK_THROWS_WITH(form.ApplyTranspose(f, out),
                     Catch::Matchers::ContainsSubstring("not supported"));
+}
+
+TEST_CASE("BilinearForm::ApplyDifference equals the difference of the two "
+          "assembled functionals",
+          "[bilinear_form]")
+{
+  Omega_h::Library lib;
+  auto coarse = pcms::test::BuildSquareMesh(lib, 3);
+  auto fine = pcms::test::BuildSquareMesh(lib, 5);
+  const auto test_space = pcms::test::MakeP1Space(coarse);
+  const auto trial_space = pcms::test::MakeP1Space(fine);
+  auto u = trial_space->CreateFunction<pcms::Real>();
+  pcms::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return Kokkos::exp(x(0)) * Kokkos::sin(3 * x(1));
+    },
+    u);
+  // g: the interpolation of u onto the test space, as a control variate
+  auto g = test_space->CreateFunction<pcms::Real>();
+  pcms::Interpolate(u, g);
+  const pcms::transfer::detail::BilinearForm form(
+    test_space, trial_space,
+    {.quadrature = pcms::CreateGaussQuadrature(test_space->GetGeometry(), 2)});
+  const auto other = form.WithTrial(test_space);
+  auto pointwise = test_space->CreateFunction<pcms::Real>();
+  form.ApplyDifference(u, other, g, pointwise);
+  auto assembled = test_space->CreateFunction<pcms::Real>();
+  auto subtrahend = test_space->CreateFunction<pcms::Real>();
+  form.Apply(u, assembled);
+  other.Apply(g, subtrahend);
+  pcms::detail::LinearSum(pcms::Real(1), assembled, pcms::Real(-1), subtrahend,
+                          assembled);
+  CHECK(pcms::detail::MaxDifference(pointwise, assembled) <
+        1e-14 * pcms::detail::MaxNorm(assembled) + 1e-16);
 }

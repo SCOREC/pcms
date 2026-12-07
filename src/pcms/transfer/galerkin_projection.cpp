@@ -227,15 +227,14 @@ void GalerkinProjection::ApplyImpl(const Field<Real>& source,
     right_hand_side_.TrialBasis(source.GetData().GetValueBasis());
   basis.units = target.GetData().GetValueBasis().units;
   auto& functional = InBasis(functional_, basis);
-  right_hand_side_.Apply(source, functional);
   if (control_variate_) {
-    // b -= B_VV C u
+    // b = E^T W (f - c), the residual taken at the points
     auto& control = InBasis(coefficients_, basis);
-    auto& correction = InBasis(correction_, basis);
     control_->Apply(source, control);
-    control_variate_->Apply(control, correction);
-    pcms::detail::LinearSum(Real(-1), correction, Real(1), functional,
-                            functional);
+    right_hand_side_.ApplyDifference(source, *control_variate_, control,
+                                     functional);
+  } else {
+    right_hand_side_.Apply(source, functional);
   }
   solver_->Solve(functional, target);
   if (control_variate_) {

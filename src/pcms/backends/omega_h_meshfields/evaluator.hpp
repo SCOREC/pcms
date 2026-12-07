@@ -192,6 +192,12 @@ public:
 
   [[nodiscard]] bool HasNodalDOFs() const noexcept override { return true; }
 
+  /// @return the order of the Lagrange basis: 2 with nodes on edges, else 1
+  [[nodiscard]] int ReproducedPolynomialDegree() const noexcept override
+  {
+    return layout_->GetNodesPerDim()[1] > 0 ? 2 : 1;
+  }
+
 protected:
   std::unique_ptr<PointEvaluator<T>> CreateEvaluator(
     std::shared_ptr<const pcms::detail::OmegaHMeshBinding> bound,

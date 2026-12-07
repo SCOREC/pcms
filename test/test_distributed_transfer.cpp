@@ -1180,6 +1180,12 @@ std::unique_ptr<pcms::TransferOperator<Real>> MakeProjection(
   const Space& source, const Space& target, Rule rule)
 {
   if (rule == Rule::Gauss) {
+    // the Gauss rules of Omega_h geometries go up to degree 2, below the
+    // degree 3 a P2 source asks for
+    if (source->ReproducedPolynomialDegree() > 1) {
+      return pcms::detail::CreateProjection(
+        source, target, {.quadrature = target->GetQuadrature()});
+    }
     return pcms::CreateProjection(source, target);
   }
   return pcms::detail::CreateProjection(

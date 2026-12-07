@@ -1,12 +1,10 @@
 #include "pcms/field/analytic_function.hpp"
-#include "pcms/field/detail/point_evaluator_factory.hpp"
 #include "pcms/field/layout/empty.hpp"
 #include "pcms/geometry/geometry.hpp"
-#include "pcms/utility/assert.hpp"
 #include "pcms/utility/detail/types.hpp"
-#include <cstdint>
+#include <variant>
 
-namespace pcms::detail
+namespace pcms
 {
 namespace
 {
@@ -79,7 +77,7 @@ protected:
                     ValueView<T, DeviceMemorySpace> values) const override
   {
     const auto* data =
-      dynamic_cast<const AnalyticDataBase<T>*>(&field.GetData());
+      dynamic_cast<const detail::AnalyticDataBase<T>*>(&field.GetData());
     if (data == nullptr) {
       throw pcms_error("AnalyticSpace: the field is not an analytic function");
     }
@@ -89,35 +87,8 @@ protected:
   }
 };
 
-template <typename T>
-class AnalyticEvaluatorFactory final
-  : public TypedPointEvaluatorFactory<T, AnalyticBound>
-{
-public:
-  AnalyticEvaluatorFactory(std::shared_ptr<const Geometry> geometry,
-                           std::shared_ptr<const FieldLayout> layout)
-    : TypedPointEvaluatorFactory<T, AnalyticBound>(std::move(geometry)),
-      layout_(std::move(layout))
-  {
-  }
-
-protected:
-  std::unique_ptr<PointEvaluator<T>> CreateEvaluator(
-    std::shared_ptr<const AnalyticBound> bound,
-    DifferentialOperator /*op*/) const override
-  {
-    return std::make_unique<AnalyticEvaluator<T>>(std::move(bound), layout_);
-  }
-
-private:
-  std::shared_ptr<const FieldLayout> layout_;
-};
-
-} // namespace
-
-template <typename T>
-auto AnalyticSpaceBase<T>::CreateParts(
-  std::shared_ptr<const CoordinateSystem> system, int num_components) -> Parts
+std::shared_ptr<const FieldLayout> CreateLayout(
+  std::shared_ptr<const CoordinateSystem> system, int num_components)
 {
   if (system == nullptr) {
     throw pcms_error(
@@ -127,35 +98,62 @@ auto AnalyticSpaceBase<T>::CreateParts(
     throw pcms_error(
       "CreateAnalyticSpace: the number of components must be positive");
   }
-  auto layout =
-    std::make_shared<field::EmptyFieldLayout>(system, num_components);
-  auto evaluator = std::make_shared<AnalyticEvaluatorFactory<T>>(
-    std::make_shared<AnalyticGeometry>(std::move(system)), layout);
-  return {std::move(layout), std::move(evaluator)};
+  return std::make_shared<field::EmptyFieldLayout>(std::move(system),
+                                                   num_components);
 }
 
-template <typename T>
-FieldDataVariant AnalyticSpaceBase<T>::CreateFieldData(
-  Type /*storage_type*/, ValueBasis /*basis*/) const
+} // namespace
+
+AnalyticSpace::AnalyticSpace(std::shared_ptr<const CoordinateSystem> system,
+                             ValueBasis basis, int num_components)
+  : FunctionSpace(CreateLayout(system, num_components), nullptr,
+                  std::make_shared<AnalyticGeometry>(system)),
+    basis_(detail::CreationBasis(system, num_components, std::move(basis)))
 {
-  throw pcms_error("AnalyticSpace::CreateFunction: the space's functions are "
-                   "created from their functors");
 }
 
-template <typename T>
-void AnalyticSpaceBase<T>::ValidateFieldData(const FieldDataVariant& data) const
+FieldDataVariant AnalyticSpace::CreateFieldData(Type /*storage_type*/,
+                                                ValueBasis /*basis*/) const
 {
-  const auto* typed = std::get_if<std::unique_ptr<FieldData<T>>>(&data);
-  if (typed == nullptr ||
-      dynamic_cast<const AnalyticDataBase<T>*>(typed->get()) == nullptr) {
-    throw pcms_error("AnalyticSpace::CreateFunction: the data is not of an "
-                     "analytic function of this value type");
-  }
+  throw pcms_error("AnalyticSpace::CreateFunction: create analytic functions "
+                   "from a functor");
 }
 
-template class AnalyticSpaceBase<std::int32_t>;
-template class AnalyticSpaceBase<std::int64_t>;
-template class AnalyticSpaceBase<float>;
-template class AnalyticSpaceBase<double>;
+void AnalyticSpace::ValidateFieldData(const FieldDataVariant& data) const
+{
+  std::visit(
+    [](const auto& typed) {
+      using T =
+        typename std::decay_t<decltype(typed)>::element_type::value_type;
+      if (dynamic_cast<const detail::AnalyticDataBase<T>*>(typed.get()) ==
+          nullptr) {
+        throw pcms_error("AnalyticSpace::CreateFunction: the data is not of "
+                         "an analytic function");
+      }
+    },
+    data);
+}
 
-} // namespace pcms::detail
+PointEvaluatorVariant AnalyticSpace::CreatePointEvaluatorImpl(
+  Type value_type, std::shared_ptr<const BoundPoints> bound,
+  DifferentialOperator op) const
+{
+  PCMS_ALWAYS_ASSERT(op == DifferentialOperator::Value); // Supports gated it
+  auto typed = std::dynamic_pointer_cast<const AnalyticBound>(std::move(bound));
+  PCMS_ALWAYS_ASSERT(typed != nullptr); // the geometry check passed
+  return detail::apply_to_type(
+    value_type, [&](auto type) -> PointEvaluatorVariant {
+      using T = typename decltype(type)::type;
+      return std::make_unique<AnalyticEvaluator<T>>(typed, GetLayout());
+    });
+}
+
+std::shared_ptr<const AnalyticSpace> CreateAnalyticSpace(
+  std::shared_ptr<const CoordinateSystem> system, ValueBasis basis,
+  int num_components)
+{
+  return std::make_shared<const AnalyticSpace>(
+    std::move(system), std::move(basis), num_components);
+}
+
+} // namespace pcms

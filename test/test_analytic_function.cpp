@@ -9,6 +9,7 @@
 #include <pcms/configuration.hpp>
 #include <pcms/field/analytic_function.hpp>
 #include <pcms/field/coordinate_map.hpp>
+#include <pcms/field/detail/value_transform.hpp>
 #include <pcms/field/function_spaces.hpp>
 #include <pcms/transfer/interpolator.hpp>
 #include <pcms/transfer/l2_inner_product.hpp>
@@ -26,9 +27,10 @@
 
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::WithinAbs;
-using pcms::LO;
 using pcms::Real;
 using pcms::ValueBasis;
+using pcms::test::AnalyticLike;
+using pcms::test::CheckAtHolders;
 
 namespace
 {
@@ -44,69 +46,29 @@ KOKKOS_INLINE_FUNCTION Real Linear(Real x, Real y, int c)
   return 1.0 + c + 2.0 * x - (3.0 + c) * y;
 }
 
-pcms::Function<Real> CreateQuadratic(
-  std::shared_ptr<const pcms::CoordinateSystem> system, int num_components)
+// Quadratic in every component
+struct Quadratics
 {
-  return pcms::CreateAnalyticFunction(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
-      for (size_t c = 0; c < v.extent(0); ++c) {
-        v(c) = Quadratic(x(0), x(1), static_cast<int>(c));
-      }
-    },
-    std::move(system), {}, num_components);
-}
-
-pcms::Function<Real> CreateLinear(
-  std::shared_ptr<const pcms::CoordinateSystem> system, int num_components)
-{
-  return pcms::CreateAnalyticFunction(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
-      for (size_t c = 0; c < v.extent(0); ++c) {
-        v(c) = Linear(x(0), x(1), static_cast<int>(c));
-      }
-    },
-    std::move(system), {}, num_components);
-}
-
-// `g` holds f at the DOF holders of its space
-template <typename F>
-void CheckAtHolders(const pcms::Function<Real>& g, F f, Real tol)
-{
-  const auto coords = pcms::test::CopyCoordinatesToHost(
-    g.GetLayout().GetDOFHolderCoordinates().GetValues());
-  const auto values = g.GetDOFHolderDataHost().GetValues();
-  REQUIRE(values.extent(0) == coords.extent(0));
-  for (size_t i = 0; i < coords.extent(0); ++i) {
-    for (size_t c = 0; c < values.extent(1); ++c) {
-      CAPTURE(i, c, coords(i, 0), coords(i, 1));
-      REQUIRE_THAT(values(i, c),
-                   WithinAbs(f(coords, i, static_cast<int>(c)), tol));
+  KOKKOS_FUNCTION void operator()(const pcms::AnalyticPoint& x,
+                                  const pcms::AnalyticValue& v) const
+  {
+    for (size_t c = 0; c < v.extent(0); ++c) {
+      v(c) = Quadratic(x(0), x(1), static_cast<int>(c));
     }
   }
-}
+};
 
-void CheckQuadraticAtHolders(const pcms::Function<Real>& g)
+// Linear in every component
+struct Linears
 {
-  CheckAtHolders(
-    g,
-    [](const auto& x, size_t i, int c) {
-      return Quadratic(x(i, 0), x(i, 1), c);
-    },
-    pcms::test::ExactTol);
-}
-
-void CheckLinearAtHolders(const pcms::Function<Real>& g, Real tol)
-{
-  CheckAtHolders(
-    g,
-    [](const auto& x, size_t i, int c) { return Linear(x(i, 0), x(i, 1), c); },
-    tol);
-}
-
-void Interpolate(const pcms::Function<Real>& f, pcms::Function<Real>& g)
-{
-  pcms::CreateInterpolator(f.GetSpacePtr(), g.GetSpacePtr())->Apply(f, g);
-}
+  KOKKOS_FUNCTION void operator()(const pcms::AnalyticPoint& x,
+                                  const pcms::AnalyticValue& v) const
+  {
+    for (size_t c = 0; c < v.extent(0); ++c) {
+      v(c) = Linear(x(0), x(1), static_cast<int>(c));
+    }
+  }
+};
 
 // Linear + t, a scalar
 struct Shifted
@@ -135,6 +97,24 @@ struct ScaledQuadratic
   }
 };
 
+void CheckQuadraticAtHolders(const pcms::Function<Real>& g)
+{
+  CheckAtHolders(
+    g,
+    [](const auto& x, size_t i, int c) {
+      return Quadratic(x(i, 0), x(i, 1), c);
+    },
+    pcms::test::ExactTol);
+}
+
+void CheckLinearAtHolders(const pcms::Function<Real>& g, Real tol)
+{
+  CheckAtHolders(
+    g,
+    [](const auto& x, size_t i, int c) { return Linear(x(i, 0), x(i, 1), c); },
+    tol);
+}
+
 std::shared_ptr<const pcms::FunctionSpace> CreateGridSpace(int num_components)
 {
   pcms::UniformGrid<2> grid;
@@ -156,7 +136,8 @@ ValueBasis CylindricalVector(pcms::ComponentScaling scaling)
 
 TEST_CASE("An analytic function holds no values and evaluates at any point")
 {
-  const auto f = CreateQuadratic(pcms::csys::CreateCartesian(2), 2);
+  const auto f = pcms::CreateAnalyticFunction(
+    Quadratics{}, pcms::csys::CreateCartesian(2), {}, 2);
   REQUIRE(f.GetLayout().GetNumDofHolder() == 0);
   REQUIRE(f.GetLayout().GetNumComponents() == 2);
   REQUIRE(f.GetData().GetDOFAccess() == nullptr);
@@ -196,8 +177,6 @@ TEST_CASE("An analytic function interpolates onto Omega_h Lagrange spaces")
   const int num_components = GENERATE(1, 2);
   const auto geometry =
     pcms::omega_h::CreateGeometry(mesh, pcms::csys::CreateCartesian(2));
-  const auto f =
-    CreateQuadratic(geometry->GetCoordinateSystem(), num_components);
 
   SECTION("P1, Omega_h backend")
   {
@@ -205,7 +184,7 @@ TEST_CASE("An analytic function interpolates onto Omega_h Lagrange spaces")
                geometry, 1, num_components,
                pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH})
                ->CreateFunction<Real>("g");
-    Interpolate(f, g);
+    pcms::Interpolate(AnalyticLike(Quadratics{}, g), g);
     CheckQuadraticAtHolders(g);
   }
 #ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
@@ -216,7 +195,7 @@ TEST_CASE("An analytic function interpolates onto Omega_h Lagrange spaces")
         geometry, 2, num_components,
         pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::MeshFields})
         ->CreateFunction<Real>("g");
-    Interpolate(f, g);
+    pcms::Interpolate(AnalyticLike(Quadratics{}, g), g);
     CheckQuadraticAtHolders(g);
   }
 #endif
@@ -235,7 +214,7 @@ TEST_CASE("An analytic function interpolates onto a uniform grid")
     pcms::uniform_grid::CreateGeometry(grid, pcms::csys::CreateCartesian(2)), 1,
     num_components);
   auto g = space->CreateFunction<Real>("g");
-  Interpolate(CreateQuadratic(space->GetCoordinateSystem(), num_components), g);
+  pcms::Interpolate(AnalyticLike(Quadratics{}, g), g);
   CheckQuadraticAtHolders(g);
 }
 
@@ -255,12 +234,11 @@ TEST_CASE("An analytic function interpolates onto a point cloud")
         pcms::csys::CreateCartesian(2),
         pcms::Rank2View<Real, pcms::HostMemorySpace>(sites.data(), 25, 2))));
   auto g = space->CreateFunction<Real>("g");
-  Interpolate(CreateQuadratic(space->GetCoordinateSystem(), 1), g);
+  pcms::Interpolate(AnalyticLike(Quadratics{}, g), g);
   CheckQuadraticAtHolders(g);
 }
 #endif
 
-#ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
 TEST_CASE("An analytic function projects onto Omega_h Lagrange spaces")
 {
   auto lib = Omega_h::Library{};
@@ -275,16 +253,14 @@ TEST_CASE("An analytic function projects onto Omega_h Lagrange spaces")
              geometry, order, num_components,
              pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH})
              ->CreateFunction<Real>("g");
-  const auto f = CreateLinear(geometry->GetCoordinateSystem(), num_components);
-  pcms::CreateProjection(f.GetSpacePtr(), g.GetSpacePtr())->Apply(f, g);
+  const auto f = AnalyticLike(Linears{}, g);
+  pcms::Project(f, g);
   if (order == 1) {
-    const pcms::L2Integral integral(g.GetSpacePtr(), f.GetSpacePtr());
-    CHECK(integral.Distance(g, f) < 1e-10);
+    CHECK(pcms::L2Distance(g, f) < 1e-10);
   } else {
     CheckLinearAtHolders(g, 1e-10);
   }
 }
-#endif
 
 TEST_CASE("An analytic function reaches a target in another coordinate system "
           "through a mapped space")
@@ -322,6 +298,51 @@ TEST_CASE("An analytic function reaches a target in another coordinate system "
     1e-12);
 }
 
+TEST_CASE("An analytic function interpolates onto a poloidal plane through an "
+          "embedding")
+{
+  auto lib = Omega_h::Library{};
+  auto mesh = pcms::test::BuildUnitSquare(lib, 1);
+  const int num_components = GENERATE(1, 2);
+  // component c at (R, theta, Z) is 2R + 3 theta - Z + c
+  const auto source = pcms::CreateAnalyticSpace(
+    pcms::csys::CreateCylindricalRThetaZ(), {}, num_components);
+  const auto f = source->CreateFunction(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v) {
+      for (size_t c = 0; c < v.extent(0); ++c) {
+        v(c) = 2.0 * x(0) + 3.0 * x(1) - x(2) + static_cast<Real>(c);
+      }
+    });
+  const auto target = pcms::CreateLagrangeSpace(
+    pcms::omega_h::CreateGeometry(mesh, pcms::csys::CreateCylindricalRZ()), 1,
+    num_components,
+    pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH});
+  const Real theta0 = -0.3;
+  const auto plane = pcms::CreateCoordinateEmbedding(
+    pcms::csys::CreateCylindricalRZ(), pcms::csys::CreateCylindricalRThetaZ(),
+    1, theta0);
+  auto g = target->CreateFunction<Real>("g");
+  pcms::CreateInterpolator(pcms::CreateMappedSpace(source, plane), target)
+    ->Apply(f, g);
+  CheckAtHolders(
+    g,
+    [theta0](const auto& x, size_t i, int c) {
+      return 2.0 * x(i, 0) + 3.0 * theta0 - x(i, 1) + c;
+    },
+    pcms::test::ExactTol);
+
+  // Vectors would need the inverse of the embedding's 2 x 3 Jacobian.
+  const auto on_plane =
+    pcms::CreateMappedSpace(source, plane)
+      ->GetGeometry()
+      ->Bind(target->GetLayout()->GetDOFHolderCoordinates());
+  const auto evaluator = source->CreatePointEvaluator<Real>(on_plane);
+  const auto vector = CylindricalVector(pcms::ComponentScaling::Physical);
+  REQUIRE_THROWS_WITH(pcms::detail::PlanConversion(
+                        *on_plane, vector, evaluator->OutputBasis(vector)),
+                      ContainsSubstring("not square"));
+}
+
 TEST_CASE("An analytic function's values are converted to the target's basis")
 {
   pcms::UniformGrid<3> grid;
@@ -342,7 +363,7 @@ TEST_CASE("An analytic function's values are converted to the target's basis")
     cylindrical, CylindricalVector(pcms::ComponentScaling::Natural), 3);
   auto g = space->CreateFunction<Real>(
     "g", CylindricalVector(pcms::ComponentScaling::Physical));
-  Interpolate(f, g);
+  pcms::Interpolate(f, g);
   CheckAtHolders(
     g, [](const auto& x, size_t i, int c) { return c == 1 ? x(i, 0) : 1.0; },
     1e-12);
@@ -371,30 +392,37 @@ TEST_CASE("CreateAnalyticFunction validates its arguments")
   REQUIRE_THROWS(pcms::CreateAnalyticFunction(zeros, plane, vector, 3));
   REQUIRE_NOTHROW(pcms::CreateAnalyticFunction(zeros, plane, vector, 2));
   REQUIRE_THROWS_WITH(pcms::CreateAnalyticFunction(scalar, plane, {}, 2),
-                      ContainsSubstring("scalar of one component"));
+                      ContainsSubstring("scalars of one component"));
   REQUIRE_THROWS_WITH(pcms::CreateAnalyticFunction(scalar, plane, vector, 2),
-                      ContainsSubstring("scalar of one component"));
+                      ContainsSubstring("scalars of one component"));
+  REQUIRE_THROWS_WITH(std::static_pointer_cast<const pcms::FunctionSpace>(
+                        pcms::CreateAnalyticSpace(plane))
+                        ->CreateFunction<Real>("f"),
+                      ContainsSubstring("from a functor"));
 }
 
-TEST_CASE("An analytic function evaluates values of its own type only")
+TEST_CASE("An analytic space evaluates functions of every value type")
 {
-  const auto f = CreateQuadratic(pcms::csys::CreateCartesian(2), 1);
-  const std::vector<Real> points{0.5, 0.5};
-  const auto bound = pcms::test::Bind(*f.GetSpace().GetGeometry(), points);
-  REQUIRE_NOTHROW(f.GetSpace().CreatePointEvaluator<Real>(bound));
-  REQUIRE_THROWS_WITH(f.GetSpace().CreatePointEvaluator<Real>(
+  const auto space = pcms::CreateAnalyticSpace(pcms::csys::CreateCartesian(2));
+  const auto f = space->CreateFunction<float>(KOKKOS_LAMBDA(
+    const pcms::AnalyticPoint& x) { return static_cast<float>(x(0) + x(1)); });
+  const auto bound = pcms::test::Bind(*space->GetGeometry(), {0.5, 0.25});
+  REQUIRE_THROWS_WITH(space->CreatePointEvaluator<float>(
                         bound, pcms::DifferentialOperator::Gradient),
                       ContainsSubstring("Gradient is not supported"));
-  REQUIRE_THROWS_WITH(f.GetSpace().CreatePointEvaluator<float>(bound),
-                      ContainsSubstring("value type"));
+  Kokkos::View<float**, pcms::DeviceMemorySpace> out("out", 1, 1);
+  space->CreatePointEvaluator<float>(bound)->Evaluate(
+    f, pcms::test::TagLike(f, out));
+  const auto host =
+    Kokkos::create_mirror_view_and_copy(pcms::HostMemorySpace{}, out);
+  REQUIRE(host(0, 0) == 0.75f);
 }
 
 TEST_CASE("An analytic function's functor updates are seen by the next "
           "evaluation")
 {
   const auto target = CreateGridSpace(1);
-  const auto space =
-    pcms::CreateAnalyticSpace<Shifted>(target->GetCoordinateSystem());
+  const auto space = pcms::CreateAnalyticSpace(target->GetCoordinateSystem());
   auto f = space->CreateFunction(Shifted{.t = 0.0}, "f");
   auto g = target->CreateFunction<Real>("g");
   const auto interpolator = pcms::CreateInterpolator(space, target);
@@ -411,58 +439,53 @@ TEST_CASE("An analytic function's functor updates are seen by the next "
   }
 }
 
-TEST_CASE("The functions of one analytic space share its interpolators")
+TEST_CASE("Functions of different functor types share their space's "
+          "interpolators")
 {
   const auto target = CreateGridSpace(2);
-  const auto space = pcms::CreateAnalyticSpace<ScaledQuadratic>(
-    target->GetCoordinateSystem(), {}, 2);
+  const auto space =
+    pcms::CreateAnalyticSpace(target->GetCoordinateSystem(), {}, 2);
   const auto interpolator = pcms::CreateInterpolator(space, target);
-  for (const Real scale : {1.0, -2.0, 0.5}) {
-    const auto f = space->CreateFunction(ScaledQuadratic(scale));
-    REQUIRE(f.GetSpacePtr() == space);
+  const auto doubled =
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v)
+  {
+    for (size_t c = 0; c < v.extent(0); ++c) {
+      v(c) = 2.0 * Linear(x(0), x(1), static_cast<int>(c));
+    }
+  };
+  std::vector<pcms::Function<Real>> functions;
+  functions.push_back(space->CreateFunction(Quadratics{}));
+  functions.push_back(space->CreateFunction(doubled));
+  functions.push_back(space->CreateFunction(ScaledQuadratic(-2.0)));
+  const std::vector<Real (*)(Real, Real, int)> expected{
+    [](Real x, Real y, int c) { return Quadratic(x, y, c); },
+    [](Real x, Real y, int c) { return 2.0 * Linear(x, y, c); },
+    [](Real x, Real y, int c) { return -2.0 * Quadratic(x, y, c); }};
+  for (std::size_t k = 0; k < functions.size(); ++k) {
+    CAPTURE(k);
+    REQUIRE(functions[k].GetSpacePtr() == space);
     auto g = target->CreateFunction<Real>("g");
-    interpolator->Apply(f, g);
+    interpolator->Apply(functions[k], g);
     CheckAtHolders(
       g,
-      [scale](const auto& x, size_t i, int c) {
-        return scale * Quadratic(x(i, 0), x(i, 1), c);
+      [&](const auto& x, size_t i, int c) {
+        return expected[k](x(i, 0), x(i, 1), c);
       },
       1e-12);
   }
 }
 
-TEST_CASE("AnalyticFunctor needs a function of an analytic space of its "
-          "functor type")
+TEST_CASE("AnalyticFunctor needs a function of its functor type")
 {
   const auto target = CreateGridSpace(1);
-  auto f =
-    pcms::CreateAnalyticSpace<ScaledQuadratic>(target->GetCoordinateSystem())
-      ->CreateFunction(ScaledQuadratic(2.0));
+  auto f = pcms::CreateAnalyticSpace(target->GetCoordinateSystem())
+             ->CreateFunction(ScaledQuadratic(2.0));
   REQUIRE(pcms::AnalyticFunctor<ScaledQuadratic>(f).scale == 2.0);
   REQUIRE_THROWS_WITH(pcms::AnalyticFunctor<Shifted>(f),
-                      ContainsSubstring("not of an analytic space"));
+                      ContainsSubstring("not a function of this functor"));
   auto g = target->CreateFunction<Real>("g");
   REQUIRE_THROWS_WITH(pcms::AnalyticFunctor<Shifted>(g),
-                      ContainsSubstring("not of an analytic space"));
+                      ContainsSubstring("not a function of this functor"));
   REQUIRE_THROWS_WITH(pcms::AnalyticFunctor<Shifted>(std::as_const(g)),
-                      ContainsSubstring("not of an analytic space"));
-}
-
-TEST_CASE("An analytic space creates a function of a default-constructed "
-          "functor")
-{
-  const auto target = CreateGridSpace(1);
-  const std::shared_ptr<const pcms::FunctionSpace> space =
-    pcms::CreateAnalyticSpace<Shifted>(target->GetCoordinateSystem());
-  auto f = space->CreateFunction<Real>("f");
-  REQUIRE(pcms::AnalyticFunctor<Shifted>(f).t == 0.0);
-  auto g = target->CreateFunction<Real>("g");
-  pcms::CreateInterpolator(space, target)->Apply(f, g);
-  CheckLinearAtHolders(g, pcms::test::ExactTol);
-  REQUIRE_THROWS_WITH(space->CreateFunction<float>("f"),
-                      ContainsSubstring("another value type"));
-  REQUIRE_THROWS_WITH(
-    pcms::CreateAnalyticSpace<ScaledQuadratic>(target->GetCoordinateSystem())
-      ->CreateFunction<Real>("f"),
-    ContainsSubstring("not default-constructible"));
+                      ContainsSubstring("not a function of this functor"));
 }

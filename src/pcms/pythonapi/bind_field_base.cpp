@@ -100,10 +100,7 @@ void BindEvaluatorFactoryMethods(py::class_<Handle>& cls)
 class PyAnalyticData final : public detail::AnalyticDataBase<Real>
 {
 public:
-  PyAnalyticData(py::function fn, ValueBasis basis)
-    : detail::AnalyticDataBase<Real>(std::move(basis)), fn_(std::move(fn))
-  {
-  }
+  explicit PyAnalyticData(py::function fn) : fn_(std::move(fn)) {}
 
   PyAnalyticData(const PyAnalyticData&) = delete;
   PyAnalyticData& operator=(const PyAnalyticData&) = delete;
@@ -127,10 +124,10 @@ public:
     detail::CopyDeviceRank2ViewToDeviceView(staged_points, x);
     const auto points =
       Kokkos::create_mirror_view_and_copy(HostMemorySpace{}, staged_points);
-    const auto rows = Kokkos::create_mirror_view_and_copy(
-      HostMemorySpace{}, Kokkos::View<const LO*, DeviceMemorySpace,
-                                      Kokkos::MemoryTraits<Kokkos::Unmanaged>>(
-                           found.data_handle(), found.extent(0)));
+    const Kokkos::View<const LO*, DeviceMemorySpace> rows_device(
+      found.data_handle(), found.extent(0));
+    const auto rows =
+      Kokkos::create_mirror_view_and_copy(HostMemorySpace{}, rows_device);
 
     py::gil_scoped_acquire gil;
     py::array_t<Real> x_host({num_found, dim});
@@ -145,44 +142,43 @@ public:
     if (!result ||
         (result.dtype().kind() != 'f' && result.dtype().kind() != 'i' &&
          result.dtype().kind() != 'u')) {
-      throw py::type_error("create_analytic_function: fn(x) must return a "
-                           "real numeric array, got " +
+      throw py::type_error("analytic function: fn(x) must return a real "
+                           "numeric array, got " +
                            std::string(py::str(py::type::of(returned))));
     }
     const bool fits = (result.ndim() == 1 && num_components == 1) ||
                       (result.ndim() == 2 && result.shape(1) == num_components);
     if (!fits || result.shape(0) != num_found) {
       throw py::value_error(
-        "create_analytic_function: fn(x) returned shape " +
+        "analytic function: fn(x) returned shape " +
         detail::ShapeString(result) + " for " + std::to_string(num_found) +
         " points, expected (" + std::to_string(num_found) + ", " +
         std::to_string(num_components) + ")" +
         (num_components == 1 ? " or (" + std::to_string(num_found) + ",)"
                              : ""));
     }
-    const auto values =
-      py::array_t<Real, py::array::c_style | py::array::forcecast>::ensure(
-        result);
-    const Real* data = values.data();
-    Kokkos::View<Real**, Kokkos::LayoutRight, HostMemorySpace> all(
-      "analytic_values", v.extent(0), v.extent(1));
-    for (py::ssize_t k = 0; k < num_found; ++k) {
-      for (py::ssize_t c = 0; c < num_components; ++c) {
-        all(rows(k), c) = data[k * num_components + c];
-      }
-    }
-    Kokkos::View<Real**, DeviceMemorySpace> staged_values(
+    const auto values = NumpyInput<Real>::ensure(result);
+    Kokkos::View<Real**, DeviceMemorySpace> found_values(
       Kokkos::view_alloc(Kokkos::WithoutInitializing, "analytic_values"),
-      v.extent(0), v.extent(1));
-    detail::CopyHostRank2ViewToDeviceView(staged_values,
-                                          MakeConstRank2View(all));
-    detail::CopyDeviceRank2ViewToRank2View(v,
-                                           MakeConstRank2View(staged_values));
+      num_found, num_components);
+    detail::CopyHostRank2ViewToDeviceView(
+      found_values,
+      NumpyToHostComponentView(values, static_cast<LO>(num_components)));
+    detail::ScatterRows(MakeConstRank2View(found_values), rows_device, v);
   }
 
 private:
   py::function fn_;
 };
+
+Function<Real> CreatePyAnalyticFunction(const AnalyticSpace& space,
+                                        py::function fn, std::string name)
+{
+  return space.CreateFunction<Real>(
+    std::unique_ptr<detail::AnalyticDataBase<Real>>(
+      std::make_unique<PyAnalyticData>(std::move(fn))),
+    std::move(name));
+}
 
 } // namespace
 
@@ -579,6 +575,25 @@ void bind_create_field_module(py::module& m)
       "Create a Function in this space. Vector and tensor values are in "
       "`system`'s basis (default: this space's coordinate system), with "
       "`scaling` required when that system admits both scalings.")
+    .def(
+      "create_function",
+      [](const Immutable<FunctionSpace>& self, py::function fn,
+         std::string name) {
+        const auto* analytic =
+          dynamic_cast<const AnalyticSpace*>(self.ptr.get());
+        if (analytic == nullptr) {
+          throw pcms_error("create_function(fn): only an analytic space "
+                           "(create_analytic_space) creates functions from a "
+                           "callable");
+        }
+        return CreatePyAnalyticFunction(*analytic, std::move(fn),
+                                        std::move(name));
+      },
+      py::arg("fn"), py::arg("name") = "",
+      "Create the function of an analytic space given by fn(x): x is an "
+      "(n, dim) float64 array of points in the space's coordinate system, "
+      "and fn returns their values, shaped (n,) or (n, num_components). "
+      "Called once per evaluation, on the host.")
     .def("get_layout",
          [](const Immutable<FunctionSpace>& self) {
            return Immutable<FieldLayout>{self.ptr->GetLayout()};
@@ -633,26 +648,31 @@ void bind_create_field_module(py::module& m)
     "transfer across coordinate systems");
 
   m.def(
+    "create_analytic_space",
+    [](const Immutable<CoordinateSystem>& system,
+       const std::optional<ValueBasis>& basis, int num_components) {
+      return Immutable<FunctionSpace>{CreateAnalyticSpace(
+        system.ptr, basis.value_or(ValueBasis{}), num_components)};
+    },
+    py::arg("system"), py::arg("basis") = py::none(),
+    py::arg("num_components") = 1,
+    "The space of evaluation-only functions on all of `system`'s space, in "
+    "`basis` (default scalar); create_function(fn) creates one. Transfer its "
+    "functions with create_interpolator or create_projection.");
+
+  m.def(
     "create_analytic_function",
     [](py::function fn, const Immutable<CoordinateSystem>& system,
        const std::optional<ValueBasis>& basis, int num_components) {
-      const auto space =
-        std::make_shared<const detail::AnalyticSpaceBase<Real>>(system.ptr,
-                                                                num_components);
-      return space->CreateFunction<Real>(
-        FieldMetadata{.name = "analytic"},
-        std::make_unique<PyAnalyticData>(
-          std::move(fn),
-          detail::CreationBasis(space->GetCoordinateSystem(), num_components,
-                                basis.value_or(ValueBasis{}))));
+      return CreatePyAnalyticFunction(
+        *CreateAnalyticSpace(system.ptr, basis.value_or(ValueBasis{}),
+                             num_components),
+        std::move(fn), "analytic");
     },
     py::arg("fn"), py::arg("system"), py::arg("basis") = py::none(),
     py::arg("num_components") = 1,
-    "An evaluation-only Function on all of `system`'s space: fn(x) takes the "
-    "points as an (n, dim) float64 array in `system` and returns their values "
-    "in `basis` (default scalar), shaped (n,) or (n, num_components). Called "
-    "once per evaluation, on the host. Transfer it with create_interpolator "
-    "or create_projection from its space (get_space()).");
+    "create_analytic_space(system, basis, num_components)"
+    ".create_function(fn, 'analytic')");
 
   m.def(
     "create_spline_space",

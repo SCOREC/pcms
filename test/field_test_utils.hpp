@@ -2,6 +2,8 @@
 #define PCMS_TEST_FIELD_TEST_UTILS_HPP
 
 #include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <Kokkos_Core.hpp>
 #include "pcms/configuration.hpp"
 #include "pcms/field/analytic_function.hpp"
@@ -346,6 +348,33 @@ Real L2Error(const Function<Real>& u, const F& fn)
     fn, u.GetSpace().GetCoordinateSystem(), u.GetData().GetValueBasis(),
     u.GetLayout().GetNumComponents());
   return L2Integral(u.GetSpacePtr(), exact.GetSpacePtr()).Distance(u, exact);
+}
+
+// The analytic function fn (CreateAnalyticFunction) with like's coordinate
+// system, value basis and number of components.
+template <typename F>
+Function<Real> AnalyticLike(const F& fn, const Function<Real>& like)
+{
+  return CreateAnalyticFunction(fn, like.GetSpace().GetCoordinateSystem(),
+                                like.GetData().GetValueBasis(),
+                                like.GetLayout().GetNumComponents());
+}
+
+// `g` holds f(x, i, c) at the DOF holders x(i, d) of its space.
+template <typename F>
+void CheckAtHolders(const Function<Real>& g, F f, Real tol)
+{
+  const auto coords =
+    CopyCoordinatesToHost(g.GetLayout().GetDOFHolderCoordinates().GetValues());
+  const auto values = g.GetDOFHolderDataHost().GetValues();
+  REQUIRE(values.extent(0) == coords.extent(0));
+  for (size_t i = 0; i < coords.extent(0); ++i) {
+    for (size_t c = 0; c < values.extent(1); ++c) {
+      CAPTURE(i, c);
+      REQUIRE_THAT(values(i, c), Catch::Matchers::WithinAbs(
+                                   f(coords, i, static_cast<int>(c)), tol));
+    }
+  }
 }
 
 // The integral of a scalar function on the quadrature of its space.

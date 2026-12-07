@@ -284,8 +284,8 @@ std::vector<Real> MomentResiduals(const Function<Real>& source,
   const auto source_on_target = source_form.WithTrial(target.GetSpacePtr());
   const auto target_on_target = target_form.WithTrial(target.GetSpacePtr());
   auto interpolated = target.GetSpace().CreateFunction<Real>();
-  const auto space = CreateAnalyticSpace<MonomialValues>(
-    system, ValueBasis::Scalar(), components);
+  const auto space =
+    CreateAnalyticSpace(system, ValueBasis::Scalar(), components);
   auto m = space->CreateFunction(MonomialValues{set.exponents, 0});
   const auto interpolate =
     CreateInterpolator<Real>(space, target.GetSpacePtr());

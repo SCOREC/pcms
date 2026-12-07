@@ -263,15 +263,24 @@ TEST_CASE("L2Integral::RMS of a difference", "[l2][quadrature]")
   const pcms::L2Integral integral(space);
   auto u = space->CreateFunction<pcms::Real>();
   auto v = space->CreateFunction<pcms::Real>();
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return 1 + x(0) - x(1); }, u);
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return 1 + x(0) - x(1); },
+      u),
+    u);
   CHECK(integral.RMS(u, u) == 0.0);
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return 4 + x(0) - x(1); }, v);
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return 4 + x(0) - x(1); },
+      v),
+    v);
   CHECK(integral.RMS(u, v) == Approx(3.0).epsilon(1e-13));
   // the difference 2x: RMS = sqrt(int 4 x^2) = 2 / sqrt(3)
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return 1 - x(0) - x(1); }, v);
+  pcms::Interpolate(
+    pcms::test::AnalyticLike(
+      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return 1 - x(0) - x(1); },
+      v),
+    v);
   CHECK(integral.RMS(u, v) == Approx(2.0 / std::sqrt(3.0)).epsilon(1e-13));
 }
 
@@ -284,16 +293,18 @@ TEST_CASE("MomentError compares the moments of two functions",
   auto u = space->CreateFunction<pcms::Real>();
   auto shifted = space->CreateFunction<pcms::Real>();
   const pcms::Real c = 0.5;
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return 1 + x(0) * x(0) - 2 * x(0) * x(1);
-    },
-    u);
-  pcms::test::Interpolate(
-    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-      return c + 1 + x(0) * x(0) - 2 * x(0) * x(1);
-    },
-    shifted);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return 1 + x(0) * x(0) - 2 * x(0) * x(1);
+                      },
+                      u),
+                    u);
+  pcms::Interpolate(pcms::test::AnalyticLike(
+                      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                        return c + 1 + x(0) * x(0) - 2 * x(0) * x(1);
+                      },
+                      shifted),
+                    shifted);
   using pcms::MomentMonomials;
   using pcms::Moments;
   CHECK(pcms::MomentError(u, u) == 0.0);
@@ -316,14 +327,20 @@ TEST_CASE("MomentError compares the moments of two functions",
     // c against the P1 interpolants of x^2, x y and y^2
     auto m = space->CreateFunction<pcms::Real>();
     pcms::Real expected = 1.5;
-    pcms::test::Interpolate(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) * x(0); }, m);
+    pcms::Interpolate(
+      pcms::test::AnalyticLike(
+        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) * x(0); }, m),
+      m);
     expected += std::pow(pcms::test::Integral(m), 2);
-    pcms::test::Interpolate(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) * x(1); }, m);
+    pcms::Interpolate(
+      pcms::test::AnalyticLike(
+        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(0) * x(1); }, m),
+      m);
     expected += std::pow(pcms::test::Integral(m), 2);
-    pcms::test::Interpolate(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(1) * x(1); }, m);
+    pcms::Interpolate(
+      pcms::test::AnalyticLike(
+        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) { return x(1) * x(1); }, m),
+      m);
     expected += std::pow(pcms::test::Integral(m), 2);
     const pcms::Real interpolated = pcms::MomentError(u, shifted, Moments{2});
     CHECK(interpolated == Approx(c * std::sqrt(expected)).epsilon(1e-13));
@@ -339,11 +356,12 @@ TEST_CASE("MomentError compares the moments of two functions",
     auto fine_mesh = pcms::test::BuildSquareMesh(lib, 6);
     const auto fine = pcms::test::MakeP1Space(fine_mesh);
     auto source = fine->CreateFunction<pcms::Real>();
-    pcms::test::Interpolate(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
-        return Kokkos::sin(3 * x(0)) * Kokkos::cos(2 * x(1));
-      },
-      source);
+    pcms::Interpolate(pcms::test::AnalyticLike(
+                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+                          return Kokkos::sin(3 * x(0)) * Kokkos::cos(2 * x(1));
+                        },
+                        source),
+                      source);
     auto projected = space->CreateFunction<pcms::Real>();
     pcms::CreateConservativeProjection(fine, space)->Apply(source, projected);
     CHECK(pcms::MomentError(source, projected) < 1e-13);
@@ -360,20 +378,22 @@ TEST_CASE("MomentError compares the moments of two functions",
     const auto vector = pcms::ValueBasis::PhysicalVector();
     auto w = vector_space->CreateFunction<pcms::Real>("w", vector);
     auto w_shifted = vector_space->CreateFunction<pcms::Real>("w", vector);
-    pcms::test::Interpolate(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
-                    const pcms::AnalyticValue& v) {
-        v(0) = x(0);
-        v(1) = x(1);
-      },
-      w);
-    pcms::test::Interpolate(
-      KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
-                    const pcms::AnalyticValue& v) {
-        v(0) = x(0) + c;
-        v(1) = x(1) - c;
-      },
-      w_shifted);
+    pcms::Interpolate(pcms::test::AnalyticLike(
+                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                                      const pcms::AnalyticValue& v) {
+                          v(0) = x(0);
+                          v(1) = x(1);
+                        },
+                        w),
+                      w);
+    pcms::Interpolate(pcms::test::AnalyticLike(
+                        KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                                      const pcms::AnalyticValue& v) {
+                          v(0) = x(0) + c;
+                          v(1) = x(1) - c;
+                        },
+                        w_shifted),
+                      w_shifted);
     CHECK(pcms::MomentError(w, w_shifted) ==
           Approx(c * std::sqrt(3.0)).epsilon(1e-13));
     // each component differs by c in magnitude, as u and shifted do

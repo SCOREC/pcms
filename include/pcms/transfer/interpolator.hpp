@@ -1,6 +1,7 @@
 #ifndef PCMS_TRANSFER_INTERPOLATOR_HPP
 #define PCMS_TRANSFER_INTERPOLATOR_HPP
 
+#include "pcms/field/detail/analytic_like.hpp"
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/out_of_bounds_policy.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
@@ -36,6 +37,29 @@ template <typename T = Real>
 {
   return std::make_unique<detail::Interpolator<T>>(
     std::move(source), std::move(target_space), policy);
+}
+
+/// @brief Interpolates `source` at the DOF holders of `target`'s space, as
+///        CreateInterpolator(source's space, target's space)->Apply does. A
+///        convenience for a one-off transfer: build the operator once with
+///        CreateInterpolator for repeated use.
+/// @throws pcms_error as CreateInterpolator and TransferOperator::Apply
+template <typename T>
+void Interpolate(const Function<T>& source, Function<T>& target)
+{
+  CreateInterpolator<T>(source.GetSpacePtr(), target.GetSpacePtr())
+    ->Apply(source, target);
+}
+
+/// @brief Interpolates the analytic function `fn` at the DOF holders of
+///        `target`'s space. fn takes points in `target`'s coordinate system
+///        and writes values in its value basis.
+/// @throws pcms_error as AnalyticSpace::CreateFunction and Interpolate
+template <typename T, typename F>
+  requires detail::AnalyticFunctorOf<F, T>
+void Interpolate(const F& fn, Function<T>& target)
+{
+  Interpolate(detail::AnalyticLike(fn, target), target);
 }
 
 } // namespace pcms

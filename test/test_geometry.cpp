@@ -170,8 +170,11 @@ TEST_CASE("One bind serves every space on a geometry")
   REQUIRE(cells->GetGeometry() == geometry);
 
   auto f = scalars->CreateFunction<Real>("f");
-  pcms::test::SetField(
-    f, OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return pcms::test::linear_f(x(0), x(1));
+  };
+  pcms::Interpolate(linear, f);
   const auto pts = pcms::test::StandardEvalCoords2D();
   const auto bound = pcms::test::Bind(*geometry, pts);
   REQUIRE(bound->GetGeometry() == geometry);
@@ -186,11 +189,14 @@ TEST_CASE("One bind serves every space on a geometry")
 
   // the three components of the vector space see the same points
   auto g = vectors->CreateFunction<Real>("g");
-  pcms::test::SetFieldComponents(g, [](Real x, Real y, Real* out) {
+  const auto shifted_linear =
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v)
+  {
     for (int c = 0; c < 3; ++c) {
-      out[c] = pcms::test::linear_f(x, y) + c;
+      v(c) = pcms::test::linear_f(x(0), x(1)) + c;
     }
-  });
+  };
+  pcms::Interpolate(shifted_linear, g);
   const auto values =
     pcms::test::EvaluateToHost(*vectors->CreatePointEvaluator<Real>(bound), g,
                                g.GetData().GetValueBasis(), 3);
@@ -330,8 +336,11 @@ TEST_CASE("Correct owner hints give the search's bind")
   auto geometry = MakeGeometry(mesh);
   auto space = MakeSpace(geometry, 1, 1);
   auto f = space->CreateFunction<Real>("f");
-  pcms::test::SetField(
-    f, OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return pcms::test::linear_f(x(0), x(1));
+  };
+  pcms::Interpolate(linear, f);
 
   // the element centroids, with their elements as owners
   const LO nelems = mesh.nelems();
@@ -426,11 +435,13 @@ TEST_CASE("Search options are honoured")
   auto coarse_space = MakeSpace(coarse, 1, 1);
   auto derived_space = MakeSpace(derived, 1, 1);
   auto f = coarse_space->CreateFunction<Real>("f");
-  pcms::test::SetField(
-    f, OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return pcms::test::linear_f(x(0), x(1));
+  };
+  pcms::Interpolate(linear, f);
   auto g = derived_space->CreateFunction<Real>("g");
-  pcms::test::SetField(
-    g, OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+  pcms::Interpolate(linear, g);
 
   // inside and outside points
   std::vector<Real> pts = pcms::test::StandardEvalCoords2D();
@@ -696,8 +707,11 @@ TEST_CASE("Points the adjacency search cannot start from are missing")
       vertices, pcms::NeighbourhoodOptions{.radius = 0.5, .min_supports = 3}),
     pcms::MLSOptions{.degree = 1});
   auto f = space->CreateFunction<Real>();
-  pcms::test::SetField(
-    f, OMEGA_H_LAMBDA(Real x, Real y) { return pcms::test::linear_f(x, y); });
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return pcms::test::linear_f(x(0), x(1));
+  };
+  pcms::Interpolate(linear, f);
   const std::vector<Real> pts{0.25, 0.25, 5.5, 5.5};
   auto coords = pcms::test::CreateDeviceCoordinateView(pts, system);
   const auto bound = space->GetGeometry()->Bind(
@@ -1060,13 +1074,17 @@ TEST_CASE("Omega_h evaluators use the entity the search finds",
       return 1.0 + 2.0 * p[0] - 3.0 * p[1] + (dim == 3 ? 0.5 * p[2] : 0.0);
     };
     if (dim == 2) {
-      pcms::test::SetField(
-        f1, OMEGA_H_LAMBDA(Real x, Real y) { return 1.0 + 2.0 * x - 3.0 * y; });
+      const auto linear_2d = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+      {
+        return 1.0 + 2.0 * x(0) - 3.0 * x(1);
+      };
+      pcms::Interpolate(linear_2d, f1);
     } else {
-      pcms::test::SetField(
-        f1, OMEGA_H_LAMBDA(Real x, Real y, Real z) {
-          return 1.0 + 2.0 * x - 3.0 * y + 0.5 * z;
-        });
+      const auto linear_3d = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+      {
+        return 1.0 + 2.0 * x(0) - 3.0 * x(1) + 0.5 * x(2);
+      };
+      pcms::Interpolate(linear_3d, f1);
     }
     const auto values = EvaluateColdAndWarm(geometry, p1, f1, pts);
     for (LO i = 0; i < n; ++i) {
@@ -1127,8 +1145,12 @@ TEST_CASE("MeshFields values at shared entities equal the Omega_h P1 values",
   {
     return 1.0 + 2.0 * x - 3.0 * y + 0.25 * x * y;
   };
-  pcms::test::SetField(f_omega_h, quadratic_ish);
-  pcms::test::SetField(f_mesh_fields, quadratic_ish);
+  const auto bilinear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return quadratic_ish(x(0), x(1));
+  };
+  pcms::Interpolate(bilinear, f_omega_h);
+  pcms::Interpolate(bilinear, f_mesh_fields);
   const auto coords = pcms::test::CreateDeviceCoordinateView(
     pts, geometry->GetCoordinateSystem());
   const auto bound = geometry->Bind(coords.coordinate_view);
@@ -1156,8 +1178,11 @@ TEST_CASE("MeshFields evaluates P2 fields through the geometry's bind")
   auto p2 = CreateLagrangeSpace(
     geometry, 2, 1, LagrangeOptions{.backend = LagrangeBackend::MeshFields});
   auto f2 = p2->CreateFunction<Real>("f2");
-  pcms::test::SetField(
-    f2, OMEGA_H_LAMBDA(Real x, Real y) { return Quadratic(x, y); });
+  const auto quadratic = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return Quadratic(x(0), x(1));
+  };
+  pcms::Interpolate(quadratic, f2);
 
   const auto pts = pcms::test::StandardEvalCoords2D();
   const auto bound = pcms::test::Bind(*geometry, pts);

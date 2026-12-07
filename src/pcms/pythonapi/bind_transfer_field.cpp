@@ -8,6 +8,7 @@
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/point_evaluator.hpp"
 #include "pcms/transfer/interpolator.hpp"
+#include "pcms/transfer/l2_inner_product.hpp"
 #include "pcms/transfer/projection.hpp"
 #include "pcms/field/out_of_bounds_policy.hpp"
 #include "pcms/pythonapi/numpy_array_transform.hpp"
@@ -27,6 +28,11 @@ namespace py = pybind11;
 
 namespace pcms
 {
+
+// Defined in bind_field_base.cpp: the analytic function of a callable fn(x)
+// in the coordinate system, value basis and components of `like`.
+Function<Real> CreatePyAnalyticLike(py::function fn,
+                                    const Function<Real>& like);
 
 void bind_transfer_field_module(py::module& m)
 {
@@ -140,6 +146,26 @@ void bind_transfer_field_module(py::module& m)
     "(create_mapped_space).");
 
   m.def(
+    "interpolate",
+    [](const Function<Real>& source, Function<Real>& target) {
+      Interpolate(source, target);
+    },
+    py::arg("source"), py::arg("target"),
+    "Interpolate `source` onto `target` once: "
+    "create_interpolator(source.get_space(), target.get_space())"
+    ".apply(source, target). For repeated transfers, create the interpolator "
+    "once.");
+  m.def(
+    "interpolate",
+    [](py::function fn, Function<Real>& target) {
+      Interpolate(CreatePyAnalyticLike(std::move(fn), target), target);
+    },
+    py::arg("source"), py::arg("target"),
+    "Interpolate the callable fn(x) onto `target` once: x is an (n, dim) "
+    "array of points in target's coordinate system, and fn returns their "
+    "values in target's value basis.");
+
+  m.def(
     "create_copy",
     [](const Immutable<FunctionSpace>& source_space,
        const Immutable<FunctionSpace>& target_space) {
@@ -205,6 +231,43 @@ void bind_transfer_field_module(py::module& m)
     "the right-hand side on a Gauss rule of the target space's geometry. The "
     "source is evaluated in the target's coordinate system. Setup is cached; "
     "call apply() repeatedly.");
+
+  m.def(
+    "project",
+    [](const Function<Real>& source, Function<Real>& target) {
+      Project(source, target);
+    },
+    py::arg("source"), py::arg("target"),
+    "Project `source` onto `target` once: "
+    "create_projection(source.get_space(), target.get_space())"
+    ".apply(source, target). For repeated transfers, create the projection "
+    "once.");
+  m.def(
+    "project",
+    [](py::function fn, Function<Real>& target) {
+      Project(CreatePyAnalyticLike(std::move(fn), target), target);
+    },
+    py::arg("source"), py::arg("target"),
+    "Project the callable fn(x) onto `target` once: x is an (n, dim) array of "
+    "points in target's coordinate system, and fn returns their values in "
+    "target's value basis.");
+
+  m.def(
+    "l2_norm_difference",
+    [](const Function<Real>& u, const Function<Real>& v) {
+      return L2NormDifference(u, v);
+    },
+    py::arg("u"), py::arg("v"),
+    "The L2 norm of u - v on the quadrature of u's space");
+  m.def(
+    "l2_norm_difference",
+    [](const Function<Real>& u, py::function fn) {
+      return L2NormDifference(u, CreatePyAnalyticLike(std::move(fn), u));
+    },
+    py::arg("u"), py::arg("v"),
+    "The L2 norm of u - fn on the quadrature of u's space: fn(x) takes an "
+    "(n, dim) array of points in u's coordinate system and returns their "
+    "values in u's value basis.");
 
 #ifdef PCMS_ENABLE_OMEGA_H
 

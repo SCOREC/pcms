@@ -2,6 +2,7 @@
 #define PCMS_FIELD_DETAIL_FIELD_OPS_HPP
 
 #include "pcms/field/field.hpp"
+#include "pcms/field/function_space.hpp"
 #include "pcms/utility/assert.hpp"
 #include <cmath>
 #include <span>
@@ -107,6 +108,16 @@ template <typename T>
   T max = MaxNormLocal(x.GetData());
   MaxOverRanks(x.GetData(), std::span<T>(&max, 1));
   return max;
+}
+
+/// @return the largest |a_i - b_i| over the owned coefficients of every rank
+template <typename T>
+[[nodiscard]] T MaxDifference(const Function<T>& a, const Function<T>& b)
+{
+  auto difference = a.GetSpace().template CreateFunction<T>(
+    "difference", a.GetData().GetValueBasis());
+  LinearSum(T{1}, a, T{-1}, b, difference);
+  return MaxNorm(difference);
 }
 
 /// @return the Euclidean norm of the coefficients

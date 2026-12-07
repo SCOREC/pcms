@@ -5,6 +5,7 @@
 // CreateConservativeProjection throws pcms_error in a build without
 // PCMS_ENABLE_OMEGA_H.
 
+#include "pcms/field/detail/analytic_like.hpp"
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
 #include "pcms/geometry/quadrature.hpp"
@@ -39,6 +40,24 @@ namespace pcms
 std::unique_ptr<TransferOperator<Real>> CreateProjection(
   std::shared_ptr<const PointEvaluatorFactory> source,
   std::shared_ptr<const FunctionSpace> target_space);
+
+/// @brief Projects `source` onto `target`'s space, as CreateProjection(source's
+///        space, target's space)->Apply does. A convenience for a one-off
+///        transfer: build the operator once with CreateProjection for
+///        repeated use.
+/// @throws pcms_error as CreateProjection and TransferOperator::Apply
+void Project(const Function<Real>& source, Function<Real>& target);
+
+/// @brief Projects the analytic function `fn` onto `target`'s space. fn takes
+///        points in `target`'s coordinate system and writes values in its
+///        value basis.
+/// @throws pcms_error as AnalyticSpace::CreateFunction and Project
+template <typename F>
+  requires detail::AnalyticFunctorOf<F, Real>
+void Project(const F& fn, Function<Real>& target)
+{
+  Project(detail::AnalyticLike(fn, target), target);
+}
 
 struct ConservativeProjectionOptions
 {

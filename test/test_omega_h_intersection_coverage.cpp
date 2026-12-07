@@ -34,8 +34,11 @@ std::vector<pcms::Real> CoveragePerTargetElement(Omega_h::Mesh& source_mesh,
 
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
-  pcms::test::SetField(
-    source, KOKKOS_LAMBDA(pcms::Real, pcms::Real, pcms::Real) { return 1.0; });
+  const auto one = KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/)
+  {
+    return 1.0;
+  };
+  pcms::Interpolate(one, source);
 
   // Lumped: for a P0 target the mass matrix is diagonal either way, so this
   // is an exact division by the element volume and adds no error of its own.

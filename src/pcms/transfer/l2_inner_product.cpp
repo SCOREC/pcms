@@ -71,12 +71,13 @@ Real L2Integral::Inner(const Field<Real>& u, const Field<Real>& v) const
   return form_->Pair(u, v);
 }
 
-Real L2Integral::Distance(const Field<Real>& u, const Field<Real>& v) const
+Real L2Integral::NormDifference(const Field<Real>& u,
+                                const Field<Real>& v) const
 {
   const auto uu = form_->EvaluateTest(u);
   const auto vv = form_->EvaluateTrial(v);
-  pcms::detail::CheckWrittenValueBasis("L2Integral::Distance", uu.GetBasis(),
-                                       vv.GetBasis());
+  pcms::detail::CheckWrittenValueBasis("L2Integral::NormDifference",
+                                       uu.GetBasis(), vv.GetBasis());
   const auto difference = Difference(uu.GetValues(), vv.GetValues());
   const ValueView<const Real, DeviceMemorySpace> d(
     uu.GetBasis(), MakeConstRank2View(difference));
@@ -87,6 +88,11 @@ Real L2Integral::Norm(const Field<Real>& u) const
 {
   const auto values = form_->EvaluateTest(u);
   return std::sqrt(form_->Contract(values, values));
+}
+
+Real L2NormDifference(const Function<Real>& u, const Function<Real>& v)
+{
+  return L2Integral(u.GetSpacePtr(), v.GetSpacePtr()).NormDifference(u, v);
 }
 
 } // namespace pcms

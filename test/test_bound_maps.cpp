@@ -122,20 +122,6 @@ struct RotatedToCylindrical
   }
 };
 
-// Sets the DOFs of `f` to `value(holder coordinates)`.
-template <typename F>
-void SetFromHolders(pcms::Field<Real>& f, F value)
-{
-  const auto holders = pcms::test::CopyCoordinatesToHost(
-    f.GetLayout().GetDOFHolderCoordinates().GetValues());
-  Kokkos::View<Real**, HostMemorySpace> dofs("dofs", holders.extent(0), 3);
-  for (std::size_t i = 0; i < holders.extent(0); ++i) {
-    value(&holders(i, 0), &dofs(i, 0));
-  }
-  f.SetDOFHolderDataHost(ValueView<const Real, HostMemorySpace>(
-    f.GetData().GetValueBasis(), pcms::MakeConstRank2View(dofs)));
-}
-
 // Binds `coords` on the geometry of `space` seen through `map`.
 std::shared_ptr<const pcms::BoundPoints> BindThrough(
   std::shared_ptr<const FunctionSpace> space,
@@ -156,10 +142,11 @@ TEST_CASE("Bind with a map: scalar evaluation maps the query points")
   auto src = BuildCylindricalSource(lib, src_mesh, 1);
   auto tgt = BuildCartesianTarget(lib, tgt_mesh, 1);
   auto f = src->CreateFunction<Real>("f");
-  pcms::test::SetField(
-    f, OMEGA_H_LAMBDA(Real r, Real theta, Real z) {
-      return 2.0 * r + 3.0 * theta - z;
-    });
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return 2.0 * x(0) + 3.0 * x(1) - x(2);
+  };
+  pcms::Interpolate(linear, f);
 
   const auto pts = tgt->GetLayout()->GetDOFHolderCoordinates();
   const int n = static_cast<int>(pts.GetValues().extent(0));
@@ -199,11 +186,14 @@ TEST_CASE("Bind with a map: vector evaluation rotates into the target basis")
   auto tgt = BuildCartesianTarget(lib, tgt_mesh, 3);
   auto b = src->CreateFunction<Real>(
     "b", {.scaling = ComponentScaling::Physical, .variance = values::Vector});
-  pcms::test::SetFieldComponents(b, [](Real r, Real, Real z, Real* out) {
-    out[0] = r;
-    out[1] = 0.0;
-    out[2] = z;
-  });
+  const auto position =
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v)
+  {
+    v(0) = x(0);
+    v(1) = 0.0;
+    v(2) = x(2);
+  };
+  pcms::Interpolate(position, b);
 
   const auto pts = tgt->GetLayout()->GetDOFHolderCoordinates();
   const int n = static_cast<int>(pts.GetValues().extent(0));
@@ -273,11 +263,14 @@ TEST_CASE("Bind with a map: FILL rows survive the rotation untouched")
   auto tgt = BuildCartesianTarget(lib, tgt_mesh, 3, 3.0);
   auto b = src->CreateFunction<Real>(
     "b", {.scaling = ComponentScaling::Physical, .variance = values::Vector});
-  pcms::test::SetFieldComponents(b, [](Real r, Real, Real z, Real* out) {
-    out[0] = r;
-    out[1] = 0.0;
-    out[2] = z;
-  });
+  const auto position =
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v)
+  {
+    v(0) = x(0);
+    v(1) = 0.0;
+    v(2) = x(2);
+  };
+  pcms::Interpolate(position, b);
 
   const Real fill = -7.0;
   const auto pts = tgt->GetLayout()->GetDOFHolderCoordinates();
@@ -317,11 +310,14 @@ TEST_CASE("Bind with a map: in-bounds values equal to the fill value are "
   const Real fill = 1.0;
   auto b = src->CreateFunction<Real>(
     "b", {.scaling = ComponentScaling::Physical, .variance = values::Vector});
-  pcms::test::SetFieldComponents(b, [fill](Real, Real, Real, Real* out) {
-    out[0] = fill;
-    out[1] = fill;
-    out[2] = fill;
-  });
+  const auto constant = KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*x*/,
+                                      const pcms::AnalyticValue& v)
+  {
+    v(0) = fill;
+    v(1) = fill;
+    v(2) = fill;
+  };
+  pcms::Interpolate(constant, b);
 
   const auto pts = tgt->GetLayout()->GetDOFHolderCoordinates();
   const int n = static_cast<int>(pts.GetValues().extent(0));
@@ -389,8 +385,11 @@ TEST_CASE("Bind with a map: a rebind reuses the bind in place")
   auto second = pcms::test::CreateDeviceCoordinateView(
     {0.9, 0.3, 0.4, 0.3, 0.4, 0.8}, pcms::csys::CreateCartesian(3), 3);
   auto f = src->CreateFunction<Real>("f");
-  pcms::test::SetField(
-    f, OMEGA_H_LAMBDA(Real r, Real theta, Real z) { return r + theta - z; });
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return x(0) + x(1) - x(2);
+  };
+  pcms::Interpolate(linear, f);
   auto bound = geometry.Bind(first.coordinate_view);
   const auto* previous = bound.get();
   bound = geometry.Rebind(std::move(bound), second.coordinate_view);
@@ -474,16 +473,22 @@ TEST_CASE("Bind with a map: one map serves many fields, spaces and targets")
     "b", {.scaling = ComponentScaling::Physical, .variance = values::Vector});
   auto e = src->CreateFunction<Real>(
     "e", {.scaling = ComponentScaling::Physical, .variance = values::Vector});
-  pcms::test::SetFieldComponents(b, [](Real r, Real, Real z, Real* out) {
-    out[0] = r;
-    out[1] = 0.0;
-    out[2] = z;
-  });
-  pcms::test::SetFieldComponents(e, [](Real r, Real, Real z, Real* out) {
-    out[0] = 2.0 * r;
-    out[1] = 0.0;
-    out[2] = -z;
-  });
+  const auto position =
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v)
+  {
+    v(0) = x(0);
+    v(1) = 0.0;
+    v(2) = x(2);
+  };
+  pcms::Interpolate(position, b);
+  const auto stretch =
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v)
+  {
+    v(0) = 2.0 * x(0);
+    v(1) = 0.0;
+    v(2) = -x(2);
+  };
+  pcms::Interpolate(stretch, e);
 
   // One mapped space for every target; one bind per target serves every
   // field on the source space.
@@ -516,8 +521,11 @@ TEST_CASE("Bind with a map: one map serves many fields, spaces and targets")
       CreateLagrangeSpace(src->GetGeometry(), 1, 1,
                           LagrangeOptions{.backend = LagrangeBackend::OmegaH});
     auto f = scalars->CreateFunction<Real>("f");
-    pcms::test::SetField(
-      f, OMEGA_H_LAMBDA(Real r, Real, Real z) { return r + z; });
+    const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+    {
+      return x(0) + x(2);
+    };
+    pcms::Interpolate(linear, f);
     const auto bound =
       BindThrough(src, map, tgt_a->GetLayout()->GetDOFHolderCoordinates());
     const auto vectors = pcms::test::EvaluateToHost(
@@ -541,11 +549,14 @@ TEST_CASE("Mapped spaces nest: a chain carries vectors through each map")
   auto src = BuildCylindricalSource(lib, src_mesh, 3);
   auto b = src->CreateFunction<Real>(
     "b", {.scaling = ComponentScaling::Physical, .variance = values::Vector});
-  pcms::test::SetFieldComponents(b, [](Real r, Real, Real z, Real* out) {
-    out[0] = r;
-    out[1] = 0.0;
-    out[2] = z;
-  });
+  const auto position =
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v)
+  {
+    v(0) = x(0);
+    v(1) = 0.0;
+    v(2) = x(2);
+  };
+  pcms::Interpolate(position, b);
   // query points x' of a frame rotated by alpha about z: x = R(alpha) x'
   const Real alpha = 0.4;
   const auto rotation = pcms::CreateCoordinateMap<3, 3>(
@@ -648,17 +659,23 @@ TEST_CASE("Mapped spaces nest: a request converts at the level of its system")
                                     RotatedToCylindrical{alpha}));
   const ValueBasis u_vector{u, ComponentScaling::Physical, values::Vector};
   auto x = leaf->CreateFunction<Real>("x", CartesianVector());
-  SetFromHolders(x, [](const Real* p, Real* out) {
+  const auto position =
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& p, const pcms::AnalyticValue& v)
+  {
     for (int d = 0; d < 3; ++d) {
-      out[d] = p[d];
+      v(d) = p(d);
     }
-  });
+  };
+  pcms::Interpolate(position, x);
   auto e_r = leaf->CreateFunction<Real>("e_r", CylindricalVector());
-  SetFromHolders(e_r, [](const Real*, Real* out) {
-    out[0] = 1;
-    out[1] = 0;
-    out[2] = 0;
-  });
+  const auto unit_radial = KOKKOS_LAMBDA(const pcms::AnalyticPoint& /*p*/,
+                                         const pcms::AnalyticValue& v)
+  {
+    v(0) = 1;
+    v(1) = 0;
+    v(2) = 0;
+  };
+  pcms::Interpolate(unit_radial, e_r);
   const std::vector<Real> pts = {0.7, 0.3, 0.4, 0.5, 0.6, 0.9};
   const int n = 2;
   auto query = pcms::test::CreateDeviceCoordinateView(pts, u, 3);
@@ -716,11 +733,14 @@ TEST_CASE("Interpolator from a mapped space transfers across systems")
   auto b_src = src->CreateFunction<Real>(
     "b", {.scaling = ComponentScaling::Physical, .variance = values::Vector});
   auto b_tgt = tgt->CreateFunction<Real>("b", {.variance = values::Vector});
-  pcms::test::SetFieldComponents(b_src, [](Real r, Real, Real z, Real* out) {
-    out[0] = r;
-    out[1] = 0.0;
-    out[2] = z;
-  });
+  const auto position =
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v)
+  {
+    v(0) = x(0);
+    v(1) = 0.0;
+    v(2) = x(2);
+  };
+  pcms::Interpolate(position, b_src);
 
   const auto op = pcms::CreateInterpolator<Real>(
     pcms::CreateMappedSpace(src, CartToCyl()), tgt);
@@ -802,29 +822,26 @@ TEST_CASE("Interpolator from a mapped space passes through values already in "
     src->CreateFunction<Real>("b", {.system = pcms::csys::CreateCartesian(3),
                                     .variance = values::Vector});
   auto b_tgt = tgt->CreateFunction<Real>("b", {.variance = values::Vector});
-  pcms::test::SetFieldComponents(b_src,
-                                 [](Real r, Real theta, Real z, Real* out) {
-                                   out[0] = r;
-                                   out[1] = theta;
-                                   out[2] = z;
-                                 });
+  const auto linear =
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v)
+  {
+    v(0) = x(0);
+    v(1) = x(1);
+    v(2) = x(2);
+  };
+  pcms::Interpolate(linear, b_src);
 
   const auto op = pcms::CreateInterpolator<Real>(
     pcms::CreateMappedSpace(src, CartToCyl()), tgt);
   op->Apply(b_src, b_tgt);
 
-  const auto coords = pcms::test::CopyCoordinatesToHost(
-    tgt->GetLayout()->GetDOFHolderCoordinates().GetValues());
-  const auto result = b_tgt.GetDOFHolderDataHost().GetValues();
-  for (int i = 0; i < static_cast<int>(coords.extent(0)); ++i) {
-    const Real x = coords(i, 0), y = coords(i, 1);
-    CAPTURE(i);
-    REQUIRE_THAT(result(i, 0),
-                 WithinAbs(std::sqrt(x * x + y * y), pcms::test::EvalTol));
-    REQUIRE_THAT(result(i, 1),
-                 WithinAbs(std::atan2(y, x), pcms::test::EvalTol));
-    REQUIRE_THAT(result(i, 2), WithinAbs(coords(i, 2), pcms::test::EvalTol));
-  }
+  pcms::test::CheckAtHolders(
+    b_tgt,
+    [](const auto& x, size_t i, int c) {
+      return c == 0 ? std::hypot(x(i, 0), x(i, 1))
+                    : (c == 1 ? std::atan2(x(i, 1), x(i, 0)) : x(i, 2));
+    },
+    pcms::test::EvalTol);
 }
 
 TEST_CASE("Bind with a map: an evaluator whose values are re-expressed has no "

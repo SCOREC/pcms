@@ -3,6 +3,7 @@
 #include <Omega_h_build.hpp>
 #include <Omega_h_library.hpp>
 #include <pcms/backends/uniform_grid/geometry.hpp>
+#include <pcms/field/analytic_function.hpp>
 #include <pcms/field/detail/simple_field_data.hpp>
 #include <pcms/field/field_metadata.hpp>
 #include <pcms/field/function_spaces.hpp>
@@ -102,9 +103,15 @@ private:
     pcms::CreateEmptyLayout(pcms::csys::CreateCartesian(1), 1);
 };
 
+// sets the DOFs, as a dual field holds them
 void SetOnes(pcms::Field<Real>& field)
 {
-  pcms::test::SetField(field, OMEGA_H_LAMBDA(Real, Real) { return 1.0; });
+  Kokkos::View<Real**, pcms::HostMemorySpace> ones(
+    "ones", field.GetLayout().GetNumDofHolder(),
+    field.GetLayout().GetNumComponents());
+  Kokkos::deep_copy(ones, 1.0);
+  field.SetDOFHolderDataHost(pcms::ValueView<const Real, pcms::HostMemorySpace>(
+    field.GetData().GetValueBasis(), pcms::MakeConstRank2View(ones)));
 }
 
 } // namespace
@@ -199,6 +206,21 @@ TEST_CASE("a FieldFactory takes metadata and a value basis", "[metadata]")
     std::make_unique<pcms::detail::SimpleFieldData<Real>>(factory.GetLayout(),
                                                           pcms::ValueBasis{}));
   REQUIRE(wrapped.GetMetadata().duality == Duality::Primal);
+}
+
+TEST_CASE("FunctionSpace requires the geometry of its evaluator source")
+{
+  const auto system = pcms::csys::CreateCylindricalRThetaZ();
+  const auto layout = pcms::CreateEmptyLayout(system, 1);
+  const auto evaluator = pcms::CreateAnalyticSpace(system);
+  REQUIRE_THROWS_WITH(pcms::FunctionSpace(layout, evaluator, nullptr),
+                      ContainsSubstring("the geometry must not be null"));
+  REQUIRE_THROWS_WITH(pcms::FunctionSpace(layout, nullptr, nullptr),
+                      ContainsSubstring("the geometry must not be null"));
+  REQUIRE_THROWS_WITH(
+    pcms::FunctionSpace(layout, evaluator,
+                        pcms::CreateAnalyticSpace(system)->GetGeometry()),
+    ContainsSubstring("the evaluator source's geometry"));
 }
 
 TEST_CASE("transfers check the duality", "[metadata]")

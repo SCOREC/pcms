@@ -2,8 +2,11 @@
 #define PCMS_TEST_FIELD_TEST_UTILS_HPP
 
 #include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <Kokkos_Core.hpp>
 #include "pcms/configuration.hpp"
+#include "pcms/field/analytic_function.hpp"
 #include "pcms/field/field.hpp"
 #include "pcms/field/field_data.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
@@ -22,6 +25,9 @@
 #include "pcms/backends/omega_h/omega_h.hpp"
 #endif
 #include "pcms/field/function_spaces.hpp"
+#include "pcms/field/detail/field_ops.hpp"
+#include "pcms/transfer/interpolator.hpp"
+#include "pcms/transfer/l2_inner_product.hpp"
 #include <cmath>
 #include <memory>
 #include <string>
@@ -235,40 +241,6 @@ inline std::vector<Real> CopyOmegaHRealsToVector(const Omega_h::Reals& coords)
                            coords_read.data() + coords_read.size());
 }
 
-inline double IntegrateP0Field(Omega_h::Mesh& mesh, const Field<Real>& field)
-{
-  const auto values =
-    pcms::detail::FlattenToRank1View(field.GetDOFHolderDataHost().GetValues());
-  const auto measures = Omega_h::measure_elements_real(&mesh);
-  const auto measures_h = Omega_h::HostRead<Omega_h::Real>(measures);
-
-  double integral = 0.0;
-  for (Omega_h::LO e = 0; e < mesh.nelems(); ++e) {
-    integral += measures_h[e] * values[e];
-  }
-  return integral;
-}
-
-inline double IntegrateP1Field(Omega_h::Mesh& mesh, const Field<Real>& field)
-{
-  const auto values =
-    pcms::detail::FlattenToRank1View(field.GetDOFHolderDataHost().GetValues());
-  const auto measures = Omega_h::measure_elements_real(&mesh);
-  const auto measures_h = Omega_h::HostRead<Omega_h::Real>(measures);
-  const auto elem_verts_h =
-    Omega_h::HostRead<Omega_h::LO>(mesh.ask_elem_verts());
-  const int verts_per_elem = mesh.dim() + 1;
-
-  double integral = 0.0;
-  for (Omega_h::LO e = 0; e < mesh.nelems(); ++e) {
-    double avg = 0.0;
-    for (int k = 0; k < verts_per_elem; ++k) {
-      avg += values[elem_verts_h[verts_per_elem * e + k]];
-    }
-    integral += measures_h[e] * (avg / verts_per_elem);
-  }
-  return integral;
-}
 #endif // PCMS_ENABLE_OMEGA_H
 
 // Min/max of an order-1 nodal field. For P1, nodal values are min/max
@@ -355,94 +327,27 @@ inline std::vector<Real> EvaluateReferenceFunction(const std::vector<Real>& pts,
                            expected_host.data() + expected_host.extent(0));
 }
 
-template <typename DataView, typename CoordsView, typename Func>
-struct SetFieldFunctor
+// `g` holds f(x, i, c) at the DOF holders x(i, d) of its space.
+template <typename F>
+void CheckAtHolders(const Function<Real>& g, F f, Real tol)
 {
-  DataView data;
-  CoordsView coords;
-  Func f;
-
-  SetFieldFunctor(DataView data_, CoordsView coords_, Func f_)
-    : data(data_), coords(coords_), f(f_)
-  {
-  }
-
-  KOKKOS_INLINE_FUNCTION
-  void operator()(int i) const
-  {
-    if constexpr (std::is_invocable_v<Func, Real>) {
-      data(i) = f(coords(i, 0));
-    } else if constexpr (std::is_invocable_v<Func, Real, Real, Real>) {
-      data(i) = f(coords(i, 0), coords(i, 1), coords(i, 2));
-    } else {
-      data(i) = f(coords(i, 0), coords(i, 1));
+  const auto coords =
+    CopyCoordinatesToHost(g.GetLayout().GetDOFHolderCoordinates().GetValues());
+  const auto values = g.GetDOFHolderDataHost().GetValues();
+  REQUIRE(values.extent(0) == coords.extent(0));
+  for (size_t i = 0; i < coords.extent(0); ++i) {
+    for (size_t c = 0; c < values.extent(1); ++c) {
+      CAPTURE(i, c);
+      REQUIRE_THAT(values(i, c), Catch::Matchers::WithinAbs(
+                                   f(coords, i, static_cast<int>(c)), tol));
     }
   }
-};
-
-// Set scalar DOF data by sampling func at each DOF-holder coordinate. The
-// arity of func selects the spatial dimension: func(x) for 1D layouts,
-// func(x, y) for 2D, func(x, y, z) for 3D.
-template <typename ExecutionSpace = DefaultExecutionSpace, typename Func>
-inline void SetField(Field<Real>& field, Func func)
-{
-  using MemorySpace = typename ExecutionSpace::memory_space;
-
-  static_assert(std::is_invocable_v<Func, Real> ||
-                  std::is_invocable_v<Func, Real, Real> ||
-                  std::is_invocable_v<Func, Real, Real, Real>,
-                "SetField requires func(x), func(x, y) or func(x, y, z)");
-
-  auto dof_coords = field.GetLayout().GetDOFHolderCoordinates().GetValues();
-  int n = static_cast<int>(dof_coords.extent(0));
-
-  Kokkos::View<Real*, MemorySpace> data_device("data_device", n);
-  Kokkos::parallel_for("field_test_utils_set_field",
-                       Kokkos::RangePolicy<ExecutionSpace>(0, n),
-                       SetFieldFunctor{data_device, dof_coords, func});
-
-  auto data_host =
-    Kokkos::create_mirror_view_and_copy(HostMemorySpace(), data_device);
-  field.SetDOFHolderDataHost(
-    pcms::ValueView<const pcms::Real, pcms::HostMemorySpace>(
-      pcms::ValueBasis{},
-      Rank2View<const Real, HostMemorySpace>(data_host.data(), n, 1)));
 }
 
-// Set multi-component DOF data by sampling func at each DOF-holder
-// coordinate, writing the components through the out pointer. The arity of
-// func selects the spatial dimension: func(x, y, out) for 2D layouts,
-// func(x, y, z, out) for 3D, func(x, out) for 1D. Host-side; the component
-// count comes from the field's layout.
-template <typename Func>
-inline void SetFieldComponents(Field<Real>& field, Func func)
+// The integral of a scalar function on the quadrature of its space.
+inline Real Integral(const Function<Real>& u)
 {
-  const auto coords = field.GetLayout().GetDOFHolderCoordinates().GetValues();
-  const int n = static_cast<int>(coords.extent(0));
-  const int num_components = field.GetLayout().GetNumComponents();
-
-  static_assert(std::is_invocable_v<Func, Real, Real*> ||
-                  std::is_invocable_v<Func, Real, Real, Real*> ||
-                  std::is_invocable_v<Func, Real, Real, Real, Real*>,
-                "SetFieldComponents requires func(x, out), func(x, y, out) "
-                "or func(x, y, z, out)");
-
-  const auto coords_host = CopyCoordinatesToHost(coords);
-  std::vector<Real> data(static_cast<size_t>(n) * num_components);
-  for (int i = 0; i < n; ++i) {
-    Real* out = &data[static_cast<size_t>(i) * num_components];
-    if constexpr (std::is_invocable_v<Func, Real, Real*>) {
-      func(coords_host(i, 0), out);
-    } else if constexpr (std::is_invocable_v<Func, Real, Real, Real, Real*>) {
-      func(coords_host(i, 0), coords_host(i, 1), coords_host(i, 2), out);
-    } else {
-      func(coords_host(i, 0), coords_host(i, 1), out);
-    }
-  }
-  field.SetDOFHolderDataHost(
-    pcms::ValueView<const pcms::Real, pcms::HostMemorySpace>(
-      field.GetData().GetValueBasis(),
-      Rank2View<const Real, HostMemorySpace>(data.data(), n, num_components)));
+  return L2Integral(u.GetSpacePtr()).Apply(u);
 }
 
 // Helper structure to hold device coordinates with proper lifetime management

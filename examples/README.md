@@ -15,11 +15,13 @@ so each one is also a test. They use only the public PCMS API.
 | [fields/coordinate-systems](fields/coordinate-systems) | one function in Cartesian and cylindrical coordinates; mapped spaces; operators built once in a time loop |
 | [transfer/vector-fields](transfer/vector-fields) | vectors and covectors; natural and physical components; transfers between coordinate systems |
 | [transfer/compare](transfer/compare) | interpolation and every projection option side by side: Gauss, Intersection, MonteCarlo, control variates, preserved moments, mass matrices; L2 and moment errors |
+| [transfer/distributed](transfer/distributed) | meshes partitioned differently over several MPI ranks; the same transfers and results on any number of ranks |
 | [coupling/client-server](coupling/client-server) | two programs coupled through PCMS: a server transfers a client's field it knows only by description (C++ only) |
 
 hello-field comes first. mesh-fields and coordinate-systems each build on it,
 and vector-fields builds on coordinate-systems. compare builds on
-mesh-fields. client-server uses the transfers of all of them.
+mesh-fields, and distributed on compare. client-server uses the transfers of
+all of them.
 
 ## Building and running
 
@@ -38,8 +40,10 @@ for those on Omega_h meshes): `python3 examples/fields/hello-field/main.py`.
 `pytest test/python/test_examples.py` runs them all.
 
 An example that needs a capability PCMS was built without (Omega_h for
-mesh-fields and compare, the coupler for client-server) is not built; in
-Python it is skipped by the test.
+mesh-fields, compare and distributed, the coupler for client-server) is not
+built; in Python it is skipped by the test. transfer/distributed runs as a
+test on 1 and on 4 ranks; `pytest` runs its Python twin on one rank, and
+`mpiexec -n 4 python3 main.py` on four.
 
 `python-api-example` and `external-usage-example` are older examples, to be
 replaced by the transfer track; transfer/compare replaces

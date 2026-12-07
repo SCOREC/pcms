@@ -20,12 +20,8 @@ add_subdirectory(transfer/vector-fields)
 if(TARGET Omega_h::omega_h)
   add_subdirectory(fields/mesh-fields)
   add_subdirectory(transfer/compare)
+  add_subdirectory(transfer/distributed)
   if(TARGET pcms::coupler)
     add_subdirectory(coupling/client-server)
   endif()
-endif()
-
-# In-tree only: uses PCMS's mpi_test.
-if(TARGET Omega_h::omega_h AND COMMAND mpi_test)
-  add_subdirectory(distributed-interpolation-example)
 endif()

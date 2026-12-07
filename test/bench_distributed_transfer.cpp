@@ -3,8 +3,9 @@
 // partition. Not a test: run by hand, e.g.
 //   mpirun -np 1 bench_distributed_transfer 2 500 700 7
 // prints the median over the repetitions of the first bind on a new source
-// geometry (with the search's construction), of a bind on it again, and of
-// an Apply, each the maximum over the ranks.
+// geometry (with the search's construction), of a bind on it again, of a
+// geometry bind of the target points and of their rebind in place, and of an
+// Apply, each the maximum over the ranks.
 
 #include <mpi.h>
 
@@ -118,6 +119,8 @@ int main(int argc, char** argv)
 
     std::vector<double> first;
     std::vector<double> again;
+    std::vector<double> bind;
+    std::vector<double> rebind;
     std::vector<double> apply;
     for (int r = 0; r < repetitions; ++r) {
       const auto source = P1(source_mesh);
@@ -129,6 +132,16 @@ int main(int argc, char** argv)
       again.push_back(Time([&] {
         interpolator = pcms::CreateInterpolator<double>(source, target);
       }));
+      std::shared_ptr<const pcms::BoundPoints> bound;
+      bind.push_back(Time([&] {
+        bound = source->GetGeometry()->Bind(
+          target->GetDOFHolderCoordinates(),
+          pcms::OutOfBoundsPolicy{pcms::OutOfBoundsMode::FILL});
+      }));
+      rebind.push_back(Time([&] {
+        bound = source->GetGeometry()->Rebind(
+          std::move(bound), target->GetDOFHolderCoordinates());
+      }));
       for (int a = 0; a < 3; ++a) {
         apply.push_back(
           Time([&] { interpolator->Apply(source_field, target_field); }));
@@ -139,10 +152,14 @@ int main(int argc, char** argv)
     int rank = 0;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     if (rank == 0) {
-      std::printf("%dD %d -> %d cells, %d ranks, %lld target points (max %lld "
-                  "per rank): first bind %.4f s, bind %.4f s, apply %.5f s\n",
-                  dim, source_cells, target_cells, nranks, points, max_points,
-                  Median(first), Median(again), Median(apply));
+      std::printf(
+        "%dD %d -> %d cells, %d ranks, %lld target points (max %lld "
+        "per rank): first bind %.4f s, bind %.4f s, points bind %.4f s, "
+        "rebind %.4f s, "
+        "apply %.5f s\n",
+        dim, source_cells, target_cells, nranks, points, max_points,
+        Median(first), Median(again), Median(bind), Median(rebind),
+        Median(apply));
     }
   }
   MPI_Finalize();

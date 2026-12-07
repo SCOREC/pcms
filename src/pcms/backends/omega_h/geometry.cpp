@@ -8,6 +8,8 @@
 #include <Omega_h_comm.hpp>
 #include "pcms/utility/types.hpp"
 #include "pcms/utility/uniform_grid.hpp"
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -43,9 +45,37 @@ OmegaHMeshBinding::OmegaHMeshBinding(
     omega_h::detail::ElementGuesses(mesh, request.owners, "OmegaHMeshBinding"));
 }
 
+OmegaHMeshBinding::OmegaHMeshBinding(
+  std::shared_ptr<const Geometry> geometry, const BindRequest& request,
+  const omega_h::GridPointSearchVariant& search, Omega_h::Mesh& mesh,
+  Records records)
+  : BoundPoints(std::move(geometry), request),
+    search_(search),
+    mesh_(mesh),
+    point_results_(std::move(records)),
+    num_records_(NumPoints())
+{
+  SetFoundFromRecords();
+}
+
 void OmegaHMeshBinding::RebindImpl()
 {
   Locate({});
+}
+
+void OmegaHMeshBinding::SetFoundFromRecords()
+{
+  std::visit(
+    [&](const auto& s) {
+      constexpr int Dim = std::decay_t<decltype(s)>::Dimension;
+      pcms::detail::ReserveRows(point_found_, "omega_h_point_found",
+                                NumPoints());
+      const auto found =
+        Kokkos::subview(point_found_, Kokkos::make_pair(LO{0}, NumPoints()));
+      omega_h::detail::FoundFlags<Dim>(Results<Dim>(), found);
+      SetFound(found);
+    },
+    search_);
 }
 
 void OmegaHMeshBinding::Locate(Kokkos::View<const LO*, DeviceMemorySpace> hints)
@@ -66,7 +96,6 @@ void OmegaHMeshBinding::Locate(Kokkos::View<const LO*, DeviceMemorySpace> hints)
       }
       pcms::detail::ReserveRows(results, "omega_h_point_results", n);
       pcms::detail::ReserveRows(point_guesses_, "omega_h_point_guesses", n);
-      pcms::detail::ReserveRows(point_found_, "omega_h_point_found", n);
       const auto point_results = Kokkos::subview(results, first);
       const auto point_guesses = Kokkos::subview(point_guesses_, first);
       Kokkos::View<const LO*, DeviceMemorySpace> guesses;
@@ -80,12 +109,10 @@ void OmegaHMeshBinding::Locate(Kokkos::View<const LO*, DeviceMemorySpace> hints)
         guesses = point_guesses;
       }
       s.Locate(LocatedPointValues(), guesses, point_results);
-      const auto found = Kokkos::subview(point_found_, first);
-      omega_h::detail::FoundFlags<Dim>(point_results, found);
       num_records_ = n;
-      SetFound(found);
     },
     search_);
+  SetFoundFromRecords();
 }
 
 } // namespace pcms::detail
@@ -188,6 +215,53 @@ GridPointSearchVariant MakeGridSearch(Omega_h::Mesh& mesh,
     "MakeGridSearch: only 2D and 3D meshes are supported");
 }
 
+namespace
+{
+
+// the localization over the ranks by the box of each rank's vertices, grown
+// by the search tolerance
+template <int Dim>
+std::unique_ptr<localization::DistributedLocalization> RankBoxes(
+  Omega_h::Mesh& mesh, const SearchOptions& options)
+{
+  std::optional<AABBox<Dim>> box;
+  if (mesh.nverts() > 0) {
+    const auto bounds = Omega_h::find_bounding_box<Dim>(mesh.coords());
+    box.emplace();
+    for (int d = 0; d < Dim; ++d) {
+      box->center[d] = 0.5 * (bounds.min[d] + bounds.max[d]);
+      box->half_width[d] =
+        0.5 * (bounds.max[d] - bounds.min[d]) + options.tolerance;
+    }
+  }
+  return std::make_unique<localization::BoxLocalization<Dim>>(
+    mesh.comm()->get_impl(), box);
+}
+
+// rows `rows` of `coords` and `results` into `points` and `selected` from row
+// `offset` on
+template <typename Result>
+void SelectRows(Kokkos::View<const LO*, DeviceMemorySpace> rows,
+                Rank2View<const Real, DeviceMemorySpace> coords,
+                Kokkos::View<const Result*, DeviceMemorySpace> results,
+                size_t offset, Kokkos::View<Real**, DeviceMemorySpace> points,
+                Kokkos::View<Result*, DeviceMemorySpace> selected)
+{
+  Kokkos::parallel_for(
+    "OmegaHGeometry::SelectRecords",
+    Kokkos::RangePolicy<DeviceMemorySpace::execution_space>(0, rows.extent(0)),
+    KOKKOS_LAMBDA(size_t i) { selected(offset + i) = results(rows(i)); });
+  Kokkos::parallel_for(
+    "OmegaHGeometry::SelectPoints",
+    Kokkos::MDRangePolicy<DeviceMemorySpace::execution_space, Kokkos::Rank<2>>(
+      {0, 0}, {rows.extent(0), points.extent(1)}),
+    KOKKOS_LAMBDA(size_t i, size_t d) {
+      points(offset + i, d) = coords(rows(i), d);
+    });
+}
+
+} // namespace
+
 OmegaHGeometry::OmegaHGeometry(Omega_h::Mesh& mesh,
                                std::shared_ptr<const CoordinateSystem> system,
                                OmegaHGeometryOptions options)
@@ -214,6 +288,10 @@ OmegaHGeometry::OmegaHGeometry(Omega_h::Mesh& mesh,
     } else {
       start.template operator()<3>();
     }
+  }
+  if (mesh_.comm()->size() > 1) {
+    distributed_ = mesh_.dim() == 2 ? RankBoxes<2>(mesh_, search_options_)
+                                    : RankBoxes<3>(mesh_, search_options_);
   }
 }
 
@@ -254,8 +332,56 @@ std::shared_ptr<BoundPoints> OmegaHGeometry::BindImpl(
   const BindRequest& request) const
 {
   PCMS_FUNCTION_TIMER;
+  if (distributed_ == nullptr || request.owners.geometry.get() == this) {
+    return std::make_shared<pcms::detail::OmegaHMeshBinding>(
+      shared_from_this(), request, Search(), mesh_);
+  }
+  return std::make_shared<localization::DistributedBinding>(
+    shared_from_this(), request, *distributed_, here_);
+}
+
+std::shared_ptr<BoundPoints> OmegaHGeometry::Here::Bind(
+  CoordinateView<DeviceMemorySpace> points) const
+{
   return std::make_shared<pcms::detail::OmegaHMeshBinding>(
-    shared_from_this(), request, Search(), mesh_);
+    geometry_.shared_from_this(),
+    BindRequest{std::move(points), OutOfBoundsPolicy{OutOfBoundsMode::FILL}},
+    geometry_.Search(), geometry_.mesh_);
+}
+
+std::shared_ptr<BoundPoints> OmegaHGeometry::Here::Select(
+  std::span<const Rows> parts) const
+{
+  using pcms::detail::OmegaHMeshBinding;
+  size_t total = 0;
+  for (const auto& part : parts) {
+    total += part.rows.extent(0);
+  }
+  const int dim = geometry_.mesh_.dim();
+  Kokkos::View<Real**, DeviceMemorySpace> points("selected_points", total, dim);
+  OmegaHMeshBinding::Records records;
+  std::visit(
+    [&](const auto& search) {
+      constexpr int Dim = std::decay_t<decltype(search)>::Dimension;
+      using Result = typename std::decay_t<decltype(search)>::Result;
+      Kokkos::View<Result*, DeviceMemorySpace> selected("selected_records",
+                                                        total);
+      size_t offset = 0;
+      for (const auto& part : parts) {
+        const auto& from = dynamic_cast<const OmegaHMeshBinding&>(*part.bind);
+        SelectRows<Result>(part.rows, from.LocatedPoints().GetValues(),
+                           from.Results<Dim>(), offset, points, selected);
+        offset += part.rows.extent(0);
+      }
+      records = selected;
+    },
+    geometry_.Search());
+  return std::make_shared<OmegaHMeshBinding>(
+    geometry_.shared_from_this(),
+    BindRequest{CoordinateView<DeviceMemorySpace>(geometry_.system_,
+                                                  MakeConstRank2View(points)),
+                OutOfBoundsPolicy{OutOfBoundsMode::FILL}},
+    geometry_.Search(), geometry_.mesh_, std::move(records));
 }
 
 Kokkos::View<const LO*, DeviceMemorySpace> OmegaHGeometry::FindElementSeeds(

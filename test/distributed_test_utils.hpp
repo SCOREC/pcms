@@ -1,7 +1,7 @@
 #ifndef PCMS_TEST_DISTRIBUTED_TEST_UTILS_HPP
 #define PCMS_TEST_DISTRIBUTED_TEST_UTILS_HPP
 
-// Shared helpers for the MPI tests of distributed fields.
+// Shared helpers for the MPI tests of distributed fields and evaluation.
 //
 // These tests run under mpirun without Catch2, so a failed check aborts every
 // rank: a rank that just returned would leave the others blocked in the next
@@ -10,7 +10,9 @@
 #include <mpi.h>
 
 #include <Kokkos_Core.hpp>
+#include <Omega_h_build.hpp>
 #include <Omega_h_mesh.hpp>
+#include <Omega_h_remotes.hpp>
 
 #include "pcms/configuration.hpp"
 #include "pcms/backends/omega_h/field_data.hpp"
@@ -23,6 +25,8 @@
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/value_view.hpp"
 #include "pcms/transfer/interpolator.hpp"
+#include "pcms/utility/mesh_geometry.hpp"
+#include "pcms/utility/mpi_utilities.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -56,6 +60,110 @@ inline void require(bool condition, const char* message)
   std::fprintf(stderr, "[rank %d] uncaught exception: %s\n", rank, what);
   MPI_Abort(MPI_COMM_WORLD, 1);
   std::abort(); // MPI_Abort does not return, but is not declared noreturn
+}
+
+// The unit square (2D) or cube (3D) as a simplex mesh, partitioned over
+// `world` with one ghost layer. The resolution grows with the rank count so
+// every rank holds some elements. `world` must have a power-of-two size:
+// `Omega_h::build_box` partitions by recursive bisection.
+template <int Dim>
+Omega_h::Mesh BuildGhostedBox(Omega_h::CommPtr world)
+{
+  const int size = world->size();
+  require(size > 0 && (size & (size - 1)) == 0,
+          "BuildGhostedBox needs a power-of-two rank count");
+  const LO n = (Dim == 2 ? 4 : 2) * world->size();
+  const Real z = Dim == 2 ? 0.0 : 1.0;
+  const LO nz = Dim == 2 ? 0 : n;
+  auto mesh =
+    Omega_h::build_box(world, OMEGA_H_SIMPLEX, 1.0, 1.0, z, n, n, nz, false);
+  mesh.set_parting(OMEGA_H_GHOSTED, 1, false);
+  return mesh;
+}
+
+// The unit square as an n x n simplex mesh, split into blocks of consecutive
+// elements over the first `num_parts` ranks of `library`'s world; the other
+// ranks hold nothing.
+inline Omega_h::Mesh BuildSquareOnSomeRanks(Omega_h::Library& library, LO n,
+                                            int num_parts)
+{
+  const auto world = library.world();
+  Omega_h::Mesh mesh(&library);
+  if (world->rank() == 0) {
+    mesh = Omega_h::build_box(library.self(), OMEGA_H_SIMPLEX, 1.0, 1.0, 0.0, n,
+                              n, 0);
+  }
+  mesh.set_comm(world);
+  LO total = mesh.nelems();
+  world->bcast(total);
+  const int rank = world->rank();
+  const LO begin = rank < num_parts ? rank * total / num_parts : 0;
+  const LO end = rank < num_parts ? (rank + 1) * total / num_parts : 0;
+  // the elements this rank will own, by their current rank (0) and index
+  Omega_h::Remotes owners(Omega_h::Write<Omega_h::I32>(end - begin, 0),
+                          Omega_h::Write<Omega_h::LO>(end - begin, begin, 1));
+  mesh.migrate(owners);
+  return mesh;
+}
+
+// Points gathered from every rank onto every rank, in rank order.
+struct GatheredPoints
+{
+  std::vector<Real> coords; // [total * dim], interleaved
+  int total = 0;
+};
+
+// `local` (interleaved, `dim` values per point) gathered from every rank.
+inline GatheredPoints GatherGlobalPoints(Omega_h::Mesh& mesh,
+                                         const std::vector<Real>& local,
+                                         int dim)
+{
+  GatheredPoints out;
+  out.coords = pcms::detail::AllGatherVAllRanks(mesh.comm()->get_impl(), local);
+  out.total = static_cast<int>(out.coords.size()) / dim;
+  return out;
+}
+
+// Every owned element centroid in the decomposition.
+inline GatheredPoints GatherOwnedCentroids(Omega_h::Mesh& mesh)
+{
+  const auto dim = mesh.dim();
+  const auto owned = Omega_h::HostRead<Omega_h::I8>(mesh.owned(dim));
+  const auto centroids =
+    Omega_h::HostRead<Real>(pcms::utility::get_entity_centroids(mesh, dim));
+  std::vector<Real> local;
+  for (LO e = 0; e < mesh.nelems(); ++e) {
+    if (owned[e] == 0) {
+      continue;
+    }
+    for (int d = 0; d < dim; ++d) {
+      local.push_back(centroids[e * dim + d]);
+    }
+  }
+  return GatherGlobalPoints(mesh, local, dim);
+}
+
+// Every vertex of every owned element, so the points land on the faces and
+// edges elements share with their neighbours.
+inline GatheredPoints GatherOwnedElementVertices(Omega_h::Mesh& mesh)
+{
+  const auto dim = mesh.dim();
+  const auto owned = Omega_h::HostRead<Omega_h::I8>(mesh.owned(dim));
+  const auto verts = Omega_h::HostRead<LO>(mesh.ask_verts_of(dim));
+  const auto coords = Omega_h::HostRead<Real>(mesh.coords());
+  std::vector<Real> local;
+  for (LO e = 0; e < mesh.nelems(); ++e) {
+    if (owned[e] == 0) {
+      continue;
+    }
+    for (int v = 0; v <= dim; ++v) {
+      const LO vert = verts[e * (dim + 1) + v];
+      for (int d = 0; d < dim; ++d) {
+        local.push_back(coords[vert * dim + d]);
+      }
+    }
+  }
+  return GatherGlobalPoints(mesh, local, dim);
 }
 
 /// `values` tagged with `field`'s stored value basis: what a field's checked

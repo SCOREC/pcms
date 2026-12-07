@@ -40,6 +40,7 @@ set(PCMS_FIELD_HEADERS
         ../../../include/pcms/field/detail/gradient_source.hpp
         ../../../include/pcms/field/detail/point_evaluator.hpp
         ../../../include/pcms/field/detail/point_evaluator_factory.hpp
+        ../../../include/pcms/field/detail/distributed_point_evaluator.hpp
         ../../../include/pcms/field/detail/value_view.hpp
         ../../../include/pcms/field/detail/simple_field_data.hpp
         ../../../include/pcms/field/function_spaces.hpp
@@ -54,6 +55,8 @@ set(PCMS_FIELD_SOURCES
         function_spaces.cpp
         gradient_source.cpp
         query_points.cpp
+        position_map.cpp
+        distributed_point_evaluator.cpp
         gid_permutation.cpp
         layout/empty.cpp
         function_space/lagrange.cpp
@@ -84,6 +87,7 @@ target_link_libraries(pcms_field PUBLIC
         pcms::utility
         pcms::localization
         pcms::geometry)
+target_link_libraries(pcms_field PRIVATE MPI::MPI_CXX)
 
 if(PCMS_ENABLE_OMEGA_H)
     # private: core public headers do not include Omega_h. The Omega_h backend

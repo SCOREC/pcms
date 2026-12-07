@@ -14,12 +14,14 @@ set(
         mls_support_helpers.hpp
         point_search.hpp
         candidate_map_reference.hpp
+        distributed_localization.hpp
 )
 
 set(
         PCMS_LOCALIZATION_SOURCES
         mls_support_helpers.cpp
         point_search.cpp
+        distributed_localization.cpp
 )
 add_library(pcms_localization ${PCMS_LOCALIZATION_SOURCES})
 add_library(pcms::localization ALIAS pcms_localization)
@@ -37,6 +39,7 @@ target_link_libraries(
         pcms::utility
         pcms::geometry
 )
+target_link_libraries(pcms_localization PRIVATE MPI::MPI_CXX)
 # Omega_h is used by the implementation only (no public header includes it)
 if(PCMS_ENABLE_OMEGA_H)
   target_link_libraries(pcms_localization PRIVATE Omega_h::omega_h)

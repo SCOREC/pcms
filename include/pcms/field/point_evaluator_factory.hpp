@@ -17,6 +17,13 @@
 
 namespace pcms
 {
+class PointEvaluatorFactory;
+} // namespace pcms
+
+#include "pcms/field/detail/distributed_point_evaluator.hpp"
+
+namespace pcms
+{
 
 /// @brief Source of point evaluators: an evaluator source on a geometry.
 ///
@@ -101,6 +108,10 @@ std::unique_ptr<PointEvaluator<T>> PointEvaluatorFactory::CreatePointEvaluator(
   if (!Supports(op)) {
     throw pcms_error("CreatePointEvaluator: " + std::string(ToString(op)) +
                      " is not supported by this source");
+  }
+  if (auto routed = detail::CreateDistributedPointEvaluator(
+        *this, detail::TypeEnumFromType<T>(), bound, op)) {
+    return std::get<std::unique_ptr<PointEvaluator<T>>>(std::move(*routed));
   }
   return std::get<std::unique_ptr<PointEvaluator<T>>>(CreatePointEvaluatorImpl(
     detail::TypeEnumFromType<T>(), std::move(bound), op));

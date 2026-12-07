@@ -1,6 +1,7 @@
 #ifndef PCMS_TRANSFER_L2_INNER_PRODUCT_HPP
 #define PCMS_TRANSFER_L2_INNER_PRODUCT_HPP
 
+#include "pcms/field/detail/analytic_like.hpp"
 #include "pcms/field/field.hpp"
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/point_evaluator.hpp"
@@ -59,6 +60,17 @@ private:
 /// @throws pcms_error as L2Integral
 [[nodiscard]] Real L2NormDifference(const Function<Real>& u,
                                     const Function<Real>& v);
+
+/// @return the L2 norm of u - fn for the analytic function `fn`, which takes
+///         points in u's coordinate system and writes values in u's value
+///         basis
+/// @throws pcms_error as AnalyticSpace::CreateFunction and L2Integral
+template <typename F>
+  requires detail::AnalyticFunctorOf<F, Real>
+[[nodiscard]] Real L2NormDifference(const Function<Real>& u, const F& fn)
+{
+  return L2NormDifference(u, detail::AnalyticLike(fn, u));
+}
 
 } // namespace pcms
 

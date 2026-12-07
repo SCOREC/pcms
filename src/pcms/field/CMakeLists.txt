@@ -2,6 +2,7 @@ set(PCMS_FIELD_HEADERS
         ../../../include/pcms/field/field.hpp
         ../../../include/pcms/field/analytic_function.hpp
         ../../../include/pcms/field/detail/analytic_function.hpp
+        ../../../include/pcms/field/detail/analytic_like.hpp
         ../../../include/pcms/field/field_metadata.hpp
         ../../../include/pcms/field/detail/field_metadata.hpp
         ../../../include/pcms/field/units.hpp

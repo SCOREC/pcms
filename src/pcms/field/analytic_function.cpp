@@ -78,9 +78,7 @@ protected:
   {
     const auto* data =
       dynamic_cast<const detail::AnalyticDataBase<T>*>(&field.GetData());
-    if (data == nullptr) {
-      throw pcms_error("AnalyticSpace: the field is not an analytic function");
-    }
+    PCMS_ALWAYS_ASSERT(data != nullptr); // ValidateFieldData checked it
     const auto& bound = static_cast<const AnalyticBound&>(this->Bound());
     data->Evaluate(MakeConstRank2View(bound.LocatedPointValues()),
                    MakeRank1View(bound.FoundPoints()), values.GetValues());
@@ -122,13 +120,17 @@ FieldDataVariant AnalyticSpace::CreateFieldData(Type /*storage_type*/,
 void AnalyticSpace::ValidateFieldData(const FieldDataVariant& data) const
 {
   std::visit(
-    [](const auto& typed) {
+    [this](const auto& typed) {
       using T =
         typename std::decay_t<decltype(typed)>::element_type::value_type;
       if (dynamic_cast<const detail::AnalyticDataBase<T>*>(typed.get()) ==
           nullptr) {
         throw pcms_error("AnalyticSpace::CreateFunction: the data is not of "
                          "an analytic function");
+      }
+      if (typed->GetValueBasis() != basis_) {
+        throw pcms_error("AnalyticSpace::CreateFunction: the data's value "
+                         "basis is not the space's");
       }
     },
     data);

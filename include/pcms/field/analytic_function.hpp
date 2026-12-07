@@ -55,13 +55,13 @@ public:
 
   using FunctionSpace::CreateFunction;
 
-  /// @brief Creates the function given by `fn`, in the space's basis.
+  /// @brief Creates the function `name` given by `fn`, in the space's basis.
   /// @throws pcms_error if fn(x) returns a value and the space is not of
   ///         scalars of one component, or the space is not owned by a
   ///         std::shared_ptr
   template <typename T = Real, typename F>
     requires detail::AnalyticFunctorOf<F, T>
-  [[nodiscard]] Function<T> CreateFunction(F fn, std::string name = "") const
+  [[nodiscard]] Function<T> CreateFunction(std::string name, F fn) const
   {
     if constexpr (!detail::WritesComponents<T, F>) {
       if (GetLayout()->GetNumComponents() != 1 || basis_.Rank() != 0) {
@@ -70,28 +70,25 @@ public:
                          "component; write vectors with fn(x, v)");
       }
     }
-    return CreateFunction<T>(
-      std::unique_ptr<detail::AnalyticDataBase<T>>(
-        std::make_unique<detail::AnalyticData<T, F>>(std::move(fn))),
-      std::move(name));
-  }
-
-  /// @brief Creates the function whose values `data` writes, in the space's
-  ///        basis.
-  /// @throws pcms_error if `data` is null or the space is not owned by a
-  ///         std::shared_ptr
-  template <typename T>
-  [[nodiscard]] Function<T> CreateFunction(
-    std::unique_ptr<detail::AnalyticDataBase<T>> data,
-    std::string name = "") const
-  {
-    if (data == nullptr) {
-      throw pcms_error("AnalyticSpace::CreateFunction: data must not be null");
-    }
-    data->SetValueBasis(basis_);
     return FunctionSpace::CreateFunction<T>(
       FieldMetadata{.name = std::move(name)},
-      std::unique_ptr<FieldData<T>>(std::move(data)));
+      std::unique_ptr<FieldData<T>>(
+        std::make_unique<detail::AnalyticData<T, F>>(std::move(fn), basis_)));
+  }
+
+  /// @brief Creates the unnamed function given by `fn`.
+  /// @throws pcms_error as CreateFunction(name, fn)
+  template <typename T = Real, typename F>
+    requires detail::AnalyticFunctorOf<F, T>
+  [[nodiscard]] Function<T> CreateFunction(F fn) const
+  {
+    return CreateFunction<T>("", std::move(fn));
+  }
+
+  /// @return the basis of the values the functors write
+  [[nodiscard]] const ValueBasis& GetValueBasis() const noexcept
+  {
+    return basis_;
   }
 
 protected:
@@ -99,7 +96,8 @@ protected:
   [[nodiscard]] FieldDataVariant CreateFieldData(
     Type storage_type, ValueBasis basis) const override;
 
-  /// @throws pcms_error unless `data` is the data of an analytic function
+  /// @throws pcms_error unless `data` is the data of an analytic function in
+  ///         the space's basis
   void ValidateFieldData(const FieldDataVariant& data) const override;
 
 private:
@@ -146,7 +144,7 @@ template <typename F, typename T>
 
 /// @brief The function given by `fn`, of a space of its own:
 ///        CreateAnalyticSpace(system, basis, num_components)
-///        ->CreateFunction<T>(fn, "analytic").
+///        ->CreateFunction<T>("analytic", fn).
 /// @throws pcms_error as AnalyticSpace and AnalyticSpace::CreateFunction
 template <typename T = Real, typename F>
 [[nodiscard]] Function<T> CreateAnalyticFunction(
@@ -155,7 +153,7 @@ template <typename T = Real, typename F>
 {
   return CreateAnalyticSpace(std::move(system), std::move(basis),
                              num_components)
-    ->CreateFunction<T>(fn, "analytic");
+    ->CreateFunction<T>("analytic", fn);
 }
 
 } // namespace pcms

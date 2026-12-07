@@ -21,6 +21,7 @@
 #endif
 #include "field_test_utils.hpp"
 #include <cstddef>
+#include <memory>
 #include <numbers>
 #include <utility>
 #include <vector>
@@ -29,7 +30,6 @@ using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::WithinAbs;
 using pcms::Real;
 using pcms::ValueBasis;
-using pcms::test::AnalyticLike;
 using pcms::test::CheckAtHolders;
 
 namespace
@@ -184,7 +184,7 @@ TEST_CASE("An analytic function interpolates onto Omega_h Lagrange spaces")
                geometry, 1, num_components,
                pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH})
                ->CreateFunction<Real>("g");
-    pcms::Interpolate(AnalyticLike(Quadratics{}, g), g);
+    pcms::Interpolate(Quadratics{}, g);
     CheckQuadraticAtHolders(g);
   }
 #ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
@@ -195,7 +195,7 @@ TEST_CASE("An analytic function interpolates onto Omega_h Lagrange spaces")
         geometry, 2, num_components,
         pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::MeshFields})
         ->CreateFunction<Real>("g");
-    pcms::Interpolate(AnalyticLike(Quadratics{}, g), g);
+    pcms::Interpolate(Quadratics{}, g);
     CheckQuadraticAtHolders(g);
   }
 #endif
@@ -214,7 +214,7 @@ TEST_CASE("An analytic function interpolates onto a uniform grid")
     pcms::uniform_grid::CreateGeometry(grid, pcms::csys::CreateCartesian(2)), 1,
     num_components);
   auto g = space->CreateFunction<Real>("g");
-  pcms::Interpolate(AnalyticLike(Quadratics{}, g), g);
+  pcms::Interpolate(Quadratics{}, g);
   CheckQuadraticAtHolders(g);
 }
 
@@ -234,7 +234,7 @@ TEST_CASE("An analytic function interpolates onto a point cloud")
         pcms::csys::CreateCartesian(2),
         pcms::Rank2View<Real, pcms::HostMemorySpace>(sites.data(), 25, 2))));
   auto g = space->CreateFunction<Real>("g");
-  pcms::Interpolate(AnalyticLike(Quadratics{}, g), g);
+  pcms::Interpolate(Quadratics{}, g);
   CheckQuadraticAtHolders(g);
 }
 #endif
@@ -253,10 +253,9 @@ TEST_CASE("An analytic function projects onto Omega_h Lagrange spaces")
              geometry, order, num_components,
              pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH})
              ->CreateFunction<Real>("g");
-  const auto f = AnalyticLike(Linears{}, g);
-  pcms::Project(f, g);
+  pcms::Project(Linears{}, g);
   if (order == 1) {
-    CHECK(pcms::L2NormDifference(g, f) < 1e-10);
+    CHECK(pcms::L2NormDifference(g, Linears{}) < 1e-10);
   } else {
     CheckLinearAtHolders(g, 1e-10);
   }
@@ -399,6 +398,15 @@ TEST_CASE("CreateAnalyticFunction validates its arguments")
                         pcms::CreateAnalyticSpace(plane))
                         ->CreateFunction<Real>("f"),
                       ContainsSubstring("from a functor"));
+  const auto space = pcms::CreateAnalyticSpace(plane, {}, 2);
+  using Data = pcms::detail::AnalyticData<Real, decltype(zeros)>;
+  REQUIRE_NOTHROW(space->CreateFunction<Real>(
+    pcms::FieldMetadata{},
+    std::make_unique<Data>(zeros, space->GetValueBasis())));
+  REQUIRE_THROWS_WITH(
+    space->CreateFunction<Real>(pcms::FieldMetadata{},
+                                std::make_unique<Data>(zeros, vector)),
+    ContainsSubstring("not the space's"));
 }
 
 TEST_CASE("An analytic space evaluates functions of every value type")
@@ -423,7 +431,7 @@ TEST_CASE("An analytic function's functor updates are seen by the next "
 {
   const auto target = CreateGridSpace(1);
   const auto space = pcms::CreateAnalyticSpace(target->GetCoordinateSystem());
-  auto f = space->CreateFunction(Shifted{.t = 0.0}, "f");
+  auto f = space->CreateFunction("f", Shifted{.t = 0.0});
   auto g = target->CreateFunction<Real>("g");
   const auto interpolator = pcms::CreateInterpolator(space, target);
   for (const Real t : {0.0, 1.5, -2.0}) {

@@ -126,7 +126,7 @@ def test_rejects_unsupported_operator():
 def test_functions_of_one_space_share_its_interpolators():
     space = _grid_space()
     analytic = pcms.create_analytic_space(space.get_coordinate_system())
-    functions = [analytic.create_function(lambda x: x[:, 0], "a"),
+    functions = [analytic.create_function("a", lambda x: x[:, 0]),
                  analytic.create_function(lambda x: 2 * x[:, 1])]
     interpolator = pcms.create_interpolator(analytic, space)
     g = space.create_function("g")
@@ -157,3 +157,17 @@ def test_project_and_l2_norm_difference():
     zero = space.create_function("zero")
     # the integral of (1 + x - 2y)^2 on [-1, 1] x [0.5, 1.5]
     assert pcms.l2_norm_difference(zero, f) == pytest.approx(np.sqrt(10 / 3))
+
+
+def test_one_shots_take_a_callable():
+    space = _grid_space()
+
+    def linear(x):
+        return 1 + x[:, 0] - 2 * x[:, 1]
+
+    g = space.create_function("g")
+    pcms.interpolate(linear, g)
+    assert pcms.l2_norm_difference(g, linear) < 1e-12
+    h = space.create_function("h")
+    pcms.project(linear, h)
+    assert pcms.l2_norm_difference(h, linear) < 1e-10

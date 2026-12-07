@@ -29,6 +29,11 @@ namespace py = pybind11;
 namespace pcms
 {
 
+// Defined in bind_field_base.cpp: the analytic function of a callable fn(x)
+// in the coordinate system, value basis and components of `like`.
+Function<Real> CreatePyAnalyticLike(py::function fn,
+                                    const Function<Real>& like);
+
 void bind_transfer_field_module(py::module& m)
 {
   py::class_<PointEvaluator<Real>, std::unique_ptr<PointEvaluator<Real>>>(
@@ -150,6 +155,15 @@ void bind_transfer_field_module(py::module& m)
     "create_interpolator(source.get_space(), target.get_space())"
     ".apply(source, target). For repeated transfers, create the interpolator "
     "once.");
+  m.def(
+    "interpolate",
+    [](py::function fn, Function<Real>& target) {
+      Interpolate(CreatePyAnalyticLike(std::move(fn), target), target);
+    },
+    py::arg("source"), py::arg("target"),
+    "Interpolate the callable fn(x) onto `target` once: x is an (n, dim) "
+    "array of points in target's coordinate system, and fn returns their "
+    "values in target's value basis.");
 
   m.def(
     "create_copy",
@@ -228,9 +242,32 @@ void bind_transfer_field_module(py::module& m)
     "create_projection(source.get_space(), target.get_space())"
     ".apply(source, target). For repeated transfers, create the projection "
     "once.");
+  m.def(
+    "project",
+    [](py::function fn, Function<Real>& target) {
+      Project(CreatePyAnalyticLike(std::move(fn), target), target);
+    },
+    py::arg("source"), py::arg("target"),
+    "Project the callable fn(x) onto `target` once: x is an (n, dim) array of "
+    "points in target's coordinate system, and fn returns their values in "
+    "target's value basis.");
 
-  m.def("l2_norm_difference", &L2NormDifference, py::arg("u"), py::arg("v"),
-        "The L2 norm of u - v on the quadrature of u's space");
+  m.def(
+    "l2_norm_difference",
+    [](const Function<Real>& u, const Function<Real>& v) {
+      return L2NormDifference(u, v);
+    },
+    py::arg("u"), py::arg("v"),
+    "The L2 norm of u - v on the quadrature of u's space");
+  m.def(
+    "l2_norm_difference",
+    [](const Function<Real>& u, py::function fn) {
+      return L2NormDifference(u, CreatePyAnalyticLike(std::move(fn), u));
+    },
+    py::arg("u"), py::arg("v"),
+    "The L2 norm of u - fn on the quadrature of u's space: fn(x) takes an "
+    "(n, dim) array of points in u's coordinate system and returns their "
+    "values in u's value basis.");
 
 #ifdef PCMS_ENABLE_OMEGA_H
 

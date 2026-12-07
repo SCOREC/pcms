@@ -100,7 +100,10 @@ void BindEvaluatorFactoryMethods(py::class_<Handle>& cls)
 class PyAnalyticData final : public detail::AnalyticDataBase<Real>
 {
 public:
-  explicit PyAnalyticData(py::function fn) : fn_(std::move(fn)) {}
+  PyAnalyticData(py::function fn, ValueBasis basis)
+    : AnalyticDataBase<Real>(std::move(basis)), fn_(std::move(fn))
+  {
+  }
 
   PyAnalyticData(const PyAnalyticData&) = delete;
   PyAnalyticData& operator=(const PyAnalyticData&) = delete;
@@ -175,12 +178,32 @@ Function<Real> CreatePyAnalyticFunction(const AnalyticSpace& space,
                                         py::function fn, std::string name)
 {
   return space.CreateFunction<Real>(
-    std::unique_ptr<detail::AnalyticDataBase<Real>>(
-      std::make_unique<PyAnalyticData>(std::move(fn))),
-    std::move(name));
+    FieldMetadata{.name = std::move(name)},
+    std::unique_ptr<FieldData<Real>>(
+      std::make_unique<PyAnalyticData>(std::move(fn), space.GetValueBasis())));
+}
+
+const AnalyticSpace& AsAnalyticSpace(const Immutable<FunctionSpace>& space)
+{
+  const auto* analytic = dynamic_cast<const AnalyticSpace*>(space.ptr.get());
+  if (analytic == nullptr) {
+    throw pcms_error("create_function(fn): only an analytic space "
+                     "(create_analytic_space) creates functions from a "
+                     "callable");
+  }
+  return *analytic;
 }
 
 } // namespace
+
+Function<Real> CreatePyAnalyticLike(py::function fn, const Function<Real>& like)
+{
+  return CreatePyAnalyticFunction(
+    *CreateAnalyticSpace(like.GetSpace().GetCoordinateSystem(),
+                         like.GetData().GetValueBasis(),
+                         like.GetLayout().GetNumComponents()),
+    std::move(fn), "analytic");
+}
 
 void bind_create_field_module(py::module& m)
 {
@@ -577,23 +600,23 @@ void bind_create_field_module(py::module& m)
       "`scaling` required when that system admits both scalings.")
     .def(
       "create_function",
-      [](const Immutable<FunctionSpace>& self, py::function fn,
-         std::string name) {
-        const auto* analytic =
-          dynamic_cast<const AnalyticSpace*>(self.ptr.get());
-        if (analytic == nullptr) {
-          throw pcms_error("create_function(fn): only an analytic space "
-                           "(create_analytic_space) creates functions from a "
-                           "callable");
-        }
-        return CreatePyAnalyticFunction(*analytic, std::move(fn),
+      [](const Immutable<FunctionSpace>& self, std::string name,
+         py::function fn) {
+        return CreatePyAnalyticFunction(AsAnalyticSpace(self), std::move(fn),
                                         std::move(name));
       },
-      py::arg("fn"), py::arg("name") = "",
-      "Create the function of an analytic space given by fn(x): x is an "
-      "(n, dim) float64 array of points in the space's coordinate system, "
+      py::arg("name"), py::arg("fn"),
+      "Create the function `name` of an analytic space given by fn(x): x is "
+      "an (n, dim) float64 array of points in the space's coordinate system, "
       "and fn returns their values, shaped (n,) or (n, num_components). "
       "Called once per evaluation, on the host.")
+    .def(
+      "create_function",
+      [](const Immutable<FunctionSpace>& self, py::function fn) {
+        return CreatePyAnalyticFunction(AsAnalyticSpace(self), std::move(fn),
+                                        "");
+      },
+      py::arg("fn"), "create_function('', fn)")
     .def("get_layout",
          [](const Immutable<FunctionSpace>& self) {
            return Immutable<FieldLayout>{self.ptr->GetLayout()};
@@ -657,7 +680,8 @@ void bind_create_field_module(py::module& m)
     py::arg("system"), py::arg("basis") = py::none(),
     py::arg("num_components") = 1,
     "The space of evaluation-only functions on all of `system`'s space, in "
-    "`basis` (default scalar); create_function(fn) creates one. Transfer its "
+    "`basis` (default scalar); create_function(name, fn) creates one. Transfer "
+    "its "
     "functions with create_interpolator or create_projection.");
 
   m.def(
@@ -672,7 +696,7 @@ void bind_create_field_module(py::module& m)
     py::arg("fn"), py::arg("system"), py::arg("basis") = py::none(),
     py::arg("num_components") = 1,
     "create_analytic_space(system, basis, num_components)"
-    ".create_function(fn, 'analytic')");
+    ".create_function('analytic', fn)");
 
   m.def(
     "create_spline_space",

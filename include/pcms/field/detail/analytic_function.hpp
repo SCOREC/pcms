@@ -38,6 +38,8 @@ template <typename T>
 class AnalyticDataBase : public FieldData<T>
 {
 public:
+  explicit AnalyticDataBase(ValueBasis basis) : basis_(std::move(basis)) {}
+
   [[nodiscard]] FieldValueType GetValueType() const override
   {
     return FieldValueType::Scalar;
@@ -47,9 +49,6 @@ public:
   {
     return basis_;
   }
-
-  /// @brief Sets the basis of the values, the basis of the space.
-  void SetValueBasis(ValueBasis basis) { basis_ = std::move(basis); }
 
   /// @brief Writes v(i, c) for each point i of `found`, at x(i, d).
   virtual void Evaluate(Rank2View<const Real, DeviceMemorySpace> x,
@@ -66,7 +65,10 @@ template <typename T, typename F>
 class AnalyticData final : public AnalyticDataBase<T>
 {
 public:
-  explicit AnalyticData(F fn) : fn_(std::move(fn)) {}
+  AnalyticData(F fn, ValueBasis basis)
+    : AnalyticDataBase<T>(std::move(basis)), fn_(std::move(fn))
+  {
+  }
 
   [[nodiscard]] F& Functor() noexcept { return fn_; }
   [[nodiscard]] const F& Functor() const noexcept { return fn_; }

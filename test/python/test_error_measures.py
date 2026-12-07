@@ -142,3 +142,37 @@ def test_conservative_projection_preserves_moments(world):
                              pcms.MomentMonomials.Exact) > 1e-6
     integral = pcms.L2Integral(target_space, source_space)
     assert integral.rms(target, source) < 1e-1
+
+
+@pytest.mark.skipif(not hasattr(pcms, "create_intersection_quadrature"),
+                    reason="needs OMEGA_H")
+def test_monte_carlo_projection_preserves_moments(world):
+    def space(n):
+        m = omega_h.build_box(
+            world, omega_h.Family.SIMPLEX, 1.0, 1.0, 0.0, n, n, 0, False)
+        return m, pcms.create_lagrange_space(
+            pcms.omega_h.create_geometry(m), 1, 1,
+            backend=pcms.LagrangeBackend.OmegaH)
+
+    (source_mesh, source_space), (target_mesh, target_space) = space(5), space(3)
+    source = _function(source_space, lambda x: np.exp(x[:, 0]) * x[:, 1])
+
+    def project(**options):
+        target = target_space.create_function()
+        pcms.create_projection(source_space, target_space,
+                               integration=pcms.MonteCarlo(4, seed=3),
+                               **options).apply(source, target)
+        return target
+
+    assert pcms.moment_error(source, project()) < 1e-12
+    assert pcms.moment_error(source, project(preserve=False)) > 1e-8
+    quadratic = project(preserve=pcms.Moments(2))
+    assert pcms.moment_error(source, quadratic, pcms.Moments(2)) < 1e-12
+    sampled = project(mass=pcms.MassMatrix(integration=pcms.MonteCarlo(4, 3)))
+    assert pcms.moment_error(source, sampled) < 1e-12
+    one = _function(target_space, lambda x: np.ones(len(x)))
+    preserved = project(preserve=pcms.PreservedFunctions([one]))
+    total = pcms.L2Integral(source_space).inner(source, _function(
+        source_space, lambda x: np.ones(len(x))))
+    assert pcms.L2Integral(target_space).inner(preserved, one) == \
+        pytest.approx(total, rel=1e-12)

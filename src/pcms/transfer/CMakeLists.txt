@@ -4,6 +4,8 @@ set(PCMS_FIELD_TRANSFER_HEADERS
     forms.hpp
     galerkin_projection.hpp
     linear_solver.hpp
+    moments.hpp
+    preserved_functionals.hpp
     ../../../include/pcms/transfer/copy.hpp
     ../../../include/pcms/transfer/detail/copy.hpp
     ../../../include/pcms/transfer/detail/interpolator.hpp
@@ -20,6 +22,8 @@ set(PCMS_FIELD_TRANSFER_SOURCES
     galerkin_projection.cpp
     l2_inner_product.cpp
     linear_solver.cpp
+    moments.cpp
+    preserved_functionals.cpp
     projection.cpp)
 
 

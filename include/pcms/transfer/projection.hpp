@@ -5,6 +5,7 @@
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/out_of_bounds_policy.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
+#include "pcms/field/preserve.hpp"
 #include "pcms/geometry/quadrature.hpp"
 #include "pcms/transfer/mass_matrix_type.hpp"
 #include "pcms/transfer/transfer_operator.hpp"
@@ -79,6 +80,10 @@ struct ProjectionOptions
   /// interpolation of the source onto a nodal target, or else its projection
   /// with the target's own rule; none otherwise
   std::optional<ControlVariate> control_variate;
+  /// unset: Moments if the source is a space with its own quadrature in the
+  /// target's coordinate system on the target's domain (the same measure and
+  /// centroid); none otherwise
+  std::optional<Preserve> preserve;
   MassMatrix mass;
   /// the out-of-bounds policy of the source's evaluation
   OutOfBoundsPolicy policy;
@@ -87,16 +92,22 @@ struct ProjectionOptions
 /// @brief Galerkin L2 projection of any evaluable source onto target_space,
 ///        x = h + M^-1 E^T W (f - c): E is the target space at the points of
 ///        the integration, W their weights, f the source there, and (h, c)
-///        the control variate and its values at the points. Fields of several
-///        components are projected componentwise, without the metric. The
-///        source is evaluated at the target's points in the target's coordinate
-///        system. The operator holds `source` and `target_space`.
+///        the control variate and its values at the points. The preserved
+///        functionals of the source, l_j(u) by the source's own rule or
+///        `source_integration`, are then imposed on x by the correction
+///        smallest in M, so they hold to round-off for every integration,
+///        control variate and mass matrix. Fields of several components are
+///        projected componentwise, without the metric. The source is evaluated
+///        at the target's points in the target's coordinate system. The
+///        operator holds `source` and `target_space`.
 /// @throws pcms_error if `source` or `target_space` is null, the source has
 ///         no geometry, the target space's evaluator does not support the
 ///         transpose or the space has no quadrature, a rule cannot be made on
 ///         the target's geometry, a control-variate operator is not from the
-///         source onto the target space, or the Assembled solve is asked for
-///         without PCMS_ENABLE_PETSC
+///         source onto the target space, preserved functionals need source
+///         integrals the source has not or are linearly dependent on the
+///         target space, or the Assembled solve is asked for without
+///         PCMS_ENABLE_PETSC
 std::unique_ptr<TransferOperator<Real>> CreateProjection(
   std::shared_ptr<const PointEvaluatorFactory> source,
   std::shared_ptr<const FunctionSpace> target_space,

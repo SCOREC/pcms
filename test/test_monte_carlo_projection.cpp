@@ -272,6 +272,7 @@ TEST_CASE("A projection with a sampled mass matrix gives 0 on the basis "
     space, space,
     {.integration = particles,
      .control_variate = pcms::NoControlVariate{},
+     .preserve = std::monostate{},
      .mass = {.type = mass_type, .integration = particles}})
     ->Apply(source, target);
   const auto x = pcms::test::CopyCoordinatesToHost(

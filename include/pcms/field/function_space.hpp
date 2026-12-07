@@ -95,6 +95,12 @@ public:
   /// @throws pcms_error if the space has none
   [[nodiscard]] const Quadrature& GetQuadrature() const;
 
+  /// @return whether the space has a natural quadrature
+  [[nodiscard]] bool HasQuadrature() const noexcept
+  {
+    return static_cast<bool>(natural_);
+  }
+
   /// @return whether the space's evaluator source supports `op`
   [[nodiscard]] bool Supports(DifferentialOperator op) const noexcept override;
 

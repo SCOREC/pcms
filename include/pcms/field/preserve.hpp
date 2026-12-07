@@ -1,6 +1,14 @@
 #ifndef PCMS_FIELD_PRESERVE_HPP
 #define PCMS_FIELD_PRESERVE_HPP
 
+#include "pcms/field/field.hpp"
+#include "pcms/geometry/quadrature.hpp"
+#include "pcms/utility/types.hpp"
+#include <memory>
+#include <optional>
+#include <variant>
+#include <vector>
+
 namespace pcms
 {
 
@@ -14,7 +22,22 @@ struct Moments
   /// -1: the polynomial degree the target space reproduces, or 0 if it
   /// reproduces none
   int degree = -1;
+  /// the rule of the source's integrals, on the target's geometry; unset: the
+  /// source space's own
+  std::optional<Integration> source_integration;
 };
+
+/// @brief The integrals of u . q over functions q of the target space.
+struct PreservedFunctions
+{
+  std::vector<std::shared_ptr<const Function<Real>>> functions;
+  /// the rule of the source's integrals, on the target's geometry; unset: the
+  /// source space's own
+  std::optional<Integration> source_integration;
+};
+
+/// @brief The functionals a transfer preserves exactly; std::monostate: none.
+using Preserve = std::variant<std::monostate, Moments, PreservedFunctions>;
 
 /// @brief How the monomials of Moments enter the integrals.
 enum class MomentMonomials

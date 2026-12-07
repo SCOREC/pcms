@@ -7,6 +7,7 @@
 #include "pcms/transfer/forms.hpp"
 #include "pcms/transfer/interpolator.hpp"
 #include "pcms/transfer/linear_solver.hpp"
+#include "pcms/transfer/preserved_functionals.hpp"
 #include "pcms/transfer/projection.hpp"
 #include "pcms/transfer/transfer_operator.hpp"
 #include <memory>
@@ -20,7 +21,8 @@ namespace pcms::transfer
 // with B_VS the form of the source S on the right-hand side's quadrature.
 // With a control variate C, only the residual is projected:
 //   x = C u + M^-1 (B_VS u - B_VV C u),
-// with B_VV the form of V on the right-hand side's points.
+// with B_VV the form of V on the right-hand side's points. Preserved
+// functionals then correct x (PreservedFunctionals).
 class GalerkinProjection : public TransferOperator<Real>
 {
 public:
@@ -31,10 +33,12 @@ public:
                      std::shared_ptr<const FunctionSpace> target_space,
                      const ProjectionOptions& options);
 
-  /// Supported when the source's evaluator at the points (and the control
+  /// Supported when the source's evaluators at the points (and the control
   /// variate) support the transpose:
-  /// P^T v = B_VS^T z + C^T (v - B_VV z), z = M^-1 v. `source` is data on the
-  /// target's layout, `target` a functional on the source space's layout.
+  /// P^T v = B_VS^T z + C^T (v' - B_VV z), z = M^-1 v', and with preserved
+  /// functionals v' = v - A mu and + L^T mu, mu = G^-T P^T v. `source` is data
+  /// on the target's layout, `target` a functional on the source space's
+  /// layout.
   [[nodiscard]] bool SupportsTranspose() const noexcept override;
 
 private:
@@ -53,9 +57,11 @@ private:
   // the control variate: C, and B_VV on the right-hand side's points
   std::shared_ptr<const TransferOperator<Real>> control_;
   std::optional<detail::BilinearForm> control_variate_;
+  std::unique_ptr<detail::PreservedFunctionals> preserved_;
   mutable Function<Real> functional_;
   mutable Function<Real> coefficients_;
   mutable Function<Real> correction_;
+  mutable Function<Real> adjusted_;
 };
 
 } // namespace pcms::transfer

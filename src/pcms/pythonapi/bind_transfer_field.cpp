@@ -268,14 +268,55 @@ void bind_transfer_field_module(py::module& m)
     .def("rms", &L2Integral::RMS, py::arg("u"), py::arg("v"),
          "sqrt of the integral of |u - v|^2 over the measure");
 
+  py::class_<Gauss>(m, "Gauss", "The Gauss rule of each cell of a geometry")
+    .def(py::init([](int order) { return Gauss{order}; }),
+         py::arg("order") = -1, "-1: chosen by the consumer")
+    .def_readwrite("order", &Gauss::order);
+  py::class_<MonteCarlo>(m, "MonteCarlo",
+                         "Uniform random samples in each cell of a geometry")
+    .def(py::init([](int samples_per_cell, std::uint64_t seed) {
+           return MonteCarlo{samples_per_cell, seed};
+         }),
+         py::arg("samples_per_cell") = 1,
+         py::arg("seed") = DefaultQuadratureSeed)
+    .def_readwrite("samples_per_cell", &MonteCarlo::samples_per_cell)
+    .def_readwrite("seed", &MonteCarlo::seed);
+  py::class_<Intersection>(
+    m, "Intersection",
+    "The exact intersection of the cells of two Omega_h geometries")
+    .def(py::init<>());
+  py::class_<NoControlVariate>(m, "NoControlVariate", "No control variate")
+    .def(py::init<>());
+
   py::class_<Moments>(m, "Moments",
                       "The moments of a function: the integrals of u m over "
                       "the monomials m of degree at most `degree` in the "
                       "coordinates of the target, in graded order")
-    .def(py::init([](int degree) { return Moments{degree}; }),
-         py::arg("degree") = -1,
-         "-1: the polynomial degree the target space reproduces, or 0")
-    .def_readwrite("degree", &Moments::degree);
+    .def(
+      py::init([](int degree, std::optional<Integration> source_integration) {
+        return Moments{degree, std::move(source_integration)};
+      }),
+      py::arg("degree") = -1, py::arg("source_integration") = py::none(),
+      "-1: the polynomial degree the target space reproduces, or 0. "
+      "`source_integration`: the rule of a projection's source integrals "
+      "on the target's geometry; None: the source space's own")
+    .def_readwrite("degree", &Moments::degree)
+    .def_readwrite("source_integration", &Moments::source_integration);
+  py::class_<PreservedFunctions>(
+    m, "PreservedFunctions",
+    "The integrals of u . q over functions q of the target space")
+    .def(py::init([](const std::vector<const Function<Real>*>& functions,
+                     std::optional<Integration> source_integration) {
+           // the functions are read when a projection is created
+           PreservedFunctions preserved{.source_integration =
+                                          std::move(source_integration)};
+           for (const auto* f : functions) {
+             preserved.functions.emplace_back(f, [](const Function<Real>*) {});
+           }
+           return preserved;
+         }),
+         py::arg("functions"), py::arg("source_integration") = py::none(),
+         py::keep_alive<1, 2>());
 
   py::enum_<MomentMonomials>(m, "MomentMonomials")
     .value("Interpolated", MomentMonomials::Interpolated,
@@ -312,26 +353,6 @@ void bind_transfer_field_module(py::module& m)
         py::arg("moments") = Moments{},
         py::arg("monomials") = MomentMonomials::Interpolated,
         "The 2-norm of moment_residuals");
-
-  py::class_<Gauss>(m, "Gauss", "The Gauss rule of each cell of a geometry")
-    .def(py::init([](int order) { return Gauss{order}; }),
-         py::arg("order") = -1, "-1: chosen by the consumer")
-    .def_readwrite("order", &Gauss::order);
-  py::class_<MonteCarlo>(m, "MonteCarlo",
-                         "Uniform random samples in each cell of a geometry")
-    .def(py::init([](int samples_per_cell, std::uint64_t seed) {
-           return MonteCarlo{samples_per_cell, seed};
-         }),
-         py::arg("samples_per_cell") = 1,
-         py::arg("seed") = DefaultQuadratureSeed)
-    .def_readwrite("samples_per_cell", &MonteCarlo::samples_per_cell)
-    .def_readwrite("seed", &MonteCarlo::seed);
-  py::class_<Intersection>(
-    m, "Intersection",
-    "The exact intersection of the cells of two Omega_h geometries")
-    .def(py::init<>());
-  py::class_<NoControlVariate>(m, "NoControlVariate", "No control variate")
-    .def(py::init<>());
 
   py::enum_<LinearSolveOptions::Method>(m, "LinearSolveMethod")
     .value("Automatic", LinearSolveOptions::Method::Automatic,
@@ -377,24 +398,34 @@ void bind_transfer_field_module(py::module& m)
     "create_projection",
     [](const Immutable<PointEvaluatorFactory>& source,
        const Immutable<FunctionSpace>& target_space, Integration integration,
-       const py::object& control_variate, MassMatrix mass,
-       OutOfBoundsPolicy policy) {
+       const py::object& control_variate, const py::object& preserve,
+       MassMatrix mass, OutOfBoundsPolicy policy) {
       ProjectionOptions options{.integration = std::move(integration),
                                 .mass = std::move(mass),
                                 .policy = policy};
       if (!control_variate.is_none()) {
         options.control_variate = ToControlVariate(control_variate);
       }
+      if (py::isinstance<py::bool_>(preserve) && !preserve.cast<bool>()) {
+        options.preserve = std::monostate{};
+      } else if (py::isinstance<Moments>(preserve)) {
+        options.preserve = preserve.cast<Moments>();
+      } else if (!preserve.is_none()) {
+        options.preserve = preserve.cast<PreservedFunctions>();
+      }
       return CreateProjection(source.ptr, target_space.ptr, std::move(options));
     },
     py::arg("source"), py::arg("target_space"),
     py::arg("integration") = Gauss{}, py::arg("control_variate") = py::none(),
-    py::arg("mass") = MassMatrix{}, py::arg("policy") = OutOfBoundsPolicy{},
+    py::arg("preserve") = py::none(), py::arg("mass") = MassMatrix{},
+    py::arg("policy") = OutOfBoundsPolicy{},
     "Create a Galerkin projection of `source` onto the target space. "
     "`integration`: the right-hand side's rule on the target's geometry "
     "(Gauss, MonteCarlo, Intersection or a Quadrature). `control_variate`: "
     "None (the default: on for a sampled integration), NoControlVariate or "
-    "an operator from the source onto the target space. `mass`: a "
+    "an operator from the source onto the target space. `preserve`: None "
+    "(the default: Moments() for a source space with its own quadrature), "
+    "False (none), Moments or PreservedFunctions. `mass`: a "
     "MassMatrix. The source is evaluated in the target's coordinate system. "
     "Setup is cached; call apply() repeatedly.");
 

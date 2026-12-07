@@ -8,6 +8,7 @@
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/point_evaluator.hpp"
 #include "pcms/transfer/interpolator.hpp"
+#include "pcms/transfer/l2_inner_product.hpp"
 #include "pcms/transfer/projection.hpp"
 #include "pcms/field/out_of_bounds_policy.hpp"
 #include "pcms/pythonapi/numpy_array_transform.hpp"
@@ -140,6 +141,17 @@ void bind_transfer_field_module(py::module& m)
     "(create_mapped_space).");
 
   m.def(
+    "interpolate",
+    [](const Function<Real>& source, Function<Real>& target) {
+      Interpolate(source, target);
+    },
+    py::arg("source"), py::arg("target"),
+    "Interpolate `source` onto `target` once: "
+    "create_interpolator(source.get_space(), target.get_space())"
+    ".apply(source, target). For repeated transfers, create the interpolator "
+    "once.");
+
+  m.def(
     "create_copy",
     [](const Immutable<FunctionSpace>& source_space,
        const Immutable<FunctionSpace>& target_space) {
@@ -205,6 +217,20 @@ void bind_transfer_field_module(py::module& m)
     "the right-hand side on a Gauss rule of the target space's geometry. The "
     "source is evaluated in the target's coordinate system. Setup is cached; "
     "call apply() repeatedly.");
+
+  m.def(
+    "project",
+    [](const Function<Real>& source, Function<Real>& target) {
+      Project(source, target);
+    },
+    py::arg("source"), py::arg("target"),
+    "Project `source` onto `target` once: "
+    "create_projection(source.get_space(), target.get_space())"
+    ".apply(source, target). For repeated transfers, create the projection "
+    "once.");
+
+  m.def("l2_distance", &L2Distance, py::arg("u"), py::arg("v"),
+        "The L2 distance of u and v on the quadrature of u's space");
 
 #ifdef PCMS_ENABLE_OMEGA_H
 

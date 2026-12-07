@@ -1,5 +1,6 @@
 """
-Tests for create_analytic_function.
+Tests for create_analytic_space, create_analytic_function and the one-shot
+interpolate, project and l2_distance.
 """
 
 import numpy as np
@@ -18,7 +19,7 @@ def _grid_space(num_components=1):
 
 def _interpolate(f, space):
     g = space.create_function("g")
-    pcms.create_interpolator(f.get_space(), space).apply(f, g)
+    pcms.interpolate(f, g)
     return g
 
 
@@ -94,7 +95,7 @@ def test_basis_conversion():
         pcms.ValueBasis.natural_vector(system), 3)
     g = space.create_function("g", pcms.values.Vector, system,
                               pcms.ComponentScaling.Physical)
-    pcms.create_interpolator(f.get_space(), space).apply(f, g)
+    pcms.interpolate(f, g)
     x = _holders(g)
     expected = np.ones((x.shape[0], 3))
     expected[:, 1] = x[:, 0]
@@ -120,3 +121,39 @@ def test_rejects_unsupported_operator():
                                       space.get_coordinate_system())
     with pytest.raises(Exception, match="not supported"):
         pcms.create_interpolator(pcms.gradient(f.get_space()), space)
+
+
+def test_functions_of_one_space_share_its_interpolators():
+    space = _grid_space()
+    analytic = pcms.create_analytic_space(space.get_coordinate_system())
+    functions = [analytic.create_function(lambda x: x[:, 0], "a"),
+                 analytic.create_function(lambda x: 2 * x[:, 1])]
+    interpolator = pcms.create_interpolator(analytic, space)
+    g = space.create_function("g")
+    x = _holders(g)
+    for f, expected in zip(functions, [x[:, 0], 2 * x[:, 1]]):
+        assert f.get_space() == analytic
+        interpolator.apply(f, g)
+        np.testing.assert_allclose(g.get_dof_holder_data().get_values()[:, 0],
+                                   expected, atol=1e-14)
+
+
+def test_create_function_needs_a_callable_on_an_analytic_space():
+    space = _grid_space()
+    analytic = pcms.create_analytic_space(space.get_coordinate_system())
+    with pytest.raises(Exception, match="from a functor"):
+        analytic.create_function("f")
+    with pytest.raises(Exception, match="only an analytic space"):
+        space.create_function(lambda x: x[:, 0])
+
+
+def test_project_and_l2_distance():
+    space = _grid_space()
+    f = pcms.create_analytic_function(lambda x: 1 + x[:, 0] - 2 * x[:, 1],
+                                      space.get_coordinate_system())
+    g = space.create_function("g")
+    pcms.project(f, g)
+    assert pcms.l2_distance(g, f) < 1e-10
+    zero = space.create_function("zero")
+    # the integral of (1 + x - 2y)^2 on [-1, 1] x [0.5, 1.5]
+    assert pcms.l2_distance(zero, f) == pytest.approx(np.sqrt(10 / 3))

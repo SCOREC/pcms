@@ -189,13 +189,16 @@ protected:
       });
       return;
     }
-    const auto first = *FirstDerivative(*source_);
+    const auto first = FirstDerivative(*source_);
+    if (!first) {
+      throw pcms_error("the source evaluates no first derivative");
+    }
     if (helper_ == nullptr) {
-      helper_ = source_->CreatePointEvaluator<Real>(points_, first);
+      helper_ = source_->CreatePointEvaluator<Real>(points_, *first);
     }
     helper_->EvaluateInBasis(field,
                              ValueView<Real, DeviceMemorySpace>(
-                               DerivativeBasis(first, stored, system), in));
+                               DerivativeBasis(*first, stored, system), in));
     VisitDimension(dim, [&](auto d) {
       SecondOrder<decltype(d)::value>(to_covariant, connection_->christoffel,
                                       rows, in, out);

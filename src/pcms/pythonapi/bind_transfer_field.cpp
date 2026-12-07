@@ -19,7 +19,9 @@
 #include "pcms/geometry/quadrature.hpp"
 #include "pcms/transfer/mass_matrix_type.hpp"
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <utility>
 #if defined(PCMS_ENABLE_OMEGA_H)
 #include "pcms/transfer/omega_h_intersection_quadrature.hpp"
 #endif
@@ -219,6 +221,82 @@ void bind_transfer_field_module(py::module& m)
     "The quadrature of the intersection of two Omega_h meshes, bound on the "
     "target geometry, exact for polynomials of degree `order` on the pieces.");
 #endif
+
+  py::class_<L2Integral>(
+    m, "L2Integral",
+    "Integrals of the fields of a space by quadrature; collective over the "
+    "ranks of the quadrature's geometry")
+    .def(
+      py::init([](const Immutable<FunctionSpace>& space,
+                  const std::optional<Immutable<PointEvaluatorFactory>>& other,
+                  std::optional<Quadrature> quadrature) {
+        return std::make_unique<L2Integral>(
+          space.ptr,
+          other ? other->ptr : std::shared_ptr<const PointEvaluatorFactory>{},
+          std::move(quadrature));
+      }),
+      py::arg("space"), py::arg("other") = py::none(),
+      py::arg("quadrature") = py::none(),
+      "Integrals of fields u of `space` and v of `other` (a space or an "
+      "operator on one; None for `space`), by `quadrature` on the space's "
+      "geometry (None for the space's own)")
+    .def("apply", &L2Integral::Apply, py::arg("u"),
+         "The integral of a scalar field")
+    .def("inner", &L2Integral::Inner, py::arg("u"), py::arg("v"),
+         "The integral of u . v")
+    .def("norm_difference", &L2Integral::NormDifference, py::arg("u"),
+         py::arg("v"), "sqrt of the integral of |u - v|^2")
+    .def("norm", &L2Integral::Norm, py::arg("u"),
+         "sqrt of the integral of |u|^2")
+    .def("measure", &L2Integral::Measure,
+         "The measure of the domain by the quadrature, in the physical measure")
+    .def("rms", &L2Integral::RMS, py::arg("u"), py::arg("v"),
+         "sqrt of the integral of |u - v|^2 over the measure");
+
+  py::class_<Moments>(m, "Moments",
+                      "The moments of a function: the integrals of u m over "
+                      "the monomials m of degree at most `degree` in the "
+                      "coordinates of the target, in graded order")
+    .def(py::init([](int degree) { return Moments{degree}; }),
+         py::arg("degree") = -1,
+         "-1: the polynomial degree the target space reproduces, or 0")
+    .def_readwrite("degree", &Moments::degree);
+
+  py::enum_<MomentMonomials>(m, "MomentMonomials")
+    .value("Interpolated", MomentMonomials::Interpolated,
+           "The monomials interpolated in the target space: the functionals "
+           "a constraint on a transfer into it preserves")
+    .value("Exact", MomentMonomials::Exact, "The monomials themselves");
+
+  py::class_<MomentResidualValues>(
+    m, "MomentResidualValues", "Differences of the moments of two functions")
+    .def_property_readonly(
+      "residuals",
+      [](const MomentResidualValues& self) {
+        return PyValueView{self.residuals.GetBasis(),
+                           ToNumpy(self.residuals.GetValues())};
+      },
+      "[monomial][component], in the value basis of the functions")
+    .def_property_readonly(
+      "exponents",
+      [](const MomentResidualValues& self) {
+        return ToNumpy(MakeConstRank2View(self.exponents));
+      },
+      "[monomial][coordinate]: the exponent of each coordinate in each "
+      "monomial")
+    .def_readonly("centre", &MomentResidualValues::centre,
+                  "The monomials are of (x - centre) / scale")
+    .def_readonly("scale", &MomentResidualValues::scale);
+
+  m.def("moment_residuals", &MomentResiduals, py::arg("source"),
+        py::arg("target"), py::arg("moments") = Moments{},
+        py::arg("monomials") = MomentMonomials::Interpolated,
+        "The differences of the moments of the source and the target, each "
+        "integral by its space's quadrature");
+  m.def("moment_error", &MomentError, py::arg("source"), py::arg("target"),
+        py::arg("moments") = Moments{},
+        py::arg("monomials") = MomentMonomials::Interpolated,
+        "The 2-norm of moment_residuals");
 
   m.def(
     "create_projection",

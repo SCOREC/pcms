@@ -202,6 +202,11 @@ public:
 
   [[nodiscard]] bool HasNodalDOFs() const noexcept override { return true; }
 
+  [[nodiscard]] int ReproducedPolynomialDegree() const noexcept override
+  {
+    return layout_->GetOrder();
+  }
+
 protected:
   std::unique_ptr<PointEvaluator<Real>> CreateEvaluator(
     std::shared_ptr<const pcms::detail::OmegaHMeshBinding> bound,

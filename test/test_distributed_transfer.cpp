@@ -1180,6 +1180,12 @@ std::unique_ptr<pcms::TransferOperator<Real>> MakeProjection(
   const Space& source, const Space& target, Rule rule)
 {
   if (rule == Rule::Gauss) {
+    // the Gauss rules of Omega_h geometries go up to degree 2, below the
+    // degree 3 a P2 source asks for
+    if (source->ReproducedPolynomialDegree() > 1) {
+      return pcms::detail::CreateProjection(
+        source, target, {.quadrature = target->GetQuadrature()});
+    }
     return pcms::CreateProjection(source, target);
   }
   return pcms::detail::CreateProjection(
@@ -1289,6 +1295,24 @@ void CheckProjection(CaseSetup& setup, bool nested, Rule rule,
   if (nested && source_integral && rule == Rule::Gauss) {
     Check(conservation <= ProjectionTolerance,
           name + ": projection conserves the integral");
+  }
+  // the moments of the last step across the two partitions, the degree-2
+  // monomials interpolated on the target (exact for both quadratures),
+  // against serial
+  if (source_integral && rule == Rule::Gauss) {
+    const auto distributed =
+      pcms::MomentResiduals(source, target, pcms::Moments{2});
+    const auto serial_moments =
+      pcms::MomentResiduals(serial_source, serial_target, pcms::Moments{2});
+    const auto residuals = distributed.residuals.GetValues();
+    const auto serial = serial_moments.residuals.GetValues();
+    Real difference = 0;
+    for (LO k = 0; k < residuals.extent(0); ++k) {
+      difference =
+        std::max(difference, std::abs(residuals(k, 0) - serial(k, 0)));
+    }
+    Check(difference <= tolerance,
+          name + ": the moment residuals equal the serial ones");
   }
   if (Rank() == 0) {
     std::printf("projection    %-84s |d-s| %.1e  |dI| %.1e  create %.3fs "

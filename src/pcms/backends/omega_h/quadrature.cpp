@@ -77,15 +77,10 @@ Quadrature CreateSimplexQuadrature(const OmegaHGeometry& geometry, int order,
   if (random) {
     gids = ElementGlobalIds(geometry.GetMesh(), geometry.GetGlobalIdName());
   } else {
-#ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
     const detail::IntegrationData<Dim> rule(order);
     bary = rule.bary_coords;
     rule_weights = rule.weights;
     per_cell = rule.size();
-#else
-    throw pcms_error("OmegaHGeometry::CreateQuadrature: the reference rules "
-                     "need PCMS_ENABLE_OMEGA_H_MESHFIELDS");
-#endif
   }
   Omega_h::Mesh& mesh = geometry.GetMesh();
   // a ghosted mesh also holds copies of its neighbours' elements

@@ -3,7 +3,7 @@
 #include "pcms/configuration.hpp"
 #include "pcms/transfer/galerkin_projection.hpp"
 #include "pcms/utility/assert.hpp"
-#if defined(PCMS_ENABLE_OMEGA_H_MESHFIELDS)
+#ifdef PCMS_ENABLE_OMEGA_H
 #include "pcms/transfer/omega_h_form_integrator_utils.hpp"
 #include "pcms/transfer/omega_h_intersection_quadrature.hpp"
 #endif
@@ -40,7 +40,7 @@ std::unique_ptr<TransferOperator<Real>> CreateConservativeProjection(
     throw pcms_error(
       "CreateConservativeProjection: the function spaces must not be null");
   }
-#if defined(PCMS_ENABLE_OMEGA_H_MESHFIELDS)
+#ifdef PCMS_ENABLE_OMEGA_H
   // The exact right-hand side integrates (source basis) x (target basis) over
   // the pieces of the intersection of the meshes, which lie in single source
   // and target elements.
@@ -62,7 +62,7 @@ std::unique_ptr<TransferOperator<Real>> CreateConservativeProjection(
   (void)target_space;
   (void)options;
   throw pcms_error("CreateConservativeProjection: not available in this "
-                   "build (needs PCMS_ENABLE_OMEGA_H_MESHFIELDS)");
+                   "build (needs PCMS_ENABLE_OMEGA_H)");
 #endif
 }
 

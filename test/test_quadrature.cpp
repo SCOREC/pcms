@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <Omega_h_build.hpp>
 #include <Omega_h_library.hpp>
 #include <Omega_h_mesh.hpp>
@@ -137,8 +138,9 @@ TEST_CASE("CreateQuadrature: unsupported rules throw", "[quadrature]")
   auto geometry =
     pcms::omega_h::CreateGeometry(mesh, pcms::detail::DeferredCartesian());
   CHECK_THROWS_AS(pcms::CreateGaussQuadrature(geometry, 0), pcms::pcms_error);
-  // MeshFields' simplex rules go up to order 2
-  CHECK_THROWS_AS(pcms::CreateGaussQuadrature(geometry, 3), pcms::pcms_error);
+  // the simplex rules go up to order 2
+  CHECK_THROWS_WITH(pcms::CreateGaussQuadrature(geometry, 3),
+                    Catch::Matchers::ContainsSubstring("order 3"));
 }
 
 TEST_CASE("CreateIntersectionQuadrature: weights sum to the domain, the rule "

@@ -100,7 +100,7 @@ def test_interpolator_outlives_its_spaces(world):
 
 
 @pytest.mark.skipif(not hasattr(pcms, "create_conservative_projection"),
-                    reason="needs OMEGA_H_MESHFIELDS")
+                    reason="needs OMEGA_H")
 def test_conservative_projection_outlives_its_spaces(world):
     source_mesh = _mesh(world, 6)
     target_mesh = _mesh(world, 5)

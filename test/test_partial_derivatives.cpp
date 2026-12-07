@@ -4,6 +4,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <Kokkos_Core.hpp>
 #include <pcms/backends/uniform_grid/geometry.hpp>
+#include <pcms/field/analytic_function.hpp>
 #include <pcms/field/function_space.hpp>
 #include <pcms/field/function_spaces.hpp>
 #include <pcms/field/layout/empty.hpp>
@@ -442,11 +443,14 @@ TEST_CASE("A uniform grid evaluates the partial derivatives; the covariant "
   constexpr Real A[3][4] = {
     {1.0, 0.5, 0.3, -0.2}, {2.0, -0.4, 0.7, 0.1}, {0.5, 0.2, -0.6, 0.3}};
   auto b = space->CreateFunction<Real>("B", ValueBasis::PhysicalVector(cyl));
-  pcms::test::SetFieldComponents(b, [&](Real r, Real phi, Real z, Real* out) {
+  const auto linear =
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x, const pcms::AnalyticValue& v)
+  {
     for (int c = 0; c < 3; ++c) {
-      out[c] = A[c][0] + A[c][1] * r + A[c][2] * phi + A[c][3] * z;
+      v(c) = A[c][0] + A[c][1] * x(0) + A[c][2] * x(1) + A[c][3] * x(2);
     }
-  });
+  };
+  pcms::Interpolate(linear, b);
   const Real r = 1.4, phi = 0.35, z = 0.2;
   const auto bound = pcms::test::Bind(*space->GetGeometry(), {r, phi, z});
   const auto partial = space->CreatePointEvaluator<Real>(
@@ -487,10 +491,13 @@ TEST_CASE("Cartesian partial and covariant derivatives have the same numbers",
     pcms::uniform_grid::CreateGeometry(grid, pcms::csys::CreateCartesian(2)), 1,
     2);
   auto v = space->CreateFunction<Real>("v", ValueBasis::PhysicalVector());
-  pcms::test::SetFieldComponents(v, [](Real x, Real y, Real* out) {
-    out[0] = 2.0 * x - y;
-    out[1] = 0.5 * x + 3.0 * y;
-  });
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x,
+                                    const pcms::AnalyticValue& value)
+  {
+    value(0) = 2.0 * x(0) - x(1);
+    value(1) = 0.5 * x(0) + 3.0 * x(1);
+  };
+  pcms::Interpolate(linear, v);
   REQUIRE(space->Supports(DifferentialOperator::PartialDerivative));
   REQUIRE(space->Supports(DifferentialOperator::CovariantDerivative));
   REQUIRE_FALSE(space->Supports(DifferentialOperator::SecondPartialDerivative));

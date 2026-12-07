@@ -70,8 +70,8 @@ protected:
       Kokkos::view_alloc(Kokkos::WithoutInitializing, "position_jacobian"), n,
       dt, dp);
     const auto columns = static_cast<std::size_t>(dt) * dp;
-    const auto evaluator =
-      space.CreatePointEvaluator<Real>(bound, DifferentialOperator::Gradient);
+    const auto evaluator = space.CreatePointEvaluator<Real>(
+      bound, DifferentialOperator::CovariantDerivative);
     const ValueBasis covector{.system = parameter,
                               .scaling = ComponentScaling::Natural,
                               .variance = values::Covector};
@@ -109,7 +109,8 @@ std::shared_ptr<const CoordinateMap> CreateCoordinateMap(
     throw pcms_error("CreateCoordinateMap: the position's values must be "
                      "coordinates (ValueBasis::Coordinates)");
   }
-  if (!position->GetSpace().Supports(DifferentialOperator::Gradient)) {
+  if (!position->GetSpace().Supports(
+        DifferentialOperator::CovariantDerivative)) {
     throw pcms_error("CreateCoordinateMap: the position's space does not "
                      "evaluate gradients");
   }

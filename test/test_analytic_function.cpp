@@ -415,9 +415,10 @@ TEST_CASE("An analytic space evaluates functions of every value type")
   const auto f = space->CreateFunction<float>(KOKKOS_LAMBDA(
     const pcms::AnalyticPoint& x) { return static_cast<float>(x(0) + x(1)); });
   const auto bound = pcms::test::Bind(*space->GetGeometry(), {0.5, 0.25});
-  REQUIRE_THROWS_WITH(space->CreatePointEvaluator<float>(
-                        bound, pcms::DifferentialOperator::Gradient),
-                      ContainsSubstring("Gradient is not supported"));
+  REQUIRE_THROWS_WITH(
+    space->CreatePointEvaluator<float>(
+      bound, pcms::DifferentialOperator::CovariantDerivative),
+    ContainsSubstring("CovariantDerivative is not supported"));
   Kokkos::View<float**, pcms::DeviceMemorySpace> out("out", 1, 1);
   space->CreatePointEvaluator<float>(bound)->Evaluate(
     f, pcms::test::TagLike(f, out));

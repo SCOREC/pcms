@@ -110,11 +110,12 @@ int main(int argc, char** argv)
     auto target_mesh = BuildBlockBox(library, dim, target_cells);
     const auto target = P1(target_mesh);
     auto target_field = target->CreateFunction<double>("target");
-    long long points = target->GetLayout()->GetNumDofHolder();
-    long long max_points = points;
-    MPI_Allreduce(MPI_IN_PLACE, &points, 1, MPI_LONG_LONG, MPI_SUM,
+    const long long points_here = target->GetLayout()->GetNumDofHolder();
+    long long points = 0;
+    long long max_points = 0;
+    MPI_Allreduce(&points_here, &points, 1, MPI_LONG_LONG, MPI_SUM,
                   MPI_COMM_WORLD);
-    MPI_Allreduce(MPI_IN_PLACE, &max_points, 1, MPI_LONG_LONG, MPI_MAX,
+    MPI_Allreduce(&points_here, &max_points, 1, MPI_LONG_LONG, MPI_MAX,
                   MPI_COMM_WORLD);
 
     std::vector<double> first;

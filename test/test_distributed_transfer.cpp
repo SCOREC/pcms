@@ -761,11 +761,14 @@ void CheckInterfaces(Omega_h::Mesh& source_mesh, const Space& source,
     low[i] = low[i] < 0 ? std::numeric_limits<long long>::max() : low[i];
   }
   const int count = static_cast<int>(low.size());
-  MPI_Allreduce(MPI_IN_PLACE, low.data(), count, MPI_LONG_LONG, MPI_MIN,
+  const auto low_here = low;
+  const auto high_here = high;
+  const auto finders_here = finders;
+  MPI_Allreduce(low_here.data(), low.data(), count, MPI_LONG_LONG, MPI_MIN,
                 MPI_COMM_WORLD);
-  MPI_Allreduce(MPI_IN_PLACE, high.data(), count, MPI_LONG_LONG, MPI_MAX,
+  MPI_Allreduce(high_here.data(), high.data(), count, MPI_LONG_LONG, MPI_MAX,
                 MPI_COMM_WORLD);
-  MPI_Allreduce(MPI_IN_PLACE, finders.data(), count, MPI_INT, MPI_SUM,
+  MPI_Allreduce(finders_here.data(), finders.data(), count, MPI_INT, MPI_SUM,
                 MPI_COMM_WORLD);
   long long shared = 0;
   long long differing = 0;

@@ -167,8 +167,9 @@ DistributedBind detail::RouteAndSelect(MPI_Comm comm,
   routing.here_rows = Kokkos::View<LO*, DeviceMemorySpace>(
     "here_rows", own->FoundPoints().extent(0));
   Kokkos::deep_copy(routing.here_rows, own->FoundPoints());
-  LO missed = static_cast<LO>(own->MissingPoints().extent(0));
-  MPI_Allreduce(MPI_IN_PLACE, &missed, 1, utility::GetMPIType(missed), MPI_MAX,
+  const auto missed_here = static_cast<LO>(own->MissingPoints().extent(0));
+  LO missed = 0;
+  MPI_Allreduce(&missed_here, &missed, 1, utility::GetMPIType(missed), MPI_MAX,
                 comm);
   routing.routed = missed > 0;
   if (!routing.routed) {

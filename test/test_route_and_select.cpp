@@ -41,8 +41,9 @@ int Size()
 
 void Require(bool condition, const std::string& what)
 {
-  int bad = condition ? 0 : 1;
-  MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  const int bad_here = condition ? 0 : 1;
+  int bad = 0;
+  MPI_Allreduce(&bad_here, &bad, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
   if (bad != 0) {
     if (Rank() == 0) {
       std::fprintf(stderr, "FAILED: %s\n", what.c_str());

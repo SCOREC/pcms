@@ -589,6 +589,7 @@ if(Catch2_FOUND)
     list(APPEND PCMS_UNIT_TEST_SOURCES
       test_omega_h_form_integrator_utils.cpp
       test_quadrature.cpp
+      test_simplex_gauss_rules.cpp
       test_galerkin_projection.cpp
       test_field_metadata.cpp
       test_bilinear_form.cpp

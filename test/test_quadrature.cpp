@@ -56,7 +56,7 @@ void CheckPolynomialExactness(Omega_h::Mesh& mesh, Make make)
   const int dim = mesh.dim();
   auto geometry =
     pcms::omega_h::CreateGeometry(mesh, pcms::detail::DeferredCartesian());
-  const int max_order = GENERATE(1, 2);
+  const int max_order = GENERATE(1, 2, 3, 4, 5, 6);
   CAPTURE(dim, max_order);
   const auto quadrature = make(geometry, max_order);
   CHECK(quadrature.points->GetGeometry() == geometry);
@@ -138,9 +138,9 @@ TEST_CASE("CreateQuadrature: unsupported rules throw", "[quadrature]")
   auto geometry =
     pcms::omega_h::CreateGeometry(mesh, pcms::detail::DeferredCartesian());
   CHECK_THROWS_AS(pcms::CreateGaussQuadrature(geometry, 0), pcms::pcms_error);
-  // the simplex rules go up to order 2
-  CHECK_THROWS_WITH(pcms::CreateGaussQuadrature(geometry, 3),
-                    Catch::Matchers::ContainsSubstring("order 3"));
+  // the simplex rules go up to order 6
+  CHECK_THROWS_WITH(pcms::CreateGaussQuadrature(geometry, 7),
+                    Catch::Matchers::ContainsSubstring("order 7"));
 }
 
 TEST_CASE("CreateIntersectionQuadrature: weights sum to the domain, the rule "

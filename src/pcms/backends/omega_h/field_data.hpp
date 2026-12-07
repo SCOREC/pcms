@@ -60,9 +60,8 @@ inline std::string NextOmegaHFieldDataTagName()
 // It creates a tag of its own on the mesh, named by
 // detail::NextOmegaHFieldDataTagName(), and removes it on destruction, so the
 // mesh must outlive it.
-// SetValues replaces the tag with the owned values (ghosts zero, local to this
-// rank); Synchronize (collective) fills the ghosts from their owners. Ghost
-// values are correct only after Synchronize.
+// SetValues (collective) replaces the tag with the owned values and fills the
+// ghosts from their owners.
 template <typename T>
 class OmegaHFieldData
   : public FieldData<T>
@@ -129,7 +128,7 @@ public:
   void SetValues(Rank2View<const T, DeviceMemorySpace> values) override
   {
     pcms::detail::CopyDeviceRank2ViewToDeviceView(device_data_, values);
-    SetTagFromOwned();
+    PublishOwned();
   }
 
 protected:
@@ -137,25 +136,25 @@ protected:
                  const FieldData<T>& y) override
   {
     pcms::detail::LinearSumValues(device_data_, a, Data(x), b, Data(y));
-    SetTagFromOwned();
+    PublishOwned();
   }
 
   void Scale(T c, const FieldData<T>& x) override
   {
     pcms::detail::ScaleValues(device_data_, c, Data(x));
-    SetTagFromOwned();
+    PublishOwned();
   }
 
   void Const(T c) override
   {
     pcms::detail::ConstValues(device_data_, c);
-    SetTagFromOwned();
+    PublishOwned();
   }
 
   void Div(const FieldData<T>& x, const FieldData<T>& y) override
   {
     pcms::detail::DivValues(device_data_, Data(x), Data(y));
-    SetTagFromOwned();
+    PublishOwned();
   }
 
   [[nodiscard]] T DotProdLocal(const FieldData<T>& x) const override
@@ -192,9 +191,6 @@ protected:
   }
 
 public:
-  // Fills the tag's ghost entries with their owners' values. Collective.
-  void Synchronize() override { mesh_->sync_tag(tag_dim_, tag_name_); }
-
   // Sets the values to `values` + beta times the current ones, from one entry
   // per entity and component, of which only the owners' entries are read, and
   // fills the ghosts. beta == 0 does not read the current values. Collective.
@@ -233,8 +229,7 @@ public:
 
   // Name of the Omega_h tag holding the values of every DOF holder, owned and
   // ghost, on entity dimension layout.GetDOFHolderEntityDim() (one value per
-  // component per entity). Its owned entries
-  // are always current; its ghost entries are correct only after Synchronize.
+  // component per entity).
   [[nodiscard]] const std::string& GetTagName() const noexcept
   {
     return tag_name_;
@@ -246,13 +241,18 @@ private:
     return pcms::detail::OperandOfKind<OmegaHFieldData>(x).device_data_;
   }
 
-  // Replaces the tag with the owned values (ghosts zero, local to this rank).
-  void SetTagFromOwned()
+  // Replaces the tag with the owned values and fills the ghosts from their
+  // owners. Collective.
+  void PublishOwned()
   {
-    mesh_->set_tag(tag_dim_, tag_name_,
-                   detail::OwnedValuesAsTag<T, tag_value_type>(
-                     GetValues(), owned_entities_, mesh_->nents(tag_dim_),
-                     layout_->GetNumComponents()));
+    const int nc = layout_->GetNumComponents();
+    mesh_->set_tag(
+      tag_dim_, tag_name_,
+      mesh_->sync_array(
+        tag_dim_,
+        detail::OwnedValuesAsTag<T, tag_value_type>(
+          GetValues(), owned_entities_, mesh_->nents(tag_dim_), nc),
+        nc));
   }
 
   std::shared_ptr<const FieldLayout> layout_;

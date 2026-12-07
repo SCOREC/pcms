@@ -67,13 +67,11 @@ private:
         Convert(source.GetDOFHolderData(), declared);
         target.SetDOFHolderData(ValueView<const Real, DeviceMemorySpace>(
           declared, MakeConstRank2View(converted_)));
-        target.Synchronize();
         return;
       }
     }
     detail::CheckCopyCompatible(source, target);
     target.SetDOFHolderData(source.GetDOFHolderData());
-    target.Synchronize();
   }
 
   // `values` re-expressed in `declared` at the DOF holders, into converted_

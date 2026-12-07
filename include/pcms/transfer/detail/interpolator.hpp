@@ -74,7 +74,6 @@ private:
       source, ValueView<T, DeviceMemorySpace>(target.GetData().GetValueBasis(),
                                               MakeRank2View(target_values_)));
     target.SetDOFHolderDataUnchecked(MakeConstRank2View(target_values_));
-    target.Synchronize();
   }
 
   /// The source evaluator's EvaluateTranspose: `source` holds data at the

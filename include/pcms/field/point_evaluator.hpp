@@ -276,7 +276,7 @@ protected:
     ValueView<T, DeviceMemorySpace, LayoutPolicy> values) const = 0;
 
   /// @brief functional = E^T values + beta functional, on the owned DOF
-  ///        holders, synchronized; beta == 0 must not read the functional.
+  ///        holders; beta == 0 must not read the functional.
   ///        Called only if SupportsTranspose(), with checked arguments and
   ///        values in the basis EvaluateImpl writes.
   virtual void EvaluateTransposeImpl(

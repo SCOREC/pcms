@@ -98,9 +98,7 @@ inline pcms::detail::PointRows OmegaHLagrangeRows(
 // Output shape: [num_query_points][num_components].
 //
 // The values are read from the field's Omega_h tag
-// (OmegaHFieldData::GetTagName). Its owned entries are always current; its
-// ghost entries, which elements on the partition boundary read, are correct
-// only after the field's last write was followed by Synchronize.
+// (OmegaHFieldData::GetTagName).
 class OmegaHLagrangePointEvaluator final
   : public pcms::detail::RowsPointEvaluator
 {

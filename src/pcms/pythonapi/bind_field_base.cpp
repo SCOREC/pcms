@@ -306,11 +306,7 @@ void bind_create_field_module(py::module& m)
       py::arg("data"),
       "Set the DOF-holder values without checking their basis (the shape is "
       "still checked). A 1D array (num_dof_holders,) is accepted when the "
-      "field has one component.")
-    .def(
-      "synchronize", [](Field<Real>& self) { self.Synchronize(); },
-      "Bring the copies of DOF holders other ranks own (e.g. Omega_h ghosts) "
-      "up to date with their owners' values");
+      "field has one component.");
 
   py::class_<Function<Real>, Field<Real>>(
     m, "Function", "A Field that knows its FunctionSpace")

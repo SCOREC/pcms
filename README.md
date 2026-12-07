@@ -22,12 +22,13 @@ $ docker run --rm -it ghcr.io/scorec/pcms:develop bash
 | `develop` | Latest build of `develop` |
 | `develop-YYYY-MM-DD` | build from specific date |
 
-To run the Python examples, mount a checkout of this repository:
+To run the Python examples ([examples/README.md](examples/README.md)), mount
+a checkout of this repository:
 
 ```console
 $ git clone https://github.com/SCOREC/pcms.git
 $ docker run --rm -v $PWD/pcms:/pcms -w /pcms ghcr.io/scorec/pcms:develop \
-    python3 examples/python-api-example/example_conservative_transfer.py
+    python3 examples/fields/hello-field/main.py
 ```
 
 If you run into issues due to containers running as root, you may need to use the following environment variables for OpenMPI to work.

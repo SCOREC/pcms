@@ -1,5 +1,7 @@
 """
-Run the Python API examples
+Run the Python examples: every examples/<track>/<name>/main.py, which checks
+its own result and exits with a nonzero status if the check fails, and the
+older scripts of examples/python-api-example.
 
 An example whose optional dependencies are missing
 is skipped. Set PCMS_REQUIRE_EXAMPLES=1 to require
@@ -18,12 +20,15 @@ try:
 except ImportError:  # pcms built without Omega_h
     omega_h = None
 
-requires_omega_h = pytest.mark.skipif(
-    not pcms.features["omega_h"], reason="pcms was built without OMEGA_H")
-
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLES_DIR = REPO_ROOT / "examples" / "python-api-example"
 EXAMPLE_TIMEOUT_SECONDS = 600
+
+# examples/<track>/<name>/main.py, and the features of pcms each one needs
+EXAMPLES = sorted(
+    p.parent.relative_to(REPO_ROOT / "examples").as_posix()
+    for p in (REPO_ROOT / "examples").glob("*/*/main.py"))
+REQUIRES = {"fields/mesh-fields": ["omega_h"]}
 
 
 def _test_data_dir():
@@ -40,7 +45,7 @@ def _skip_or_fail(reason):
 
 def _run_example(script, *args):
     result = subprocess.run(
-        [sys.executable, str(EXAMPLES_DIR / script), *map(str, args)],
+        [sys.executable, str(script), *map(str, args)],
         capture_output=True,
         text=True,
         timeout=EXAMPLE_TIMEOUT_SECONDS,
@@ -52,10 +57,20 @@ def _run_example(script, *args):
     return result.stdout
 
 
+@pytest.mark.parametrize("example", EXAMPLES)
+def test_example(example):
+    for feature in REQUIRES.get(example, []):
+        if not pcms.features[feature]:
+            _skip_or_fail(f"pcms was built without {feature}")
+    if "omega_h" in REQUIRES.get(example, []) and omega_h is None:
+        _skip_or_fail("PyOmega_h is not available")
+    _run_example(REPO_ROOT / "examples" / example / "main.py")
+
+
 def test_conservative_transfer_example():
     if not hasattr(pcms, "create_conservative_projection"):
         _skip_or_fail("pcms was built without OMEGA_H")
-    stdout = _run_example("example_conservative_transfer.py")
+    stdout = _run_example(EXAMPLES_DIR / "example_conservative_transfer.py")
     assert "Field transfer completed" in stdout
 
 
@@ -69,11 +84,6 @@ def test_flow_example():
         if f.read(64).startswith(b"version https://git-lfs"):
             _skip_or_fail(f"{exo_path} is a Git LFS pointer; fetch it with "
                           "git lfs pull")
-    stdout = _run_example("flow_example.py", exo_path)
+    stdout = _run_example(EXAMPLES_DIR / "flow_example.py", exo_path)
     assert "SUCCESS" in stdout
 
-
-@requires_omega_h
-def test_coordinate_transformations_example():
-    stdout = _run_example("coordinate_transformations.py")
-    assert "SUCCESS" in stdout

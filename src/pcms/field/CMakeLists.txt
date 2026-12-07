@@ -55,6 +55,7 @@ set(PCMS_FIELD_SOURCES
         function_spaces.cpp
         gradient_source.cpp
         query_points.cpp
+        position_map.cpp
         gid_permutation.cpp
         layout/empty.cpp
         function_space/lagrange.cpp

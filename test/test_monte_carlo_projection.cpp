@@ -1,5 +1,6 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <Omega_h_build.hpp>
 #include <Omega_h_library.hpp>
@@ -11,6 +12,7 @@
 #include <pcms/utility/coordinate_systems/cartesian.hpp>
 #include <pcms/backends/omega_h/lagrange_layout.hpp>
 #include "field_test_utils.hpp"
+#include <random>
 #include <vector>
 #include "pcms/backends/omega_h/omega_h.hpp"
 
@@ -233,4 +235,56 @@ TEST_CASE("A control-variate projection from a mapped space maps the "
     target_space, {.integration = pcms::MonteCarlo{4}});
   projection->Apply(source_field, target_field);
   CHECK(pcms::L2NormDifference(target_field, swapped_linear) < 1e-9);
+}
+
+TEST_CASE("A projection with a sampled mass matrix gives 0 on the basis "
+          "functions without samples",
+          "[monte_carlo][mass]")
+{
+  Omega_h::Library lib;
+  auto mesh = pcms::test::BuildSquareMesh(lib, 8);
+  const auto space = pcms::test::MakeP1Space(mesh);
+  const auto& geometry = *space->GetGeometry();
+  // particles in x < 0.5 only
+  constexpr int NumParticles = 4000;
+  std::mt19937 rng(11);
+  std::uniform_real_distribution<pcms::Real> uniform(0.0, 1.0);
+  std::vector<pcms::Real> points;
+  for (int p = 0; p < NumParticles; ++p) {
+    points.push_back(0.5 * uniform(rng));
+    points.push_back(uniform(rng));
+  }
+  Kokkos::View<pcms::Real*, pcms::DeviceMemorySpace> weights("weights",
+                                                             NumParticles);
+  Kokkos::deep_copy(weights, 0.5 / NumParticles);
+  const pcms::Quadrature particles{pcms::test::Bind(geometry, points), weights};
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return 1.0 + 2.0 * x(0) - x(1);
+  };
+  auto source = space->CreateFunction<pcms::Real>();
+  pcms::Interpolate(linear, source);
+  const auto mass_type =
+    GENERATE(pcms::MassMatrixType::Consistent, pcms::MassMatrixType::Lumped);
+  CAPTURE(static_cast<int>(mass_type));
+  auto target = space->CreateFunction<pcms::Real>();
+  pcms::CreateProjection(
+    space, space,
+    {.integration = particles,
+     .control_variate = pcms::NoControlVariate{},
+     .mass = {.type = mass_type, .integration = particles}})
+    ->Apply(source, target);
+  const auto x = pcms::test::CopyCoordinatesToHost(
+    space->GetDOFHolderCoordinates().GetValues());
+  const auto values = target.GetDOFHolderDataHost().GetValues();
+  for (std::size_t i = 0; i < x.extent(0); ++i) {
+    CAPTURE(x(i, 0), x(i, 1));
+    if (x(i, 0) > 0.6) {
+      CHECK(values(i, 0) == 0.0);
+    } else if (x(i, 0) < 0.3 && mass_type == pcms::MassMatrixType::Consistent) {
+      // the discrete least squares fit of a linear field is the field
+      CHECK_THAT(values(i, 0), Catch::Matchers::WithinAbs(
+                                 1.0 + 2.0 * x(i, 0) - x(i, 1), 1e-8));
+    }
+  }
 }

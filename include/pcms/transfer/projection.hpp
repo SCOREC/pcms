@@ -35,14 +35,15 @@ struct LinearSolveOptions
   /// @brief Solution method
   enum class Method
   {
-    /// Assembled when PCMS has PETSc, the layout is on one rank and the
-    /// evaluator has evaluation rows; MatrixFree otherwise
+    /// Assembled when PCMS has PETSc, the layout is on one rank, the mass
+    /// integration is polynomial-exact and the evaluator has evaluation rows;
+    /// MatrixFree otherwise
     Automatic,
     /// Conjugate gradients preconditioned by the lumped mass, matrix free
     MatrixFree,
     /// PETSc KSP on the assembled matrix (conjugate gradients preconditioned
     /// by its diagonal, unless the PETSc options say otherwise); needs
-    /// PCMS_ENABLE_PETSC
+    /// PCMS_ENABLE_PETSC and a polynomial-exact mass integration
     Assembled
   };
   /// Solution method
@@ -60,7 +61,10 @@ struct MassMatrix
 {
   /// Consistent: E^T W E; Lumped: its row sums, a diagonal
   MassMatrixType type = MassMatrixType::Consistent;
-  /// the rule, on the target's geometry; unset: the target space's own
+  /// the rule, on the target's geometry; unset: the target space's own. A
+  /// sampled rule gives 0 on the basis functions without a point in their
+  /// support (the pseudo-inverse); with the right-hand side's MonteCarlo,
+  /// its points.
   std::optional<Integration> integration;
   LinearSolveOptions solve;
 };

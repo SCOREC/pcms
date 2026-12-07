@@ -32,7 +32,8 @@ public:
 /// @brief Conjugate gradients on all components jointly, on the form's Apply
 ///        and the coefficient operations; B must be symmetric positive
 ///        definite. The preconditioner is the lumped form B 1, or the
-///        identity where that is not positive.
+///        identity where that is not positive. On a form of a sampled
+///        quadrature, the rows without points get 0 (the pseudo-inverse).
 class CgSolver final : public LinearSolver
 {
 public:
@@ -48,11 +49,13 @@ public:
   [[nodiscard]] int Iterations() const noexcept { return iterations_; }
 
 private:
-  /// The vectors in one value basis and the lumped form.
+  /// The vectors in one value basis, the lumped form and, for a sampled
+  /// form, 1 on the rows with quadrature points and +infinity on the others.
   struct Scratch
   {
     Function<Real> residual, direction, image, preconditioned;
     std::optional<Function<Real>> lumped;
+    std::optional<Function<Real>> mask;
   };
 
   /// @return the scratch in `basis`, made anew when the basis changes
@@ -66,10 +69,12 @@ private:
 };
 
 /// @return the solver of `form`: x = b / (B 1) for a Lumped `type`, else the
-///         method of `options`. Holds a reference to `form`, which must
+///         method of `options`; on a form of a sampled quadrature, 0 on the
+///         rows without points. Holds a reference to `form`, which must
 ///         outlive the solver.
 /// @throws pcms_error if the form is not square, a lumped form is not
-///         positive, or the method is not available
+///         positive, or the method is not available or, Assembled, the
+///         quadrature is sampled
 std::unique_ptr<LinearSolver> CreateLinearSolver(
   const BilinearForm& form, MassMatrixType type,
   const pcms::LinearSolveOptions& options);

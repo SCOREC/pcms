@@ -34,30 +34,6 @@ bool Sampled(const BilinearForm& form)
   return form.GetQuadrature().degree < 0;
 }
 
-// `values` where they are not zero, else +infinity; with `ones`, 1 in place
-// of the values
-Function<Real> InfinityOnZeros(const Function<Real>& values, bool ones)
-{
-  const auto in = values.GetDOFHolderData().GetValues();
-  Kokkos::View<Real**, DeviceMemorySpace> out(
-    Kokkos::view_alloc(Kokkos::WithoutInitializing, "pcms_masked"),
-    in.extent(0), in.extent(1));
-  Kokkos::parallel_for(
-    "pcms::transfer::InfinityOnZeros",
-    Kokkos::MDRangePolicy<DeviceMemorySpace::execution_space, Kokkos::Rank<2>>(
-      {0, 0},
-      {static_cast<int64_t>(in.extent(0)), static_cast<int64_t>(in.extent(1))}),
-    KOKKOS_LAMBDA(const int64_t i, const int64_t c) {
-      const Real v = in(i, c);
-      out(i, c) =
-        v == 0 ? Kokkos::Experimental::infinity_v<Real> : (ones ? Real(1) : v);
-    });
-  auto result = values.GetSpace().CreateFunction<Real>(
-    "", values.GetData().GetValueBasis());
-  result.SetDOFHolderDataUnchecked(MakeConstRank2View(out));
-  return result;
-}
-
 // lumped = B 1 in `basis`; whether it is positive. A sampled form gives
 // +infinity on the rows without points, and the mask of those rows, and a
 // non-negative form is positive.
@@ -126,6 +102,28 @@ bool CanAssemble([[maybe_unused]] const BilinearForm& form)
 }
 
 } // namespace
+
+Function<Real> InfinityOnZeros(const Function<Real>& values, bool ones)
+{
+  const auto in = values.GetDOFHolderData().GetValues();
+  Kokkos::View<Real**, DeviceMemorySpace> out(
+    Kokkos::view_alloc(Kokkos::WithoutInitializing, "pcms_masked"),
+    in.extent(0), in.extent(1));
+  Kokkos::parallel_for(
+    "pcms::transfer::InfinityOnZeros",
+    Kokkos::MDRangePolicy<DeviceMemorySpace::execution_space, Kokkos::Rank<2>>(
+      {0, 0},
+      {static_cast<int64_t>(in.extent(0)), static_cast<int64_t>(in.extent(1))}),
+    KOKKOS_LAMBDA(const int64_t i, const int64_t c) {
+      const Real v = in(i, c);
+      out(i, c) =
+        v == 0 ? Kokkos::Experimental::infinity_v<Real> : (ones ? Real(1) : v);
+    });
+  auto result = values.GetSpace().CreateFunction<Real>(
+    "", values.GetData().GetValueBasis());
+  result.SetDOFHolderDataUnchecked(MakeConstRank2View(out));
+  return result;
+}
 
 void RequireCoefficientOperations(
   const std::shared_ptr<const FunctionSpace>& space, const std::string& caller)

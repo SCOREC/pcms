@@ -162,6 +162,12 @@ GalerkinProjection::GalerkinProjection(
                        "operator from the source onto the target space");
     }
     control_ = *given;
+  } else if (const auto* cross_fit =
+               options.control_variate
+                 ? std::get_if<CrossFit>(&*options.control_variate)
+                 : nullptr) {
+    cross_fit_ = std::make_unique<detail::CrossFitControlVariate>(
+      right_hand_side_, *cross_fit);
   } else if (!options.control_variate &&
              right_hand_side_.GetQuadrature().degree < 0) {
     if (target_space->HasNodalDOFs()) {
@@ -233,11 +239,13 @@ void GalerkinProjection::ApplyImpl(const Field<Real>& source,
     control_->Apply(source, control);
     right_hand_side_.ApplyDifference(source, *control_variate_, control,
                                      functional);
+  } else if (cross_fit_) {
+    cross_fit_->Apply(source, functional, InBasis(coefficients_, basis));
   } else {
     right_hand_side_.Apply(source, functional);
   }
   solver_->Solve(functional, target);
-  if (control_variate_) {
+  if (control_variate_ || cross_fit_) {
     pcms::detail::LinearSum(Real(1), coefficients_, Real(1), target, target);
   }
   if (preserved_) {
@@ -247,7 +255,8 @@ void GalerkinProjection::ApplyImpl(const Field<Real>& source,
 
 bool GalerkinProjection::SupportsTranspose() const noexcept
 {
-  return right_hand_side_.TrialEvaluator().SupportsTranspose() &&
+  return cross_fit_ == nullptr &&
+         right_hand_side_.TrialEvaluator().SupportsTranspose() &&
          (control_ == nullptr || control_->SupportsTranspose()) &&
          (preserved_ == nullptr || preserved_->SupportsTranspose());
 }
@@ -258,7 +267,8 @@ void GalerkinProjection::ApplyTransposeImpl(const Field<Real>& source,
 {
   if (!SupportsTranspose()) {
     throw pcms_error("GalerkinProjection::ApplyTranspose: needs a source "
-                     "evaluator and a control variate with the transpose");
+                     "evaluator and a control variate with the transpose, "
+                     "and no cross fit");
   }
   if (&source.GetLayout() != GetTargetSpace()->GetLayout().get()) {
     throw pcms_error("GalerkinProjection::ApplyTranspose: the source must be "

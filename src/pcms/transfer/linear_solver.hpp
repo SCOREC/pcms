@@ -17,6 +17,11 @@ namespace pcms::transfer::detail
 void RequireCoefficientOperations(
   const std::shared_ptr<const FunctionSpace>& space, const std::string& caller);
 
+/// @return `values` where they are not zero, else +infinity; with `ones`, 1
+///         in place of the values (a divisor that drops the zeros)
+[[nodiscard]] Function<Real> InfinityOnZeros(const Function<Real>& values,
+                                             bool ones);
+
 /// @brief Solves B x = b for a square BilinearForm B: b a functional, x
 ///        coefficients, both fields of the form's test layout.
 class LinearSolver

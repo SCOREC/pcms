@@ -45,6 +45,9 @@ ControlVariate ToControlVariate(const py::object& value)
   if (py::isinstance<NoControlVariate>(value)) {
     return NoControlVariate{};
   }
+  if (py::isinstance<CrossFit>(value)) {
+    return value.cast<CrossFit>();
+  }
   return std::shared_ptr<const TransferOperator<Real>>(
     value.cast<std::shared_ptr<TransferOperator<Real>>>());
 }
@@ -287,6 +290,19 @@ void bind_transfer_field_module(py::module& m)
     .def(py::init<>());
   py::class_<NoControlVariate>(m, "NoControlVariate", "No control variate")
     .def(py::init<>());
+  py::class_<CrossFit>(m, "CrossFit",
+                       "The cross-fitted control variate of a sampled "
+                       "projection")
+    .def(py::init([](int folds, std::uint64_t seed, int mls_degree) {
+           return CrossFit{folds, seed, mls_degree};
+         }),
+         py::arg("folds") = 5, py::arg("seed") = DefaultQuadratureSeed,
+         py::arg("mls_degree") = -1,
+         "mls_degree -1: the Shepard fit E^T W_-k f / E^T W_-k 1; else the "
+         "moving least squares fit of that degree")
+    .def_readwrite("folds", &CrossFit::folds)
+    .def_readwrite("seed", &CrossFit::seed)
+    .def_readwrite("mls_degree", &CrossFit::mls_degree);
 
   py::class_<Moments>(m, "Moments",
                       "The moments of a function: the integrals of u m over "
@@ -422,8 +438,9 @@ void bind_transfer_field_module(py::module& m)
     "Create a Galerkin projection of `source` onto the target space. "
     "`integration`: the right-hand side's rule on the target's geometry "
     "(Gauss, MonteCarlo, Intersection or a Quadrature). `control_variate`: "
-    "None (the default: on for a sampled integration), NoControlVariate or "
-    "an operator from the source onto the target space. `preserve`: None "
+    "None (the default: on for a sampled integration), NoControlVariate, "
+    "CrossFit or an operator from the source onto the target space. "
+    "`preserve`: None "
     "(the default: Moments() for a source space with its own quadrature), "
     "False (none), Moments or PreservedFunctions. `mass`: a "
     "MassMatrix. The source is evaluated in the target's coordinate system. "

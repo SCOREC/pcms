@@ -242,18 +242,40 @@ void BilinearForm::ApplyDifference(const Field<Real>& u,
     throw pcms_error("BilinearForm::ApplyDifference: the forms' points or "
                      "components differ");
   }
-  auto& values = Shaped(trial_values_, n, nc);
   auto& subtrahend = Shaped(g_values_, n, nc);
-  evaluator.EvaluateInBasis(
-    u, ValueView<Real, DeviceMemorySpace>(basis, MakeRank2View(values)));
   other_evaluator.EvaluateInBasis(
     g, ValueView<Real, DeviceMemorySpace>(basis, MakeRank2View(subtrahend)));
+  ApplyDifference(u,
+                  ValueView<const Real, DeviceMemorySpace>(
+                    basis, MakeConstRank2View(subtrahend)),
+                  functional);
+}
+
+void BilinearForm::ApplyDifference(const Field<Real>& u,
+                                   ValueView<const Real, DeviceMemorySpace> c,
+                                   Field<Real>& functional) const
+{
+  const auto& evaluator = TrialEvaluator();
+  ValueBasis basis =
+    DualBasis(evaluator.OutputBasis(u.GetData().GetValueBasis()));
+  basis.units = functional.GetData().GetValueBasis().units;
+  const auto n = evaluator.NumPoints();
+  const auto nc = evaluator.NumOutputComponents(u);
+  if (c.extent(0) != static_cast<std::size_t>(n) ||
+      c.extent(1) != static_cast<std::size_t>(nc)) {
+    throw pcms_error("BilinearForm::ApplyDifference: the subtrahend is not of "
+                     "the points and components of the trial");
+  }
+  auto& values = Shaped(trial_values_, n, nc);
+  evaluator.EvaluateInBasis(
+    u, ValueView<Real, DeviceMemorySpace>(basis, MakeRank2View(values)));
+  const auto subtrahend = c.GetValues();
   Kokkos::parallel_for(
     "pcms::transfer::BilinearForm::ApplyDifference",
     Kokkos::MDRangePolicy<DeviceMemorySpace::execution_space, Kokkos::Rank<2>>(
       {0, 0}, {static_cast<int64_t>(n), static_cast<int64_t>(nc)}),
-    KOKKOS_LAMBDA(const int64_t i, const int64_t c) {
-      values(i, c) -= subtrahend(i, c);
+    KOKKOS_LAMBDA(const int64_t i, const int64_t k) {
+      values(i, k) -= subtrahend(i, k);
     });
   Assemble(
     ValueView<const Real, DeviceMemorySpace>(basis, MakeConstRank2View(values)),

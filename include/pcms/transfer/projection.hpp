@@ -24,11 +24,26 @@ namespace pcms
 struct NoControlVariate
 {};
 
+/// @brief The cross-fitted control variate: the samples of fold k take the
+///        residual from g_-k, a fit of the samples outside fold k, and the
+///        projection adds the mean of the g_-k.
+struct CrossFit
+{
+  int folds = 5;
+  /// the seed of the fold of each sample
+  std::uint64_t seed = DefaultQuadratureSeed;
+  /// -1: g_-k = E^T W_-k f / E^T W_-k 1 (Shepard); else the moving least
+  /// squares fit of this degree
+  int mls_degree = -1;
+};
+
 /// @brief The control variate g of a projection, subtracted from the source
-///        before integrating and added back after the solve: none, or an
-///        operator C from the source onto the target space (g = C u).
+///        before integrating and added back after the solve: none, an
+///        operator C from the source onto the target space (g = C u), or a
+///        cross fit of the samples.
 using ControlVariate =
-  std::variant<NoControlVariate, std::shared_ptr<const TransferOperator<Real>>>;
+  std::variant<NoControlVariate, std::shared_ptr<const TransferOperator<Real>>,
+               CrossFit>;
 
 /// @brief How the mass system of a projection is solved.
 struct LinearSolveOptions
@@ -103,7 +118,10 @@ struct ProjectionOptions
 /// @throws pcms_error if `source` or `target_space` is null, the source has
 ///         no geometry, the target space's evaluator does not support the
 ///         transpose or the space has no quadrature, a rule cannot be made on
-///         the target's geometry, a control-variate operator is not from the
+///         the target's geometry, a cross fit has a polynomial-exact
+///         integration or fewer than 2 folds, a cross fit by moving least
+///         squares has a target that is not scalar or is partitioned over
+///         several ranks, a control-variate operator is not from the
 ///         source onto the target space, preserved functionals need source
 ///         integrals the source has not or are linearly dependent on the
 ///         target space, or the Assembled solve is asked for without

@@ -4,6 +4,7 @@
 #include "pcms/field/field.hpp"
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
+#include "pcms/transfer/cross_fit.hpp"
 #include "pcms/transfer/forms.hpp"
 #include "pcms/transfer/interpolator.hpp"
 #include "pcms/transfer/linear_solver.hpp"
@@ -22,7 +23,8 @@ namespace pcms::transfer
 // With a control variate C, only the residual is projected:
 //   x = C u + M^-1 E^T W (f - c),
 // with f the source and c = (C u) at the right-hand side's points, the
-// residual taken there before the one test transpose. Preserved
+// residual taken there before the one test transpose. A cross fit takes c
+// from the folds of the samples (CrossFitControlVariate). Preserved
 // functionals then correct x (PreservedFunctionals).
 class GalerkinProjection : public TransferOperator<Real>
 {
@@ -58,6 +60,7 @@ private:
   // the control variate: C, and B_VV on the right-hand side's points
   std::shared_ptr<const TransferOperator<Real>> control_;
   std::optional<detail::BilinearForm> control_variate_;
+  std::unique_ptr<detail::CrossFitControlVariate> cross_fit_;
   std::unique_ptr<detail::PreservedFunctionals> preserved_;
   mutable Function<Real> functional_;
   mutable Function<Real> coefficients_;

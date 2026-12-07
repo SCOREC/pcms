@@ -1,6 +1,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <Omega_h_build.hpp>
 #include <Omega_h_library.hpp>
@@ -288,4 +289,127 @@ TEST_CASE("A projection with a sampled mass matrix gives 0 on the basis "
                                  1.0 + 2.0 * x(i, 0) - x(i, 1), 1e-8));
     }
   }
+}
+
+TEST_CASE("a cross-fitted control variate projection is exact for constants",
+          "[monte_carlo][control_variate][cross_fit]")
+{
+  Omega_h::Library lib;
+  auto source_mesh = pcms::test::BuildSquareMesh(lib, 8);
+  auto target_mesh = pcms::test::BuildSquareMesh(lib, 3);
+  auto source_space = pcms::test::MakeP1Space(source_mesh);
+  auto target_space = pcms::test::MakeP1Space(target_mesh);
+  auto source = source_space->CreateFunction<pcms::Real>();
+  pcms::detail::Const(pcms::Real(2.5), source);
+  const auto mass_type =
+    GENERATE(pcms::MassMatrixType::Consistent, pcms::MassMatrixType::Lumped);
+#ifdef PCMS_ENABLE_POLYNOMIAL_RECONSTRUCTION
+  const int mls_degree = GENERATE(-1, 0, 1);
+#else
+  const int mls_degree = -1;
+#endif
+  for (std::uint64_t seed = 1; seed <= 5; ++seed) {
+    CAPTURE(seed, static_cast<int>(mass_type), mls_degree);
+    auto target = target_space->CreateFunction<pcms::Real>();
+    pcms::CreateProjection(
+      source_space, target_space,
+      {.integration = pcms::MonteCarlo{8, seed},
+       .control_variate =
+         pcms::CrossFit{.seed = seed, .mls_degree = mls_degree},
+       .preserve = std::monostate{},
+       .mass = {.type = mass_type}})
+      ->Apply(source, target);
+    const auto values = target.GetDOFHolderDataHost().GetValues();
+    for (std::size_t i = 0; i < values.extent(0); ++i) {
+      CHECK(values(i, 0) == Catch::Approx(2.5).margin(1e-10));
+    }
+  }
+}
+
+#ifdef PCMS_ENABLE_POLYNOMIAL_RECONSTRUCTION
+TEST_CASE("a cross-fitted control variate projection by linear moving least "
+          "squares is exact for linear fields",
+          "[monte_carlo][control_variate][cross_fit]")
+{
+  Omega_h::Library lib;
+  auto source_mesh = pcms::test::BuildSquareMesh(lib, 8);
+  auto target_mesh = pcms::test::BuildSquareMesh(lib, 3);
+  auto source_space = pcms::test::MakeP1Space(source_mesh);
+  auto target_space = pcms::test::MakeP1Space(target_mesh);
+  auto source = source_space->CreateFunction<pcms::Real>();
+  const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return 3 * x(0) - x(1) + 0.25;
+  };
+  pcms::Interpolate(linear, source);
+  for (std::uint64_t seed = 1; seed <= 5; ++seed) {
+    CAPTURE(seed);
+    auto target = target_space->CreateFunction<pcms::Real>();
+    pcms::CreateProjection(
+      source_space, target_space,
+      {.integration = pcms::MonteCarlo{8, seed},
+       .control_variate = pcms::CrossFit{.seed = seed, .mls_degree = 1},
+       .preserve = std::monostate{}})
+      ->Apply(source, target);
+    CHECK(pcms::L2NormDifference(target, linear) < 1e-6);
+  }
+}
+#endif
+
+TEST_CASE("Monte Carlo projection of a source finer than the target: the "
+          "cross fit does not alias as the interpolant does",
+          "[monte_carlo][control_variate][cross_fit]")
+{
+  Omega_h::Library lib;
+  auto source_mesh = pcms::test::BuildSquareMesh(lib, 24);
+  auto target_mesh = pcms::test::BuildSquareMesh(lib, 3);
+  auto source_space = pcms::test::MakeP1Space(source_mesh);
+  auto target_space = pcms::test::MakeP1Space(target_mesh);
+  auto source = source_space->CreateFunction<pcms::Real>();
+  pcms::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return Kokkos::sin(20 * x(0)) * Kokkos::cos(17 * x(1)) + x(0);
+    },
+    source);
+  auto reference = target_space->CreateFunction<pcms::Real>();
+  pcms::CreateProjection(source_space, target_space,
+                         {.integration = pcms::Intersection{}})
+    ->Apply(source, reference);
+  const pcms::L2Integral norm(target_space);
+  const auto error = [&](pcms::ControlVariate control_variate) {
+    pcms::Real sum = 0;
+    for (std::uint64_t seed = 1; seed <= 10; ++seed) {
+      auto target = target_space->CreateFunction<pcms::Real>();
+      pcms::CreateProjection(source_space, target_space,
+                             {.integration = pcms::MonteCarlo{16, seed},
+                              .control_variate = control_variate,
+                              .preserve = std::monostate{}})
+        ->Apply(source, target);
+      const auto e = norm.NormDifference(target, reference);
+      sum += e * e;
+    }
+    return std::sqrt(sum / 10);
+  };
+  const auto interpolant =
+    error(pcms::CreateInterpolator<pcms::Real>(source_space, target_space));
+  const auto cross_fit = error(pcms::CrossFit{});
+  CAPTURE(interpolant, cross_fit);
+  CHECK(cross_fit < interpolant);
+}
+
+TEST_CASE("a cross-fitted control variate needs a sampled integration and two "
+          "folds",
+          "[monte_carlo][control_variate][cross_fit]")
+{
+  Omega_h::Library lib;
+  auto mesh = pcms::test::BuildSquareMesh(lib, 2);
+  auto space = pcms::test::MakeP1Space(mesh);
+  CHECK_THROWS_WITH(
+    pcms::CreateProjection(space, space,
+                           {.integration = pcms::MonteCarlo{4},
+                            .control_variate = pcms::CrossFit{.folds = 1}}),
+    Catch::Matchers::ContainsSubstring("2 folds"));
+  CHECK_THROWS_WITH(
+    pcms::CreateProjection(space, space, {.control_variate = pcms::CrossFit{}}),
+    Catch::Matchers::ContainsSubstring("sampled integration"));
 }

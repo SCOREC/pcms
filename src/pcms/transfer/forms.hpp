@@ -71,6 +71,13 @@ public:
   void ApplyDifference(const Field<Real>& u, const BilinearForm& other,
                        const Field<Real>& g, Field<Real>& functional) const;
 
+  /// @brief functional = E_test^T W (E_trial u - c), c given at the points
+  ///        in the basis the trial writes for u
+  /// @throws pcms_error if `c` is not of the points and components of E_trial u
+  void ApplyDifference(const Field<Real>& u,
+                       ValueView<const Real, DeviceMemorySpace> c,
+                       Field<Real>& functional) const;
+
   /// @return v^T B u, over the ranks of the quadrature's geometry
   ///         (collective)
   [[nodiscard]] Real Pair(const Field<Real>& v, const Field<Real>& u) const;

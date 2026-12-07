@@ -1,6 +1,7 @@
 set(PCMS_FIELD_TRANSFER_HEADERS
     ../../../include/pcms/transfer/interpolator.hpp
     ../../../include/pcms/transfer/l2_inner_product.hpp
+    cross_fit.hpp
     forms.hpp
     galerkin_projection.hpp
     linear_solver.hpp
@@ -17,6 +18,7 @@ set(PCMS_FIELD_TRANSFER_HEADERS
 
 
 set(PCMS_FIELD_TRANSFER_SOURCES
+    cross_fit.cpp
     interpolator.cpp
     forms.cpp
     galerkin_projection.cpp

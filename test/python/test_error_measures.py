@@ -176,3 +176,20 @@ def test_monte_carlo_projection_preserves_moments(world):
         source_space, lambda x: np.ones(len(x))))
     assert pcms.L2Integral(target_space).inner(preserved, one) == \
         pytest.approx(total, rel=1e-12)
+
+
+@pytest.mark.skipif(not hasattr(pcms, "create_intersection_quadrature"),
+                    reason="needs OMEGA_H")
+def test_cross_fit_projection_is_exact_for_constants(world):
+    mesh = omega_h.build_box(
+        world, omega_h.Family.SIMPLEX, 1.0, 1.0, 0.0, 3, 3, 0, False)
+    space = pcms.create_lagrange_space(
+        pcms.omega_h.create_geometry(mesh), 1, 1,
+        backend=pcms.LagrangeBackend.OmegaH)
+    source = _function(space, lambda x: np.full(len(x), 2.5))
+    target = space.create_function()
+    pcms.create_projection(space, space, integration=pcms.MonteCarlo(8),
+                           control_variate=pcms.CrossFit(folds=4, seed=2),
+                           preserve=False).apply(source, target)
+    values = np.asarray(target.get_dof_holder_data().get_values())
+    assert np.allclose(values, 2.5, atol=1e-10)

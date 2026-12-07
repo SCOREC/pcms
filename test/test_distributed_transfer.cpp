@@ -1092,7 +1092,7 @@ void CheckInterpolation(CaseSetup& setup, const std::string& name)
     }
     max_error = std::max(max_error, comparison.max_error);
     unmatched = std::max(unmatched, comparison.unmatched);
-    error_to_f = std::max(error_to_f, error_to_f_of.Distance(target, f));
+    error_to_f = std::max(error_to_f, error_to_f_of.NormDifference(target, f));
     // the values of this step, not of the previous one
     if (t != Times.front()) {
       Real changed = 0;

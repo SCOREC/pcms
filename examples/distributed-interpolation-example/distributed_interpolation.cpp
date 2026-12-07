@@ -109,7 +109,7 @@ int main(int argc, char** argv)
       AnalyticFunctor<Source>(f).t = 0.1 * step;
       set_source->Apply(f, source);
       interpolator->Apply(source, target);
-      error = std::max(error, error_of.Distance(target, f));
+      error = std::max(error, error_of.NormDifference(target, f));
     }
     if (world->rank() == 0) {
       std::printf("interpolated on %d ranks: L2 |target - f| = %.2e\n",

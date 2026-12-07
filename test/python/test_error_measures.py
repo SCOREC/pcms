@@ -42,7 +42,7 @@ def test_l2_integral():
     assert integral.inner(u, u) == pytest.approx(7.0 / 3.0, rel=1e-13)
     assert integral.norm(u) == pytest.approx(math.sqrt(7.0 / 3.0), rel=1e-13)
     # |u - v|^2 = y^2
-    assert integral.distance(u, v) == pytest.approx(math.sqrt(1.0 / 3.0),
+    assert integral.norm_difference(u, v) == pytest.approx(math.sqrt(1.0 / 3.0),
                                                     rel=1e-13)
     assert integral.measure() == pytest.approx(1.0, rel=1e-13)
     assert integral.rms(u, u) == 0.0

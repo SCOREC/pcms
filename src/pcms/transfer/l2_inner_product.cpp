@@ -254,7 +254,7 @@ Real L2Integral::Measure() const
 
 Real L2Integral::RMS(const Field<Real>& u, const Field<Real>& v) const
 {
-  return Distance(u, v) / std::sqrt(Measure());
+  return NormDifference(u, v) / std::sqrt(Measure());
 }
 
 MomentResidualValues MomentResiduals(const Function<Real>& source,

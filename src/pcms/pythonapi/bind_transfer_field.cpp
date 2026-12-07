@@ -244,8 +244,8 @@ void bind_transfer_field_module(py::module& m)
          "The integral of a scalar field")
     .def("inner", &L2Integral::Inner, py::arg("u"), py::arg("v"),
          "The integral of u . v")
-    .def("distance", &L2Integral::Distance, py::arg("u"), py::arg("v"),
-         "sqrt of the integral of |u - v|^2")
+    .def("norm_difference", &L2Integral::NormDifference, py::arg("u"),
+         py::arg("v"), "sqrt of the integral of |u - v|^2")
     .def("norm", &L2Integral::Norm, py::arg("u"),
          "sqrt of the integral of |u|^2")
     .def("measure", &L2Integral::Measure,

@@ -14,11 +14,12 @@ so each one is also a test. They use only the public PCMS API.
 | [fields/mesh-fields](fields/mesh-fields) | Lagrange spaces of order 0, 1 and 2 on an Omega_h mesh; convergence of the interpolation error |
 | [fields/coordinate-systems](fields/coordinate-systems) | one function in Cartesian and cylindrical coordinates; mapped spaces; operators built once in a time loop |
 | [transfer/vector-fields](transfer/vector-fields) | vectors and covectors; natural and physical components; transfers between coordinate systems |
+| [transfer/compare](transfer/compare) | interpolation and every projection option side by side: Gauss, Intersection, MonteCarlo, control variates, preserved moments, mass matrices; L2 and moment errors |
 | [coupling/client-server](coupling/client-server) | two programs coupled through PCMS: a server transfers a client's field it knows only by description (C++ only) |
 
 hello-field comes first. mesh-fields and coordinate-systems each build on it,
-and vector-fields builds on coordinate-systems. client-server uses the
-transfers of all of them.
+and vector-fields builds on coordinate-systems. compare builds on
+mesh-fields. client-server uses the transfers of all of them.
 
 ## Building and running
 
@@ -37,8 +38,9 @@ for those on Omega_h meshes): `python3 examples/fields/hello-field/main.py`.
 `pytest test/python/test_examples.py` runs them all.
 
 An example that needs a capability PCMS was built without (Omega_h for
-mesh-fields, the coupler for client-server) is not built; in Python it is
-skipped by the test.
+mesh-fields and compare, the coupler for client-server) is not built; in
+Python it is skipped by the test.
 
 `python-api-example` and `external-usage-example` are older examples, to be
-replaced by the transfer track.
+replaced by the transfer track; transfer/compare replaces
+`python-api-example/example_conservative_transfer.py`.

@@ -28,7 +28,10 @@ EXAMPLE_TIMEOUT_SECONDS = 600
 EXAMPLES = sorted(
     p.parent.relative_to(REPO_ROOT / "examples").as_posix()
     for p in (REPO_ROOT / "examples").glob("*/*/main.py"))
-REQUIRES = {"fields/mesh-fields": ["omega_h"]}
+REQUIRES = {
+    "fields/mesh-fields": ["omega_h"],
+    "transfer/compare": ["omega_h"],
+}
 
 
 def _test_data_dir():
@@ -65,13 +68,6 @@ def test_example(example):
     if "omega_h" in REQUIRES.get(example, []) and omega_h is None:
         _skip_or_fail("PyOmega_h is not available")
     _run_example(REPO_ROOT / "examples" / example / "main.py")
-
-
-def test_conservative_transfer_example():
-    if not hasattr(pcms, "create_intersection_quadrature"):
-        _skip_or_fail("pcms was built without OMEGA_H")
-    stdout = _run_example(EXAMPLES_DIR / "example_conservative_transfer.py")
-    assert "Field transfer completed" in stdout
 
 
 def test_flow_example():

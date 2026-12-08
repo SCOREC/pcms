@@ -199,3 +199,34 @@ def test_cross_fit_projection_is_exact_for_constants(world):
     values = np.asarray(target.get_dof_holder_data().get_values())
     assert np.allclose(values, 2.5, atol=1e-10)
 
+
+@pytest.mark.skipif(not hasattr(pcms, "create_intersection_quadrature"),
+                    reason="needs OMEGA_H")
+def test_constrained_transfer_properties(world):
+    def space(n):
+        m = omega_h.build_box(
+            world, omega_h.Family.SIMPLEX, 1.0, 1.0, 0.0, n, n, 0, False)
+        return m, pcms.create_lagrange_space(
+            pcms.omega_h.create_geometry(m), 1, 1,
+            backend=pcms.LagrangeBackend.OmegaH)
+
+    (source_mesh, source_space), (target_mesh, target_space) = space(5), space(3)
+    source = _function(source_space, lambda x: np.exp(x[:, 0]) * x[:, 1])
+    interpolator = pcms.create_interpolator(source_space, target_space)
+    assert interpolator.properties.bounded
+    assert interpolator.properties.preserves == []
+    # the total of an interpolation, exact
+    total = pcms.create_constrained(interpolator, [pcms.Moments(0)])
+    assert not total.properties.bounded
+    [held] = total.properties.preserves
+    assert isinstance(held, pcms.Moments) and held.degree == 0
+    target = target_space.create_function()
+    total.apply(source, target)
+    assert pcms.moment_error(source, target, pcms.Moments(0)) < 1e-12
+    # a lumped projection with an exact right-hand side holds it already
+    lumped = pcms.create_projection(
+        source_space, target_space, integration=pcms.Intersection(),
+        mass=pcms.MassMatrix(pcms.MassMatrixType.Lumped))
+    assert lumped.properties.bounded
+    skipped = pcms.create_constrained(lumped, [pcms.Moments(0)])
+    assert skipped.properties.bounded

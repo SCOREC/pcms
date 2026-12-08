@@ -147,7 +147,8 @@ void bind_transfer_field_module(py::module& m)
       "Indices of the query points that get the out-of-bounds fill value, "
       "read-only");
 
-  py::class_<TransferOperator<Real>, py::smart_holder>(m, "TransferOperator")
+  py::class_<TransferOperator<Real>, std::shared_ptr<TransferOperator<Real>>>(
+    m, "TransferOperator")
     .def("apply", &TransferOperator<Real>::Apply, py::arg("source"),
          py::arg("target"), "Transfer the source field onto the target");
 
@@ -155,7 +156,8 @@ void bind_transfer_field_module(py::module& m)
     "create_interpolator",
     [](const Immutable<PointEvaluatorFactory>& source,
        const Immutable<FunctionSpace>& target_space, OutOfBoundsPolicy policy) {
-      return CreateInterpolator<Real>(source.ptr, target_space.ptr, policy);
+      return std::shared_ptr<TransferOperator<Real>>(
+        CreateInterpolator<Real>(source.ptr, target_space.ptr, policy));
     },
     py::arg("source"), py::arg("target_space"),
     py::arg("policy") = OutOfBoundsPolicy{},
@@ -189,7 +191,8 @@ void bind_transfer_field_module(py::module& m)
     "create_copy",
     [](const Immutable<FunctionSpace>& source_space,
        const Immutable<FunctionSpace>& target_space) {
-      return CreateCopy<Real>(source_space.ptr, target_space.ptr);
+      return std::shared_ptr<TransferOperator<Real>>(
+        CreateCopy<Real>(source_space.ptr, target_space.ptr));
     },
     py::arg("source_space"), py::arg("target_space"),
     "Create a copy operator for function spaces sharing a layout.");
@@ -429,7 +432,8 @@ void bind_transfer_field_module(py::module& m)
       } else if (!preserve.is_none()) {
         options.preserve = preserve.cast<PreservedFunctions>();
       }
-      return CreateProjection(source.ptr, target_space.ptr, std::move(options));
+      return std::shared_ptr<TransferOperator<Real>>(
+        CreateProjection(source.ptr, target_space.ptr, std::move(options)));
     },
     py::arg("source"), py::arg("target_space"),
     py::arg("integration") = Gauss{}, py::arg("control_variate") = py::none(),

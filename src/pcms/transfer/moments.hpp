@@ -23,18 +23,24 @@ struct Monomials
 [[nodiscard]] Monomials CreateMonomials(int dimension, int degree);
 
 /// @brief v(c) = monomial c of (x - centre) / scale, or monomial `monomial`
-///        in every component if it is not -1.
+///        in every component (only in `component`, 0 elsewhere, if it is not
+///        -1) if it is not -1.
 struct MonomialValues
 {
   Kokkos::View<const int**, Kokkos::LayoutRight, DeviceMemorySpace> exponents;
   Kokkos::Array<Real, 3> centre{};
   Real scale = 1;
   int monomial = -1;
+  int component = -1;
 
   KOKKOS_FUNCTION void operator()(const AnalyticPoint& x,
                                   const AnalyticValue& v) const
   {
     for (std::size_t c = 0; c < v.extent(0); ++c) {
+      if (component >= 0 && static_cast<int>(c) != component) {
+        v(c) = 0;
+        continue;
+      }
       const int k = monomial < 0 ? static_cast<int>(c) : monomial;
       Real m = 1;
       for (std::size_t d = 0; d < exponents.extent(1); ++d) {

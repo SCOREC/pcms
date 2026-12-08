@@ -16,6 +16,7 @@
 #include <Kokkos_Core.hpp>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace pcms::detail
 {
@@ -24,6 +25,12 @@ namespace pcms::detail
 /// @throws pcms_error if `target_space` has no nodal DOFs
 std::shared_ptr<const FunctionSpace> RequireNodalTarget(
   std::shared_ptr<const FunctionSpace> target_space);
+
+/// @return whether the DOFs are values at the DOF holders of a basis of
+///         degree 0 or 1 (Lagrange P0, P1, Q1), whose functions are
+///         nonnegative
+[[nodiscard]] bool NonNegativeNodalBasis(
+  const PointEvaluatorFactory& source) noexcept;
 
 // Interpolator<T> separates the expensive localization step from the cheap
 // repeated evaluation step, making it efficient to use in a coupling loop.
@@ -60,6 +67,11 @@ public:
         BindTargetSites(*this->GetSource(), *this->GetTargetSpace(), policy))),
       target_values_("interp_output", num_points_, n_comp_)
   {
+    TransferProperties properties;
+    properties.bounded = policy.mode == OutOfBoundsMode::ERROR &&
+                         NonNegativeNodalBasis(*this->GetSource()) &&
+                         NonNegativeNodalBasis(*this->GetTargetSpace());
+    this->SetProperties(std::move(properties));
   }
 
   [[nodiscard]] bool SupportsTranspose() const noexcept override

@@ -1,26 +1,21 @@
 #include "pcms/transfer/galerkin_projection.hpp"
 #include "pcms/configuration.hpp"
 #include "pcms/field/detail/field_ops.hpp"
-#include "pcms/transfer/moments.hpp"
-#include "pcms/utility/detail/coordinate_system.hpp"
+#include "pcms/transfer/preserved_functionals.hpp"
 #ifdef PCMS_ENABLE_OMEGA_H
 #include "pcms/transfer/omega_h_intersection_quadrature.hpp"
 #endif
 #include <algorithm>
-#include <cmath>
+#include <span>
 #include <type_traits>
 #include <variant>
-#include <vector>
 
 namespace pcms::transfer
 {
 
-namespace
+namespace detail
 {
 
-// the quadrature of `integration` on the target's geometry; Gauss order -1:
-// the target's own rule if it has the degree of the product of the source and
-// the target, else the Gauss rule of that degree
 Quadrature MakeQuadrature(const Integration& integration,
                           const PointEvaluatorFactory& source,
                           const FunctionSpace& target)
@@ -58,7 +53,6 @@ Quadrature MakeQuadrature(const Integration& integration,
     integration);
 }
 
-// whether `a` and `b` give the same quadrature
 bool SameRule(const Integration& a, const Integration& b)
 {
   return a.index() == b.index() &&
@@ -74,6 +68,11 @@ bool SameRule(const Integration& a, const Integration& b)
            a);
 }
 
+} // namespace detail
+
+namespace
+{
+
 // the quadrature of the mass matrix: the right-hand side's for the same rule
 std::optional<Quadrature> MassQuadrature(const ProjectionOptions& options,
                                          const Quadrature& right_hand_side,
@@ -82,45 +81,54 @@ std::optional<Quadrature> MassQuadrature(const ProjectionOptions& options,
   if (!options.mass.integration) {
     return std::nullopt;
   }
-  if (SameRule(*options.mass.integration, options.integration)) {
+  if (detail::SameRule(*options.mass.integration, options.integration)) {
     return right_hand_side;
   }
-  return MakeQuadrature(*options.mass.integration, target, target);
+  return detail::MakeQuadrature(*options.mass.integration, target, target);
 }
 
-// whether `source` is a space with a quadrature of its own in the target's
-// coordinate system, on the target's domain: the same measure and centroid
-// (collective)
-bool PreservesByDefault(
-  const std::shared_ptr<const PointEvaluatorFactory>& source,
-  const std::shared_ptr<const FunctionSpace>& target)
+// the smallest weight of `quadrature` over the ranks (collective)
+Real MinWeight(const Quadrature& quadrature)
 {
-  auto space = std::dynamic_pointer_cast<const FunctionSpace>(source);
-  if (space == nullptr || !space->HasQuadrature() ||
-      !pcms::detail::SameCoordinateSystem(space->GetCoordinateSystem(),
-                                          target->GetCoordinateSystem())) {
-    return false;
+  const auto weights = quadrature.weights;
+  Real min = 0;
+  Kokkos::parallel_reduce(
+    "pcms::GalerkinProjection::MinWeight",
+    Kokkos::RangePolicy<DeviceMemorySpace::execution_space>(0,
+                                                            weights.extent(0)),
+    KOKKOS_LAMBDA(const std::size_t p, Real& m) {
+      m = weights(p) < m ? weights(p) : m;
+    },
+    Kokkos::Min<Real>(min));
+  Real negated = -min;
+  pcms::detail::MaxOverRanks(*quadrature.points->GetGeometry(),
+                             std::span<Real>(&negated, 1));
+  return -negated;
+}
+
+// Moments{0} and the bounds for a lumped projection without a control
+// variate whose right-hand side is exact for the product of the source and
+// the target on the target's domain (collective)
+TransferProperties Properties(
+  const std::shared_ptr<const PointEvaluatorFactory>& source,
+  const std::shared_ptr<const FunctionSpace>& target,
+  const ProjectionOptions& options, const Quadrature& right_hand_side,
+  bool control_variate)
+{
+  const int s = source->ReproducedPolynomialDegree();
+  const int t = target->ReproducedPolynomialDegree();
+  const bool exact =
+    s >= 0 && t >= 0 && right_hand_side.degree >= s + t &&
+    (std::holds_alternative<Intersection>(options.integration) ||
+     source->GetGeometry() == target->GetGeometry());
+  if (options.mass.type != MassMatrixType::Lumped || options.mass.integration ||
+      control_variate || !exact || !detail::SameDomain(source, target)) {
+    return {};
   }
-  // a kind may have no rule of the degree its natural quadrature needs
-  try {
-    (void)space->GetQuadrature();
-  } catch (const pcms_error&) {
-    return false;
-  }
-  constexpr Real Tolerance = 1e-10;
-  const auto s = detail::DomainMoments(detail::BilinearForm(space));
-  const auto t = detail::DomainMoments(detail::BilinearForm(target));
-  const Real length =
-    std::pow(std::abs(t[0]), 1.0 / static_cast<Real>(t.size() - 1));
-  if (!(std::abs(s[0] - t[0]) <= Tolerance * std::abs(t[0]))) {
-    return false;
-  }
-  for (std::size_t d = 1; d < t.size(); ++d) {
-    if (!(std::abs(s[d] / s[0] - t[d] / t[0]) <= Tolerance * length)) {
-      return false;
-    }
-  }
-  return true;
+  return {.preserves = {Moments{.degree = 0}},
+          .bounded = pcms::detail::NonNegativeNodalBasis(*source) &&
+                     pcms::detail::NonNegativeNodalBasis(*target) &&
+                     MinWeight(right_hand_side) >= 0};
 }
 
 } // namespace
@@ -132,8 +140,8 @@ GalerkinProjection::GalerkinProjection(
   : TransferOperator<Real>(source, target_space),
     right_hand_side_(
       target_space, source,
-      detail::FormOptions{.quadrature = MakeQuadrature(options.integration,
-                                                       *source, *target_space),
+      detail::FormOptions{.quadrature = detail::MakeQuadrature(
+                            options.integration, *source, *target_space),
                           .policy = options.policy}),
     mass_(target_space,
           detail::FormOptions{
@@ -141,8 +149,7 @@ GalerkinProjection::GalerkinProjection(
               options, right_hand_side_.GetQuadrature(), *target_space)}),
     functional_(target_space->CreateFunction<Real>()),
     coefficients_(target_space->CreateFunction<Real>()),
-    correction_(target_space->CreateFunction<Real>()),
-    adjusted_(target_space->CreateFunction<Real>())
+    correction_(target_space->CreateFunction<Real>())
 {
   detail::RequireCoefficientOperations(target_space, "GalerkinProjection");
   if (!mass_.TestEvaluator().SupportsTranspose()) {
@@ -178,7 +185,6 @@ GalerkinProjection::GalerkinProjection(
         source, target_space,
         ProjectionOptions{.integration = target_space->GetQuadrature(),
                           .control_variate = NoControlVariate{},
-                          .preserve = std::monostate{},
                           .mass = options.mass,
                           .policy = options.policy});
     }
@@ -186,24 +192,9 @@ GalerkinProjection::GalerkinProjection(
   if (control_ != nullptr) {
     control_variate_.emplace(right_hand_side_.WithTrial(target_space));
   }
-  auto preserve = options.preserve;
-  if (!preserve && PreservesByDefault(source, target_space)) {
-    preserve = Moments{};
-  }
-  if (preserve && !std::holds_alternative<std::monostate>(*preserve)) {
-    std::optional<Integration> rule;
-    if (const auto* moments = std::get_if<Moments>(&*preserve)) {
-      rule = moments->source_integration;
-    } else {
-      rule = std::get<PreservedFunctions>(*preserve).source_integration;
-    }
-    preserved_ = std::make_unique<detail::PreservedFunctionals>(
-      *preserve, source, target_space,
-      rule ? std::optional<Quadrature>(
-               MakeQuadrature(*rule, *source, *target_space))
-           : std::nullopt,
-      *solver_, options.policy);
-  }
+  SetProperties(Properties(source, target_space, options,
+                           right_hand_side_.GetQuadrature(),
+                           control_ != nullptr || cross_fit_ != nullptr));
 }
 
 Function<Real>& GalerkinProjection::InBasis(Function<Real>& scratch,
@@ -248,17 +239,13 @@ void GalerkinProjection::ApplyImpl(const Field<Real>& source,
   if (control_variate_ || cross_fit_) {
     pcms::detail::LinearSum(Real(1), coefficients_, Real(1), target, target);
   }
-  if (preserved_) {
-    preserved_->Correct(source, target);
-  }
 }
 
 bool GalerkinProjection::SupportsTranspose() const noexcept
 {
   return cross_fit_ == nullptr &&
          right_hand_side_.TrialEvaluator().SupportsTranspose() &&
-         (control_ == nullptr || control_->SupportsTranspose()) &&
-         (preserved_ == nullptr || preserved_->SupportsTranspose());
+         (control_ == nullptr || control_->SupportsTranspose());
 }
 
 void GalerkinProjection::ApplyTransposeImpl(const Field<Real>& source,
@@ -275,31 +262,17 @@ void GalerkinProjection::ApplyTransposeImpl(const Field<Real>& source,
                      "a field of the target space's layout");
   }
   const ValueBasis& basis = source.GetData().GetValueBasis();
-  // v' = v - A mu
-  const Field<Real>* v = &source;
-  std::vector<Real> mu;
-  if (preserved_) {
-    mu = preserved_->Multipliers(source);
-    auto& adjusted = InBasis(adjusted_, basis);
-    pcms::detail::Scale(Real(1), source, adjusted);
-    preserved_->SubtractFunctionals(mu, adjusted);
-    v = &adjusted;
-  }
-  // z = M^-1 v'
+  // z = M^-1 v
   auto& z = InBasis(coefficients_, basis);
-  solver_->Solve(*v, z);
+  solver_->Solve(source, z);
   right_hand_side_.ApplyTranspose(z, target, beta);
   if (control_variate_) {
-    // + C^T (v' - B_VV z)
+    // + C^T (v - B_VV z)
     auto& residual = InBasis(functional_, basis);
     auto& correction = InBasis(correction_, basis);
     control_variate_->Apply(z, correction);
-    pcms::detail::LinearSum(Real(1), *v, Real(-1), correction, residual);
+    pcms::detail::LinearSum(Real(1), source, Real(-1), correction, residual);
     pcms::detail::ApplyTranspose(*control_, residual, target, Real(1));
-  }
-  if (preserved_) {
-    // + L^T mu
-    preserved_->AddSourceTranspose(mu, basis, target);
   }
 }
 

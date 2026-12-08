@@ -8,6 +8,7 @@
 #include <pcms/field/analytic_function.hpp>
 #include <pcms/field/detail/field_ops.hpp>
 #include <pcms/field/function_spaces.hpp>
+#include <pcms/transfer/constrained.hpp>
 #include <pcms/transfer/interpolator.hpp>
 #include <pcms/transfer/l2_inner_product.hpp>
 #include <pcms/transfer/projection.hpp>
@@ -47,20 +48,26 @@ struct Spaces
     return f;
   }();
 
-  pcms::Function<Real> Project(pcms::ProjectionOptions options = {}) const
+  // the projection, constrained if `constraints` is not empty
+  pcms::Function<Real> Project(
+    pcms::ProjectionOptions options = {},
+    std::vector<pcms::LinearConstraint> constraints = {}) const
   {
     auto target = target_space->CreateFunction<Real>();
-    pcms::CreateProjection(source_space, target_space, std::move(options))
-      ->Apply(source, target);
+    std::shared_ptr<const pcms::TransferOperator<Real>> op =
+      pcms::CreateProjection(source_space, target_space, std::move(options));
+    if (!constraints.empty()) {
+      op = pcms::CreateConstrained(op, std::move(constraints));
+    }
+    op->Apply(source, target);
     return target;
   }
 };
-
 } // namespace
 
-TEST_CASE("a projection preserves the moments of the target's order for every "
-          "integration and mass matrix",
-          "[projection][preserved]")
+TEST_CASE("a constrained projection preserves the moments of the target's "
+          "order for every integration and mass matrix",
+          "[constrained][preserved]")
 {
   const Spaces s;
   const pcms::MonteCarlo samples{4, 17};
@@ -85,23 +92,22 @@ TEST_CASE("a projection preserves the moments of the target's order for every "
                             .mass = {.integration = pcms::MonteCarlo{4, 99}}});
   for (const auto& [name, options] : cases) {
     CAPTURE(name);
-    const auto target = s.Project(options);
+    const auto target = s.Project(options, {pcms::Moments{}});
     CHECK(pcms::MomentError(s.source, target) < 1e-12);
   }
   // degree 2: the monomials the target does not reproduce are interpolated
   const auto quadratic =
-    s.Project({.integration = samples, .preserve = pcms::Moments{2}});
+    s.Project({.integration = samples}, {pcms::Moments{2}});
   CHECK(pcms::MomentError(s.source, quadratic, pcms::Moments{2}) < 1e-12);
   // none
-  const auto plain = s.Project({.integration = samples,
-                                .control_variate = pcms::NoControlVariate{},
-                                .preserve = std::monostate{}});
+  const auto plain = s.Project(
+    {.integration = samples, .control_variate = pcms::NoControlVariate{}});
   CHECK(pcms::MomentError(s.source, plain) > 1e-6);
 }
 
 TEST_CASE("the exact moments of a Monte Carlo projection leave the remainder "
           "to the samples",
-          "[projection][preserved][monte_carlo]")
+          "[constrained][preserved][monte_carlo]")
 {
   const Spaces s;
   const auto reference = s.Project({.integration = pcms::Intersection{}});
@@ -109,9 +115,9 @@ TEST_CASE("the exact moments of a Monte Carlo projection leave the remainder "
   std::vector<Real> errors;
   for (const int samples : {4, 64, 1024}) {
     CAPTURE(samples);
-    const auto split = s.Project({.integration = pcms::MonteCarlo{samples}});
-    const auto control = s.Project(
-      {.integration = pcms::MonteCarlo{samples}, .preserve = std::monostate{}});
+    const auto split =
+      s.Project({.integration = pcms::MonteCarlo{samples}}, {pcms::Moments{}});
+    const auto control = s.Project({.integration = pcms::MonteCarlo{samples}});
     errors.push_back(norm.NormDifference(split, reference));
     CHECK(errors.back() <=
           norm.NormDifference(control, reference) * (1 + 1e-6));
@@ -122,8 +128,8 @@ TEST_CASE("the exact moments of a Monte Carlo projection leave the remainder "
   CHECK(errors[2] < errors[1] / 2);
 }
 
-TEST_CASE("a projection preserves the moments of each component",
-          "[projection][preserved]")
+TEST_CASE("a constrained projection preserves the moments of each component",
+          "[constrained][preserved]")
 {
   Omega_h::Library lib;
   auto source_mesh = pcms::test::BuildSquareMesh(lib, 5);
@@ -146,14 +152,17 @@ TEST_CASE("a projection preserves the moments of each component",
     },
     source);
   auto target = target_space->CreateFunction<Real>();
-  pcms::CreateProjection(source_space, target_space,
-                         {.integration = pcms::MonteCarlo{4}})
+  pcms::CreateConstrained(
+    pcms::CreateProjection(source_space, target_space,
+                           {.integration = pcms::MonteCarlo{4}}),
+    {pcms::Moments{}})
     ->Apply(source, target);
   CHECK(pcms::MomentError(source, target) < 1e-12);
 }
 
-TEST_CASE("a projection preserves given functions of the target space",
-          "[projection][preserved]")
+TEST_CASE("a constrained projection preserves given functions of the target "
+          "space",
+          "[constrained][preserved]")
 {
   Omega_h::Library lib;
   auto source_mesh = pcms::test::BuildSquareMesh(lib, 5);
@@ -170,10 +179,10 @@ TEST_CASE("a projection preserves given functions of the target space",
     },
     *region);
   auto target = target_space->CreateFunction<Real>();
-  pcms::CreateProjection(
-    source_space, target_space,
-    {.integration = pcms::MonteCarlo{2},
-     .preserve = pcms::PreservedFunctions{.functions = {region}}})
+  pcms::CreateConstrained(
+    pcms::CreateProjection(source_space, target_space,
+                           {.integration = pcms::MonteCarlo{2}}),
+    {pcms::PreservedFunctions{.functions = {region}}})
     ->Apply(source, target);
   const Real expected =
     pcms::L2Integral(source_space, target_space).Inner(source, *region);
@@ -181,15 +190,15 @@ TEST_CASE("a projection preserves given functions of the target space",
         Catch::Approx(expected).epsilon(1e-12));
   // linearly dependent functions
   CHECK_THROWS_WITH(
-    pcms::CreateProjection(
-      source_space, target_space,
-      {.preserve = pcms::PreservedFunctions{.functions = {region, region}}}),
+    pcms::CreateConstrained(
+      pcms::CreateProjection(source_space, target_space),
+      {pcms::PreservedFunctions{.functions = {region, region}}}),
     Catch::Matchers::ContainsSubstring("linearly dependent"));
 }
 
-TEST_CASE("a projection of an analytic source preserves the moments of its "
-          "source_integration",
-          "[projection][preserved]")
+TEST_CASE("a constrained projection of an analytic source preserves the "
+          "moments of its source_integration",
+          "[constrained][preserved]")
 {
   Omega_h::Library lib;
   auto mesh = pcms::test::BuildSquareMesh(lib, 3);
@@ -198,14 +207,14 @@ TEST_CASE("a projection of an analytic source preserves the moments of its "
   const auto f = f_space->CreateFunction("f", Smooth);
   // an analytic source has no rule of its own
   CHECK_THROWS_WITH(
-    pcms::CreateProjection(f_space, space, {.preserve = pcms::Moments{}}),
+    pcms::CreateConstrained(pcms::CreateProjection(f_space, space),
+                            {pcms::Moments{}}),
     Catch::Matchers::ContainsSubstring("source_integration"));
   auto target = space->CreateFunction<Real>();
-  pcms::CreateProjection(
-    f_space, space,
-    {.integration = pcms::MonteCarlo{4},
-     .preserve =
-       pcms::Moments{.degree = 0, .source_integration = pcms::Gauss{2}}})
+  pcms::CreateConstrained(
+    pcms::CreateProjection(f_space, space,
+                           {.integration = pcms::MonteCarlo{4}}),
+    {pcms::Moments{.degree = 0, .source_integration = pcms::Gauss{2}}})
     ->Apply(f, target);
   const auto gauss = pcms::CreateGaussQuadrature(space->GetGeometry(), 2);
   auto one = space->CreateFunction<Real>();

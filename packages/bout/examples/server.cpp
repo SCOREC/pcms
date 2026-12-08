@@ -3,6 +3,7 @@
 // it back, three times.
 #include <pcms/bout/detail/refine.hpp>
 #include <pcms/coupler/coupler.hpp>
+#include <pcms/transfer/constrained.hpp>
 #include <pcms/transfer/interpolator.hpp>
 #include <pcms/transfer/projection.hpp>
 #include <pcms/utility/scope_guard.hpp>
@@ -34,7 +35,8 @@ void Run(MPI_Comm comm)
   auto p_fine =
     fine->CreateFunction<Real>("P", p.GetFunction().GetData().GetValueBasis());
   const auto interpolate = pcms::CreateInterpolator<Real>(coarse, fine);
-  const auto coarsen = pcms::CreateProjection(fine, coarse);
+  const auto coarsen = pcms::CreateConstrained(
+    pcms::CreateProjection(fine, coarse), {pcms::Moments{}});
   for (int step = 0; step < Steps; ++step) {
     app->ReceivePhase([&] { p.Receive(); });
     interpolate->Apply(p.GetFunction(), p_fine);

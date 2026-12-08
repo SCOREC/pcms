@@ -3,43 +3,35 @@
 
 #include "pcms/field/field.hpp"
 #include "pcms/field/function_space.hpp"
-#include "pcms/field/out_of_bounds_policy.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
 #include "pcms/field/preserve.hpp"
 #include "pcms/geometry/quadrature.hpp"
 #include "pcms/transfer/forms.hpp"
-#include "pcms/transfer/linear_solver.hpp"
 #include "pcms/utility/memory_spaces.hpp"
 #include "pcms/utility/types.hpp"
 #include <Kokkos_Core.hpp>
 #include <memory>
-#include <optional>
 #include <vector>
 
 namespace pcms::transfer::detail
 {
 
-/// @brief Functionals a_j of a target space imposed on a projection x with
-///        mass matrix M: x += P G^-1 (l(u) - A^T x), P = M^-1 A, G = A^T P,
-///        with l_j(u) the source's integrals. The correction is the
-///        smallest in M that makes A^T x = l(u).
+/// @brief Functionals a_j = M q_j of a target space imposed on a result x
+///        in the L2 norm: x += P G^-1 (l(u) - A^T x), with M the target's
+///        consistent mass, P_j = M^-1 a_j (q_j itself when it is of the
+///        target space), G = A^T P and l_j(u) the source's integrals.
 class PreservedFunctionals
 {
 public:
-  /// @param preserve Moments or PreservedFunctions
-  /// @param source_rule the rule of the source's integrals on the target's
-  ///        geometry; unset: the source space's own
-  /// @param solver solves M x = b; used here only
-  /// @throws pcms_error if the source has no integrals of the functionals,
-  ///         is in another coordinate system, a preserved function is not of
-  ///         the target space, Moments needs an interpolation the target
-  ///         space has not, or the functionals are linearly dependent on the
-  ///         target space
-  PreservedFunctionals(const Preserve& preserve,
+  /// @throws pcms_error if the target space has no quadrature, the
+  ///         constraints have different source integrations, the source has
+  ///         no integrals of the functionals, covers another domain than the
+  ///         target without a source integration or is in another coordinate
+  ///         system, a preserved function is not of the target space, or the
+  ///         functionals are linearly dependent on the target space
+  PreservedFunctionals(const std::vector<LinearConstraint>& constraints,
                        std::shared_ptr<const PointEvaluatorFactory> source,
-                       const std::shared_ptr<const FunctionSpace>& target,
-                       std::optional<Quadrature> source_rule,
-                       const LinearSolver& solver, OutOfBoundsPolicy policy);
+                       const std::shared_ptr<const FunctionSpace>& target);
 
   /// @brief x += P G^-1 (l(u) - A^T x) (collective)
   /// @throws pcms_error if the source's values are in another basis than x,
@@ -75,6 +67,13 @@ private:
   std::vector<Real> gram_;
   mutable Kokkos::View<Real**, DeviceMemorySpace> samples_;
 };
+
+/// @return whether `source` is a space with a quadrature of its own in the
+///         target's coordinate system, on the target's domain: the same
+///         measure and centroid (collective)
+[[nodiscard]] bool SameDomain(
+  const std::shared_ptr<const PointEvaluatorFactory>& source,
+  const std::shared_ptr<const FunctionSpace>& target);
 
 } // namespace pcms::transfer::detail
 

@@ -2,6 +2,7 @@
 #include <pybind11/stl.h>
 #include <pybind11/numpy.h>
 #include "pcms/configuration.hpp"
+#include "pcms/transfer/constrained.hpp"
 #include "pcms/transfer/copy.hpp"
 #include "pcms/field/coordinate_map.hpp"
 #include "pcms/field/field.hpp"
@@ -23,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 #if defined(PCMS_ENABLE_OMEGA_H)
 #include "pcms/transfer/omega_h_intersection_quadrature.hpp"
 #endif
@@ -150,7 +152,11 @@ void bind_transfer_field_module(py::module& m)
   py::class_<TransferOperator<Real>, std::shared_ptr<TransferOperator<Real>>>(
     m, "TransferOperator")
     .def("apply", &TransferOperator<Real>::Apply, py::arg("source"),
-         py::arg("target"), "Transfer the source field onto the target");
+         py::arg("target"), "Transfer the source field onto the target")
+    .def_property_readonly(
+      "properties",
+      [](const TransferOperator<Real>& self) { return self.GetProperties(); },
+      "What the result guarantees");
 
   m.def(
     "create_interpolator",
@@ -317,7 +323,7 @@ void bind_transfer_field_module(py::module& m)
       }),
       py::arg("degree") = -1, py::arg("source_integration") = py::none(),
       "-1: the polynomial degree the target space reproduces, or 0. "
-      "`source_integration`: the rule of a projection's source integrals "
+      "`source_integration`: the rule of the source integrals "
       "on the target's geometry; None: the source space's own")
     .def_readwrite("degree", &Moments::degree)
     .def_readwrite("source_integration", &Moments::source_integration);
@@ -326,7 +332,7 @@ void bind_transfer_field_module(py::module& m)
     "The integrals of u . q over functions q of the target space")
     .def(py::init([](const std::vector<const Function<Real>*>& functions,
                      std::optional<Integration> source_integration) {
-           // the functions are read when a projection is created
+           // the functions are read when a constrained transfer is created
            PreservedFunctions preserved{.source_integration =
                                           std::move(source_integration)};
            for (const auto* f : functions) {
@@ -336,6 +342,14 @@ void bind_transfer_field_module(py::module& m)
          }),
          py::arg("functions"), py::arg("source_integration") = py::none(),
          py::keep_alive<1, 2>());
+  py::class_<TransferProperties>(m, "TransferProperties",
+                                 "What a transfer's result guarantees")
+    .def_readonly("preserves", &TransferProperties::preserves,
+                  "The Moments and PreservedFunctions the result holds to "
+                  "round-off")
+    .def_readonly("bounded", &TransferProperties::bounded,
+                  "Whether the result stays within the bounds of the "
+                  "source's coefficients");
 
   py::enum_<MomentMonomials>(m, "MomentMonomials")
     .value("Interpolated", MomentMonomials::Interpolated,
@@ -417,38 +431,41 @@ void bind_transfer_field_module(py::module& m)
     "create_projection",
     [](const Immutable<PointEvaluatorFactory>& source,
        const Immutable<FunctionSpace>& target_space, Integration integration,
-       const py::object& control_variate, const py::object& preserve,
-       MassMatrix mass, OutOfBoundsPolicy policy) {
+       const py::object& control_variate, MassMatrix mass,
+       OutOfBoundsPolicy policy) {
       ProjectionOptions options{.integration = std::move(integration),
                                 .mass = std::move(mass),
                                 .policy = policy};
       if (!control_variate.is_none()) {
         options.control_variate = ToControlVariate(control_variate);
       }
-      if (py::isinstance<py::bool_>(preserve) && !preserve.cast<bool>()) {
-        options.preserve = std::monostate{};
-      } else if (py::isinstance<Moments>(preserve)) {
-        options.preserve = preserve.cast<Moments>();
-      } else if (!preserve.is_none()) {
-        options.preserve = preserve.cast<PreservedFunctions>();
-      }
       return std::shared_ptr<TransferOperator<Real>>(
         CreateProjection(source.ptr, target_space.ptr, std::move(options)));
     },
     py::arg("source"), py::arg("target_space"),
     py::arg("integration") = Gauss{}, py::arg("control_variate") = py::none(),
-    py::arg("preserve") = py::none(), py::arg("mass") = MassMatrix{},
-    py::arg("policy") = OutOfBoundsPolicy{},
+    py::arg("mass") = MassMatrix{}, py::arg("policy") = OutOfBoundsPolicy{},
     "Create a Galerkin projection of `source` onto the target space. "
     "`integration`: the right-hand side's rule on the target's geometry "
     "(Gauss, MonteCarlo, Intersection or a Quadrature). `control_variate`: "
     "None (the default: on for a sampled integration), NoControlVariate, "
     "CrossFit or an operator from the source onto the target space. "
-    "`preserve`: None "
-    "(the default: Moments() for a source space with its own quadrature), "
-    "False (none), Moments or PreservedFunctions. `mass`: a "
+    "`mass`: a "
     "MassMatrix. The source is evaluated in the target's coordinate system. "
     "Setup is cached; call apply() repeatedly.");
+
+  m.def(
+    "create_constrained",
+    [](const std::shared_ptr<TransferOperator<Real>>& transfer,
+       std::vector<LinearConstraint> constraints) {
+      return std::shared_ptr<TransferOperator<Real>>(
+        CreateConstrained(transfer, std::move(constraints)));
+    },
+    py::arg("transfer"), py::arg("constraints"), py::keep_alive<0, 2>(),
+    "The orthogonal projection, in L2, of the transfer's result onto the "
+    "fields that satisfy `constraints` (a list of Moments and "
+    "PreservedFunctions) jointly. Skipped when the transfer already "
+    "preserves them.");
 
   m.def(
     "project",

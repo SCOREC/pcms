@@ -273,7 +273,6 @@ TEST_CASE("A projection with a sampled mass matrix gives 0 on the basis "
     space, space,
     {.integration = particles,
      .control_variate = pcms::NoControlVariate{},
-     .preserve = std::monostate{},
      .mass = {.type = mass_type, .integration = particles}})
     ->Apply(source, target);
   const auto x = pcms::test::CopyCoordinatesToHost(
@@ -316,7 +315,6 @@ TEST_CASE("a cross-fitted control variate projection is exact for constants",
       {.integration = pcms::MonteCarlo{8, seed},
        .control_variate =
          pcms::CrossFit{.seed = seed, .mls_degree = mls_degree},
-       .preserve = std::monostate{},
        .mass = {.type = mass_type}})
       ->Apply(source, target);
     const auto values = target.GetDOFHolderDataHost().GetValues();
@@ -348,8 +346,7 @@ TEST_CASE("a cross-fitted control variate projection by linear moving least "
     pcms::CreateProjection(
       source_space, target_space,
       {.integration = pcms::MonteCarlo{8, seed},
-       .control_variate = pcms::CrossFit{.seed = seed, .mls_degree = 1},
-       .preserve = std::monostate{}})
+       .control_variate = pcms::CrossFit{.seed = seed, .mls_degree = 1}})
       ->Apply(source, target);
     CHECK(pcms::L2NormDifference(target, linear) < 1e-6);
   }
@@ -382,8 +379,7 @@ TEST_CASE("Monte Carlo projection of a source finer than the target: the "
       auto target = target_space->CreateFunction<pcms::Real>();
       pcms::CreateProjection(source_space, target_space,
                              {.integration = pcms::MonteCarlo{16, seed},
-                              .control_variate = control_variate,
-                              .preserve = std::monostate{}})
+                              .control_variate = control_variate})
         ->Apply(source, target);
       const auto e = norm.NormDifference(target, reference);
       sum += e * e;

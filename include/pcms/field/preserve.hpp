@@ -36,8 +36,9 @@ struct PreservedFunctions
   std::optional<Integration> source_integration;
 };
 
-/// @brief The functionals a transfer preserves exactly; std::monostate: none.
-using Preserve = std::variant<std::monostate, Moments, PreservedFunctions>;
+/// @brief A requirement linear in a transfer's result: its functionals equal
+///        the source's.
+using LinearConstraint = std::variant<Moments, PreservedFunctions>;
 
 /// @brief How the monomials of Moments enter the integrals.
 enum class MomentMonomials

@@ -348,6 +348,20 @@ public:
     return global_id_name_;
   }
 
+  /// @return the divisions and tolerance of the containing-element search
+  [[nodiscard]] const SearchOptions& GetSearchOptions() const noexcept
+  {
+    return search_options_;
+  }
+
+  /// @return the localization over the ranks of a partitioned mesh, null on
+  ///         one rank
+  [[nodiscard]] const localization::DistributedLocalization*
+  GetDistributedLocalization() const noexcept
+  {
+    return distributed_.get();
+  }
+
   /// @return the per-vertex ownership override, empty if the mesh's own
   ///         ownership applies
   [[nodiscard]] Omega_h::Read<Omega_h::I8> GetOwnedMask() const noexcept

@@ -305,19 +305,28 @@ void check_reductions(const std::shared_ptr<const pcms::FunctionSpace>& space,
 }
 
 #ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
-// two different partitioned meshes have no intersection quadrature yet
-void check_intersection_needs_same_mesh(
+// The intersection of two different partitioned meshes of the unit square:
+// each rank gathers the source elements its owned target elements overlap,
+// so the weights over all ranks sum to the area of the square.
+void check_intersection_of_different_meshes(
   const std::shared_ptr<const pcms::Geometry>& source,
   const std::shared_ptr<const pcms::Geometry>& target)
 {
-  bool threw = false;
-  try {
-    (void)pcms::omega_h::CreateIntersectionQuadrature(source, target, 2);
-  } catch (const pcms::pcms_error&) {
-    threw = true;
-  }
-  require(threw, "CreateIntersectionQuadrature accepted two different "
-                 "partitioned meshes");
+  const auto quadrature =
+    pcms::omega_h::CreateIntersectionQuadrature(source, target, 2);
+  const auto weights = quadrature.weights;
+  double local = 0.0;
+  Kokkos::parallel_reduce(
+    "check_intersection_of_different_meshes", weights.extent(0),
+    KOKKOS_LAMBDA(size_t i, double& sum) { sum += weights(i); }, local);
+  double area = 0.0;
+  MPI_Allreduce(&local, &area, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+  require(std::fabs(area - 1.0) < 1.0e-12,
+          "the intersection of two different partitioned meshes does not "
+          "cover the square");
+  require(quadrature.other.entities.extent(0) == 0,
+          "the intersection of two different partitioned meshes names the "
+          "cells of the gathered copy");
 }
 #endif
 } // namespace
@@ -361,7 +370,7 @@ int main(int argc, char** argv)
           pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH}),
         n);
 #ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
-      check_intersection_needs_same_mesh(geometry, partitioned_geometry);
+      check_intersection_of_different_meshes(geometry, partitioned_geometry);
 #endif
       if (world->rank() == 0) {
         std::printf("distributed field test passed\n");

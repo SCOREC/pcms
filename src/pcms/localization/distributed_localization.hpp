@@ -101,6 +101,14 @@ public:
     CoordinateView<DeviceMemorySpace> points,
     const LocalSearch& here) const override;
 
+  /// @return the box of each rank, by rank; a negative half width for an
+  ///         empty part
+  [[nodiscard]] Kokkos::View<const AABBox<Dim>*, DeviceMemorySpace> Boxes()
+    const noexcept
+  {
+    return boxes_;
+  }
+
 private:
   MPI_Comm comm_;
   int rank_ = 0;

@@ -1158,7 +1158,8 @@ enum class Rule
 {
   Gauss,
   MonteCarlo,
-  ControlVariate
+  ControlVariate,
+  Conservative
 };
 
 const char* RuleName(Rule rule)
@@ -1167,6 +1168,7 @@ const char* RuleName(Rule rule)
     case Rule::Gauss: return "Gauss";
     case Rule::MonteCarlo: return "Monte Carlo";
     case Rule::ControlVariate: return "control variate";
+    case Rule::Conservative: return "conservative";
   }
   return "";
 }
@@ -1179,6 +1181,9 @@ constexpr std::uint64_t Seed = 20261206;
 std::unique_ptr<pcms::TransferOperator<Real>> MakeProjection(
   const Space& source, const Space& target, Rule rule)
 {
+  if (rule == Rule::Conservative) {
+    return pcms::CreateConservativeProjection(source, target);
+  }
   if (rule == Rule::Gauss) {
     // the Gauss rules of Omega_h geometries go up to degree 2, below the
     // degree 3 a P2 source asks for
@@ -1216,7 +1221,9 @@ void CheckProjection(CaseSetup& setup, bool nested, Rule rule,
   }();
   const double create_time = MaxOverRanks(MPI_Wtime() - start);
   const bool routed = Size() > 1 && !setup.local;
-  CheckCreation(create_log, routed, true, name);
+  if (rule != Rule::Conservative) {
+    CheckCreation(create_log, routed, true, name);
+  }
   const auto serial_projection =
     MakeProjection(setup.serial_source, serial_target_space, rule);
   // MeshFields has no order-4 rule for the natural quadrature of P2
@@ -1291,8 +1298,10 @@ void CheckProjection(CaseSetup& setup, bool nested, Rule rule,
         name + ": projection agrees with the serial projection");
   Check(serial_integral_error <= ProjectionTolerance,
         name + ": the projected integral equals the serial one");
-  // a source polynomial on each target element: its integral is conserved
-  if (nested && source_integral && rule == Rule::Gauss) {
+  // a source polynomial on each target element, or the exact intersection of
+  // the meshes: the integral is conserved
+  if (source_integral &&
+      (rule == Rule::Conservative || (nested && rule == Rule::Gauss))) {
     Check(conservation <= ProjectionTolerance,
           name + ": projection conserves the integral");
   }
@@ -1335,6 +1344,9 @@ void RunCase(Omega_h::Library& library, const TransferCase& c)
     for (const Rule rule :
          {Rule::Gauss, Rule::MonteCarlo, Rule::ControlVariate}) {
       CheckProjection(setup, c.nested, rule, name);
+    }
+    if (kind.backend == pcms::LagrangeBackend::OmegaH) {
+      CheckProjection(setup, c.nested, Rule::Conservative, name);
     }
 #endif
   }

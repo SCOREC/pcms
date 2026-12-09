@@ -153,9 +153,9 @@ Quadrature CreateIntersectionQuadratureImpl(
   const auto intersections =
     source->GetMesh().nelems() > 0
       ? intersectTargets(*source, target_mesh)
-      : IntersectionResults{
-          .tgt2src_offsets = Omega_h::LOs(target_mesh.nelems() + 1, 0),
-          .tgt2src_indices = Omega_h::LOs()};
+      : IntersectionResults{.tgt2src_offsets =
+                              Omega_h::LOs(target_mesh.nelems() + 1, 0),
+                            .tgt2src_indices = Omega_h::LOs()};
   const auto tgt_coords = target_mesh.coords();
   const auto tgt_elems2nodes = target_mesh.ask_down(Dim, Omega_h::VERT).ab2b;
   const auto src_coords = source->GetMesh().coords();

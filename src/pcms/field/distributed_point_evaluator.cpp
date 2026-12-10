@@ -40,7 +40,7 @@ struct ExchangeBuffer
   }
 
   Device device;
-  typename Device::HostMirror host;
+  typename Device::host_mirror_type host;
 };
 
 // the rows of `send` to each rank by `send_counts`, into `recv` by

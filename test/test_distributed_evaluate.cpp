@@ -38,7 +38,8 @@ namespace
 // the fill value of the reference at points outside this rank's part
 constexpr Real NotDefinedHere = -1.0e300;
 
-using HostValues = Kokkos::View<Real**, pcms::DeviceMemorySpace>::HostMirror;
+using HostValues =
+  Kokkos::View<Real**, pcms::DeviceMemorySpace>::host_mirror_type;
 
 // Query coordinates on the device with their coordinate view.
 struct QueryCoords

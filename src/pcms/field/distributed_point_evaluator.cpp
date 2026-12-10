@@ -14,6 +14,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace pcms
@@ -39,7 +40,7 @@ struct ExchangeBuffer
   }
 
   Device device;
-  typename Device::HostMirror host;
+  typename Device::host_mirror_type host;
 };
 
 // the rows of `send` to each rank by `send_counts`, into `recv` by
@@ -152,10 +153,10 @@ private:
   // the rows of evaluated_values_ of the points of other ranks
   [[nodiscard]] auto Tail() const
   {
-    return Kokkos::subview(evaluated_values_,
-                           Kokkos::make_pair(routing_.here_rows.extent(0),
-                                             evaluated_values_.extent(0)),
-                           Kokkos::ALL);
+    return Kokkos::subview(
+      evaluated_values_,
+      std::make_pair(routing_.here_rows.extent(0), evaluated_values_.extent(0)),
+      Kokkos::ALL);
   }
 
   const localization::PointRouting& routing_;

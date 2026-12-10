@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace pcms
@@ -152,8 +153,7 @@ public:
   [[nodiscard]] Kokkos::View<const LO*, DeviceMemorySpace> FoundPoints()
     const noexcept
   {
-    return Kokkos::subview(point_indices_,
-                           Kokkos::make_pair(LO{0}, num_found_));
+    return Kokkos::subview(point_indices_, std::make_pair(LO{0}, num_found_));
   }
 
   /// @return indices of the query points the source does not evaluate,
@@ -162,7 +162,7 @@ public:
     const noexcept
   {
     return Kokkos::subview(point_indices_,
-                           Kokkos::make_pair(num_found_, num_points_));
+                           std::make_pair(num_found_, num_points_));
   }
 
   /// @brief Passkey of Rebind: its constructor is protected, and only

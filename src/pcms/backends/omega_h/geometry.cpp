@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <variant>
 
 namespace pcms
@@ -71,7 +72,7 @@ void OmegaHMeshBinding::SetFoundFromRecords()
       pcms::detail::ReserveRows(point_found_, "omega_h_point_found",
                                 NumPoints());
       const auto found =
-        Kokkos::subview(point_found_, Kokkos::make_pair(LO{0}, NumPoints()));
+        Kokkos::subview(point_found_, std::make_pair(LO{0}, NumPoints()));
       omega_h::detail::FoundFlags<Dim>(Results<Dim>(), found);
       SetFound(found);
     },
@@ -86,7 +87,7 @@ void OmegaHMeshBinding::Locate(Kokkos::View<const LO*, DeviceMemorySpace> hints)
       using Results = Kokkos::View<typename std::decay_t<decltype(s)>::Result*,
                                    DeviceMemorySpace>;
       const LO n = NumPoints();
-      const auto first = Kokkos::make_pair(LO{0}, n);
+      const auto first = std::make_pair(LO{0}, n);
       if (!std::holds_alternative<Results>(point_results_)) {
         point_results_ = Results{};
       }

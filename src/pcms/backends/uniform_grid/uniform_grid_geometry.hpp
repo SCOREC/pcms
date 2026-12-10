@@ -64,8 +64,7 @@ public:
   [[nodiscard]] Kokkos::View<const LO*, DeviceMemorySpace> CellIndices()
     const noexcept
   {
-    return Kokkos::subview(cell_indices_,
-                           Kokkos::make_pair(LO{0}, NumPoints()));
+    return Kokkos::subview(cell_indices_, std::make_pair(LO{0}, NumPoints()));
   }
 
   /// [point][axis]: the position of each query point in its cell, each
@@ -73,7 +72,7 @@ public:
   [[nodiscard]] Kokkos::View<const Real**, DeviceMemorySpace> Parametric()
     const noexcept
   {
-    return Kokkos::subview(parametric_, Kokkos::make_pair(LO{0}, NumPoints()),
+    return Kokkos::subview(parametric_, std::make_pair(LO{0}, NumPoints()),
                            Kokkos::ALL);
   }
 

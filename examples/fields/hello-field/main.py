@@ -1,28 +1,26 @@
 #!/usr/bin/env python3
 """hello-field: the smallest end-to-end program with PCMS.
 
-PCMS describes a field in three layers:
-
-  - a geometry: entities (cells, vertices, points) with coordinates in a
-    coordinate system, and a search that locates points among them;
-  - a function space on the geometry: which functions it holds and where
-    their degrees of freedom (DOFs) live, the DOF holders;
-  - a Function: one member of the space, with values at its DOF holders.
-
-This program builds a linear Lagrange space on a uniform grid of the unit
-square, sets a function from a closed form, evaluates it at a few points and
-checks the values against the closed form. main.cpp next to this file is the
-same program in C++.
+README.md explains the program and its output; main.cpp next to this file is
+the same program in C++.
 """
 import sys
 
 import numpy as np
 import pcms
 
+NUM_POINTS = 5
+
 # Linear interpolation on cells of width h = 1/16 is accurate to
 # h^2 (|u_xx| + |u_yy|) / 8 < 1e-2 for the function below.
 TOLERANCE = 1e-2
-NUM_POINTS = 5
+
+
+def check(passed, what):
+    """Prints FAILED: <what> to stderr unless passed; returns passed."""
+    if not passed:
+        print(f"FAILED: {what}", file=sys.stderr)
+    return passed
 
 
 def main():
@@ -63,26 +61,30 @@ def main():
     # values there as a ValueView, with the basis they are in.
     s = (np.arange(NUM_POINTS) + 0.5) / NUM_POINTS
     points = np.stack([s, 1.0 - s * s], axis=1)
-    values = pcms.evaluate(u, pcms.CoordinateView(cartesian, points))
-    u_at_points = values.get_values()[:, 0]
+    at = pcms.CoordinateView(cartesian, points)
+    values = pcms.evaluate(u, at).get_values()[:, 0]
 
-    # The closed form evaluates directly on the same array.
-    reference = exact(points)
-    print("       x       y        u    exact")
-    for p, v, e in zip(points, u_at_points, reference):
-        print("  %6.3f  %6.3f  %7.4f  %7.4f" % (p[0], p[1], v, e))
-    max_error = np.max(np.abs(u_at_points - reference))
+    # The closed form is a Function too, of an analytic space: it evaluates at
+    # the same points the same way, which gives the reference values.
+    reference = pcms.evaluate(pcms.create_analytic_function(exact, cartesian),
+                              at).get_values()[:, 0]
+
+    print(f"{'x':>7} {'y':>7} {'u':>8} {'exact':>8}")
+    for p, v, e in zip(points, values, reference):
+        print(f"{p[0]:7.3f} {p[1]:7.3f} {v:8.4f} {e:8.4f}")
+    max_error = np.max(np.abs(values - reference))
 
     # ## The error over the whole square
     #
     # l2_norm_difference integrates |u - exact|^2 with the quadrature of u's
     # space.
     l2_error = pcms.l2_norm_difference(u, exact)
-    print("max error at the points %.2e, L2 error %.2e" % (max_error, l2_error))
-    if max_error < TOLERANCE and l2_error < TOLERANCE:
-        return 0
-    print("FAILED: error above tolerance", file=sys.stderr)
-    return 1
+    print(f"\nmax error at the points: {max_error:.2e}")
+    print(f"L2 error: {l2_error:.2e}")
+    # Every check runs: `check(...) and ok`, not `ok and check(...)`.
+    ok = check(max_error < TOLERANCE, "the max error at the points")
+    ok = check(l2_error < TOLERANCE, "the L2 error") and ok
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

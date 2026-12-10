@@ -1,17 +1,7 @@
 // hello-field: the smallest end-to-end program with PCMS.
 //
-// PCMS describes a field in three layers:
-//
-//   - a geometry: entities (cells, vertices, points) with coordinates in a
-//     coordinate system, and a search that locates points among them;
-//   - a function space on the geometry: which functions it holds and where
-//     their degrees of freedom (DOFs) live, the DOF holders;
-//   - a Function: one member of the space, with values at its DOF holders.
-//
-// This program builds a linear Lagrange space on a uniform grid of the unit
-// square, sets a function from a closed form, evaluates it at a few points
-// and checks the values against the closed form. main.py next to this file is
-// the same program in Python.
+// README.md explains the program and its output; main.py next to this file
+// is the same program in Python.
 
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/field/analytic_function.hpp>
@@ -29,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <string>
 
 namespace
 {
@@ -40,6 +31,15 @@ constexpr int NumPoints = 5;
 // Linear interpolation on cells of width h = 1/16 is accurate to
 // h^2 (|u_xx| + |u_yy|) / 8 < 1e-2 for the function below.
 constexpr Real Tolerance = 1e-2;
+
+// Prints "FAILED: <what>" to stderr unless `passed`; returns `passed`.
+bool Check(bool passed, const std::string& what)
+{
+  if (!passed) {
+    std::fprintf(stderr, "FAILED: %s\n", what.c_str());
+  }
+  return passed;
+}
 
 bool Run()
 {
@@ -97,11 +97,11 @@ bool Run()
   const auto host_points =
     Kokkos::create_mirror_view_and_copy(pcms::HostMemorySpace(), points);
   Real max_error = 0.0;
-  std::printf("       x       y        u    exact\n");
+  std::printf("%7s %7s %8s %8s\n", "x", "y", "u", "exact");
   for (int i = 0; i < NumPoints; ++i) {
     const Real v = values.GetValues()(i, 0);
     const Real e = reference.GetValues()(i, 0);
-    std::printf("  %6.3f  %6.3f  %7.4f  %7.4f\n", host_points(i, 0),
+    std::printf("%7.3f %7.3f %8.4f %8.4f\n", host_points(i, 0),
                 host_points(i, 1), v, e);
     max_error = std::fmax(max_error, std::fabs(v - e));
   }
@@ -111,9 +111,12 @@ bool Run()
   // L2NormDifference integrates |u - exact|^2 with the quadrature of u's
   // space.
   const Real l2_error = pcms::L2NormDifference(u, exact);
-  std::printf("max error at the points %.2e, L2 error %.2e\n", max_error,
-              l2_error);
-  return max_error < Tolerance && l2_error < Tolerance;
+  std::printf("\nmax error at the points: %.2e\n", max_error);
+  std::printf("L2 error: %.2e\n", l2_error);
+  // Every check runs: `Check(...) && ok`, not `ok && Check(...)`.
+  bool ok = Check(max_error < Tolerance, "the max error at the points");
+  ok = Check(l2_error < Tolerance, "the L2 error") && ok;
+  return ok;
 }
 
 } // namespace
@@ -124,13 +127,9 @@ int main(int argc, char** argv)
   // PETSc) and finalizes it at the end of the scope.
   const pcms::ScopeGuard guard(argc, argv);
   try {
-    if (!Run()) {
-      std::fprintf(stderr, "FAILED: error above tolerance\n");
-      return EXIT_FAILURE;
-    }
+    return Run() ? EXIT_SUCCESS : EXIT_FAILURE;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "error: %s\n", e.what());
     return EXIT_FAILURE;
   }
-  return EXIT_SUCCESS;
 }

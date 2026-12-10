@@ -1,13 +1,8 @@
 // mesh-fields: Lagrange functions of order 0, 1 and 2 on an unstructured
 // mesh, and how fast their interpolation error falls with the mesh size.
 //
-// The geometry here is an Omega_h mesh of triangles. On one geometry, spaces
-// of different orders put their DOF holders on different entities: order 0
-// on the cells (one value per triangle), order 1 on the vertices, order 2 on
-// the vertices and the edges. Interpolating a smooth function on a mesh of
-// size h has an L2 error of order h^(p + 1) for order p; the program measures
-// it on four meshes and checks those rates. main.py next to this file is the
-// same program in Python.
+// README.md explains the program and its output; main.py next to this file
+// is the same program in Python.
 
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/configuration.hpp>
@@ -28,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <string>
 #include <vector>
 
 namespace
@@ -49,6 +45,15 @@ struct Order
 // A rate measured between the two finest meshes may fall short of p + 1 by
 // a little.
 constexpr Real RateTolerance = 0.2;
+
+// Prints "FAILED: <what>" to stderr unless `passed`; returns `passed`.
+bool Check(bool passed, const std::string& what)
+{
+  if (!passed) {
+    std::fprintf(stderr, "FAILED: %s\n", what.c_str());
+  }
+  return passed;
+}
 
 bool Run(Omega_h::Library& library)
 {
@@ -84,9 +89,9 @@ bool Run(Omega_h::Library& library)
 
     // ## A quadrature for the error
     //
-    // Each Lagrange space has its own quadrature, but the order-0 one is the
+    // Each Lagrange space has its own quadrature, but the order 0 one is the
     // centroid rule, where the interpolant is exact. The error is measured
-    // with the order-2 Gauss rule of the mesh for every order.
+    // with the order 2 Gauss rule of the mesh for every order.
     const auto quadrature = pcms::CreateGaussQuadrature(geometry, 2);
 
     for (std::size_t o = 0; o < orders.size(); ++o) {
@@ -107,25 +112,23 @@ bool Run(Omega_h::Library& library)
   // ## The convergence table
   //
   // The rate between meshes k - 1 and k is log2(e[k - 1] / e[k]), as each
-  // mesh halves the size of the previous one.
+  // mesh halves the size of the previous one. The check is on the rate
+  // between the two finest meshes.
+  std::printf("%5s %5s %9s %5s\n", "order", "n", "L2 error", "rate");
+  // Every check runs: `Check(...) && ok`, not `ok && Check(...)`.
   bool ok = true;
   for (std::size_t o = 0; o < orders.size(); ++o) {
-    std::printf("order %d\n     n   L2 error   rate\n", orders[o].order);
+    const int order = orders[o].order;
+    std::printf("%5d %5d %9.2e\n", order, Divisions[0], errors[o][0]);
     Real rate = 0.0;
-    for (std::size_t k = 0; k < Divisions.size(); ++k) {
-      if (k == 0) {
-        std::printf("  %4d   %.2e\n", Divisions[k], errors[o][k]);
-        continue;
-      }
+    for (std::size_t k = 1; k < Divisions.size(); ++k) {
       rate = std::log2(errors[o][k - 1] / errors[o][k]);
-      std::printf("  %4d   %.2e   %.2f\n", Divisions[k], errors[o][k], rate);
+      std::printf("%5d %5d %9.2e %5.2f\n", order, Divisions[k], errors[o][k],
+                  rate);
     }
-    const Real expected = orders[o].order + 1;
-    if (rate < expected - RateTolerance) {
-      std::fprintf(stderr, "FAILED: order %d converges at rate %.2f, not %g\n",
-                   orders[o].order, rate, expected);
-      ok = false;
-    }
+    ok = Check(rate > order + 1 - RateTolerance,
+               "order " + std::to_string(order) + ": the convergence rate") &&
+         ok;
   }
   return ok;
 }

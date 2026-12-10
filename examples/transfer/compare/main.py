@@ -64,24 +64,24 @@ def fmt(value):
     return "< 1e-13" if value < ROUND_OFF else f"{value:.2e}"
 
 
-def bounds(u):
-    """The smallest and the largest value of u."""
-    values = u.get_dof_holder_data().get_values()[:, 0]
-    return values.min(), values.max()
-
-
 def main():
     # ## The meshes, the spaces and the source
     #
-    # Both spaces are Omega_h's own linear Lagrange spaces: Intersection needs
-    # Omega_h meshes on both sides.
+    # build_box partitions each mesh over all ranks, the two differently;
+    # every call below is collective over the ranks, and rank 0 prints the
+    # results and checks them. Both spaces are Omega_h's own linear Lagrange
+    # spaces: Intersection needs Omega_h meshes on both sides, and on one
+    # rank: on several ranks its rows are left out.
     library = omega_h.OmegaHLibrary()
+    world = library.world()
+    root = world.rank() == 0
+    intersection = world.size() == 1
     cartesian = pcms.csys.create_cartesian(2)
     source_mesh = omega_h.build_box(
-        library.world(), omega_h.Family.SIMPLEX, 1.0, 1.0, 0.0,
+        world, omega_h.Family.SIMPLEX, 1.0, 1.0, 0.0,
         SOURCE_DIVISIONS, SOURCE_DIVISIONS, 0, False)
     target_mesh = omega_h.build_box(
-        library.world(), omega_h.Family.SIMPLEX, 1.0, 1.0, 0.0,
+        world, omega_h.Family.SIMPLEX, 1.0, 1.0, 0.0,
         TARGET_DIVISIONS, TARGET_DIVISIONS, 0, False)
     source_geometry = pcms.omega_h.create_geometry(source_mesh, cartesian)
     target_geometry = pcms.omega_h.create_geometry(target_mesh, cartesian)
@@ -116,10 +116,12 @@ def main():
     rows.append(Row("projection (Gauss)", gauss, 2e-2, -1))
 
     # ## Exact integration
-    rows.append(Row("Intersection",
-                 pcms.create_projection(source_space, target_space,
-                                        integration=pcms.Intersection()),
-                 2e-2, -1))
+    if intersection:
+        rows.append(Row("Intersection",
+                        pcms.create_projection(
+                            source_space, target_space,
+                            integration=pcms.Intersection()),
+                        2e-2, -1))
 
     # ## Monte Carlo integration
     #
@@ -195,23 +197,27 @@ def main():
     #
     # The lumped projection's properties already hold the total and
     # `bounded`, so constraining it to the total skips that stage.
-    lumped = pcms.create_projection(
-        source_space, target_space, integration=pcms.Intersection(),
-        mass=pcms.MassMatrix(pcms.MassMatrixType.Lumped))
-    rows.append(Row("Intersection, lumped",
-                    pcms.create_constrained(lumped, [pcms.Moments(0)]), 1e-1, 0,
-                    True))
-    rows.append(Row("Intersection, lumped + moments",
-                 pcms.create_constrained(lumped, moments), 1e-1, 1))
+    if intersection:
+        lumped = pcms.create_projection(
+            source_space, target_space, integration=pcms.Intersection(),
+            mass=pcms.MassMatrix(pcms.MassMatrixType.Lumped))
+        rows.append(Row("Intersection, lumped",
+                        pcms.create_constrained(lumped, [pcms.Moments(0)]),
+                        1e-1, 0, True))
+        rows.append(Row("Intersection, lumped + moments",
+                        pcms.create_constrained(lumped, moments), 1e-1, 1))
 
     # ## Another target order
     #
     # Onto order 0, one value per triangle: the cell averages.
-    cells = pcms.create_lagrange_space(target_geometry, 0, 1, backend=native)
-    rows.append(Row("order 0, Intersection",
-                 pcms.create_projection(source_space, cells,
-                                        integration=pcms.Intersection()),
-                 2e-1, 0))
+    if intersection:
+        cells = pcms.create_lagrange_space(target_geometry, 0, 1,
+                                           backend=native)
+        rows.append(Row("order 0, Intersection",
+                        pcms.create_projection(
+                            source_space, cells,
+                            integration=pcms.Intersection()),
+                        2e-1, 0))
 
     # ## Applying and measuring
     #
@@ -222,13 +228,18 @@ def main():
     # reports `bounded`, the range within the source's. Every row measures its
     # L2 error with the same Gauss rule on the target mesh: each space has a
     # quadrature of its own, but the order 0 one is the centroid rule, where
-    # cell averages are second-order accurate.
+    # cell averages are second-order accurate. min_max gives the smallest and
+    # the largest coefficient over all ranks.
     quadrature = pcms.create_gauss_quadrature(target_geometry, 2)
-    source_low, source_high = bounds(source)
-    print(f"{'method':<42} {'L2 error':>9} {'0th mom.':>9} {'1st mom.':>9} "
-          f"{'min':>7} {'max':>7}")
-    print(f"{'source':<42} {'':>9} {'':>9} {'':>9} "
-          f"{source_low:7.4f} {source_high:7.4f}")
+    source_low, source_high = pcms.min_max(source)
+    if root:
+        print(f"ranks: {world.size()}")
+        if not intersection:
+            print("left out: the Intersection rows, which need one rank")
+        print(f"\n{'method':<42} {'L2 error':>9} {'0th mom.':>9} "
+              f"{'1st mom.':>9} {'min':>7} {'max':>7}")
+        print(f"{'source':<42} {'':>9} {'':>9} {'':>9} "
+              f"{source_low:7.4f} {source_high:7.4f}")
     # Every check runs: `check(...) and ok`, not `ok and check(...)`.
     ok = True
     for row in rows:
@@ -239,21 +250,22 @@ def main():
                                    exact_function.get_space(), quadrature)
         l2 = error_of.norm_difference(target, exact_function)
         zeroth, first = moment_errors(source, target)
-        low, high = bounds(target)
-        print(f"{method:<42} {fmt(l2):>9} {fmt(zeroth):>9} {fmt(first):>9} "
-              f"{low:7.4f} {high:7.4f}")
-        ok = check(l2 < row.l2_bound, f"{method}: the L2 error") and ok
-        if row.exact_degree >= 0:
-            ok = check(zeroth < MOMENT_TOLERANCE,
-                       f"{method}: the 0th moment") and ok
-        if row.exact_degree >= 1:
-            ok = check(first < MOMENT_TOLERANCE,
-                       f"{method}: the 1st moments") and ok
-        ok = check(row.transfer.properties.bounded == row.bounded,
-                   f"{method}: the bounded property") and ok
-        if row.bounded:
-            ok = check(low >= source_low and high <= source_high,
-                       f"{method}: the bounds") and ok
+        low, high = pcms.min_max(target)
+        if root:
+            print(f"{method:<42} {fmt(l2):>9} {fmt(zeroth):>9} "
+                  f"{fmt(first):>9} {low:7.4f} {high:7.4f}")
+            ok = check(l2 < row.l2_bound, f"{method}: the L2 error") and ok
+            if row.exact_degree >= 0:
+                ok = check(zeroth < MOMENT_TOLERANCE,
+                           f"{method}: the 0th moment") and ok
+            if row.exact_degree >= 1:
+                ok = check(first < MOMENT_TOLERANCE,
+                           f"{method}: the 1st moments") and ok
+            ok = check(row.transfer.properties.bounded == row.bounded,
+                       f"{method}: the bounded property") and ok
+            if row.bounded:
+                ok = check(low >= source_low and high <= source_high,
+                           f"{method}: the bounds") and ok
     return 0 if ok else 1
 
 

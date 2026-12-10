@@ -57,6 +57,10 @@ bool Check(bool passed, const std::string& what)
 
 bool Run(Omega_h::Library& library)
 {
+  // build_box partitions each mesh over all ranks; every call below is
+  // collective over the ranks, and rank 0 prints the results and checks them.
+  const auto world = library.world();
+  const bool root = world->rank() == 0;
   std::vector<Order> orders{{0, pcms::LagrangeBackend::OmegaH},
                             {1, pcms::LagrangeBackend::OmegaH}};
 #ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
@@ -83,8 +87,8 @@ bool Run(Omega_h::Library& library)
     // build_box meshes the unit square with 2 n^2 triangles. The geometry
     // refers to the mesh, which must outlive it.
     const int n = Divisions[k];
-    auto mesh = Omega_h::build_box(library.world(), OMEGA_H_SIMPLEX, 1.0, 1.0,
-                                   0.0, n, n, 0);
+    auto mesh =
+      Omega_h::build_box(world, OMEGA_H_SIMPLEX, 1.0, 1.0, 0.0, n, n, 0);
     const auto geometry = pcms::omega_h::CreateGeometry(mesh, cartesian);
 
     // ## A quadrature for the error
@@ -114,9 +118,13 @@ bool Run(Omega_h::Library& library)
   // The rate between meshes k - 1 and k is log2(e[k - 1] / e[k]), as each
   // mesh halves the size of the previous one. The check is on the rate
   // between the two finest meshes.
-  std::printf("%5s %5s %9s %5s\n", "order", "n", "L2 error", "rate");
   // Every check runs: `Check(...) && ok`, not `ok && Check(...)`.
   bool ok = true;
+  if (!root) {
+    return ok;
+  }
+  std::printf("ranks: %d\n\n", world->size());
+  std::printf("%5s %5s %9s %5s\n", "order", "n", "L2 error", "rate");
   for (std::size_t o = 0; o < orders.size(); ++o) {
     const int order = orders[o].order;
     std::printf("%5d %5d %9.2e\n", order, Divisions[0], errors[o][0]);

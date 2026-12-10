@@ -37,7 +37,12 @@ def main():
     if pcms.features["omega_h_meshfields"]:
         orders.append((2, pcms.LagrangeBackend.MeshFields))
 
+    # build_box partitions each mesh over all ranks; every call below is
+    # collective over the ranks, and rank 0 prints the results and checks
+    # them.
     library = omega_h.OmegaHLibrary()
+    world = library.world()
+    root = world.rank() == 0
 
     # ## The closed form, as a function
     #
@@ -54,8 +59,8 @@ def main():
         #
         # build_box meshes the unit square with 2 n^2 triangles. The geometry
         # refers to the mesh, which must outlive it.
-        mesh = omega_h.build_box(library.world(), omega_h.Family.SIMPLEX,
-                                 1.0, 1.0, 0.0, n, n, 0, False)
+        mesh = omega_h.build_box(world, omega_h.Family.SIMPLEX, 1.0, 1.0,
+                                 0.0, n, n, 0, False)
         geometry = pcms.omega_h.create_geometry(mesh, cartesian)
 
         # ## A quadrature for the error
@@ -83,9 +88,12 @@ def main():
     # The rate between meshes k - 1 and k is log2(e[k - 1] / e[k]), as each
     # mesh halves the size of the previous one. The check is on the rate
     # between the two finest meshes.
-    print(f"{'order':>5} {'n':>5} {'L2 error':>9} {'rate':>5}")
     # Every check runs: `check(...) and ok`, not `ok and check(...)`.
     ok = True
+    if not root:
+        return 0
+    print(f"ranks: {world.size()}\n")
+    print(f"{'order':>5} {'n':>5} {'L2 error':>9} {'rate':>5}")
     for (order, _), e in zip(orders, errors):
         print(f"{order:5d} {DIVISIONS[0]:5d} {e[0]:9.2e}")
         rate = 0.0

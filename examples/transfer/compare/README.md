@@ -8,12 +8,16 @@ error and the moment errors of each.
 A smooth field, $u = e^x \sin(\pi y)$, is interpolated into linear Lagrange
 on a fine triangle mesh of the unit square (24 × 24 cells), and transferred
 onto linear Lagrange on a coarser mesh (10 × 10) whose vertices do not line up
-with the fine one.
+with the fine one. On several ranks, each mesh is partitioned over all of
+them, the two differently; the code is the same, and rank 0 prints the
+results and checks them. `Intersection` needs both meshes on one rank, so on
+several ranks the rows that use it are left out.
 
 Each transfer is one row of a table: the L2 error of its result against the
 closed form, and the errors of its 0th and 1st moments (the integrals of the
 field times $1$, $x$ and $y$) against the source. Each row also prints the
-smallest and the largest value of the result. The program checks a loose
+smallest and the largest coefficient of the result over all ranks. The
+program checks a loose
 bound on each L2 error, the moments each constrained row asks for to
 round-off, whether each transfer reports itself `bounded`, and that the
 results of those that do stay within the source's range.
@@ -23,8 +27,9 @@ The program's steps, as the sections of
 and
 [main.py](https://github.com/SCOREC/pcms/blob/develop/examples/transfer/compare/main.py):
 
-1. **The meshes, the spaces and the source**: the two meshes, a linear
-   Lagrange space on each, and the source set from the closed form.
+1. **The meshes, the spaces and the source**: the two meshes, partitioned over
+   all ranks, a linear Lagrange space on each, and the source set from the
+   closed form.
 2. **Interpolation**: the baseline. Each transfer is made once and kept in a
    list of rows, with what its result is checked against. Making an
    operator locates the points where it evaluates the source, and a
@@ -32,7 +37,7 @@ and
    only evaluates and solves.
 3. **Projection with the default options**: Gauss integration and the
    consistent mass matrix.
-4. **Exact integration**: `Intersection`.
+4. **Exact integration**: `Intersection`, on one rank.
 5. **Monte Carlo integration**: `MonteCarlo` with no control variate, the
    default one (the interpolation), an operator (the Gauss projection) and
    `CrossFit`; a sampled mass matrix with 4 and with 1 sample per cell; and a
@@ -41,28 +46,33 @@ and
    the Gauss projection and every Monte Carlo variant, and the total alone
    around the interpolation.
 7. **The lumped mass matrix**: with `Intersection`, alone and with exact 1st
-   moments.
+   moments, on one rank.
 8. **Another target order**: the projection onto order 0, one value per
-   triangle.
+   triangle, with `Intersection`, on one rank.
 9. **Applying and measuring**: each row applies its transfer to the source,
    prints the L2 error against the closed form and the errors of the 0th and
-   1st moments against the source, and the result's range, and checks them.
+   1st moments against the source, and the result's range (`MinMax`), and
+   checks them.
    All rows measure the L2 error with the same Gauss rule on the target mesh.
 
 ## Running
 
-Needs PCMS with Omega_h. Runs on one rank.
+Needs PCMS with Omega_h. Runs on any number of ranks; ctest runs it on 1 and
+on 4.
 
 ```console
 ctest -R example_transfer_compare
 python3 examples/transfer/compare/main.py
+mpiexec -n 4 python3 examples/transfer/compare/main.py
 ```
 
 ## Results
 
-Output:
+Output on 1 rank:
 
 ```
+ranks: 1
+
 method                                      L2 error  0th mom.  1st mom.     min     max
 source                                                                    0.0000  2.7183
 interpolation                                1.2e-02   8.1e-03   2.2e-03  0.0000  2.7183
@@ -88,7 +98,15 @@ Intersection, lumped + moments               5.5e-02   < 1e-13   < 1e-13  0.0742
 order 0, Intersection                        9.8e-02   < 1e-13   2.4e-04  0.1063  2.6046
 ```
 
-`< 1e-13` is round-off.
+`< 1e-13` is round-off. On 4 ranks, the output starts with
+
+```
+ranks: 4
+left out: the Intersection rows, which need one rank
+```
+
+and the table has every row but the four `Intersection` rows, with the same
+numbers.
 
 ## APIs
 
@@ -101,5 +119,6 @@ order 0, Intersection                        9.8e-02   < 1e-13   2.4e-04  0.1063
 | `MassMatrix`, `MassMatrixType::Lumped` | `pcms.MassMatrix`, `pcms.MassMatrixType.Lumped` |
 | `CreateConstrained` with `Moments` | `pcms.create_constrained(transfer, [pcms.Moments(degree)])` |
 | `TransferOperator::GetProperties`, `GetTargetSpace` | `transfer.properties`, `transfer.get_target_space()` |
+| `MinMax` | `pcms.min_max` |
 | `L2Integral` with `CreateGaussQuadrature`, `CreateAnalyticFunction` | `pcms.L2Integral`, `pcms.create_gauss_quadrature`, `pcms.create_analytic_function` |
 | `MomentResiduals` | `pcms.moment_residuals` |

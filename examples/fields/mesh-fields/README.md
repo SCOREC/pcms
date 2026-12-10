@@ -11,11 +11,13 @@ cells (one value per triangle), order 1 on the vertices, order 2 on the
 vertices and the edges.
 
 The program interpolates the closed form $u = \sin(2\pi x) \sin(\pi y)$ into
-Lagrange spaces of order 0, 1 and 2 on meshes of the unit square with 4, 8,
-16 and 32 cells per side, and prints the L2 error on each mesh with its
-convergence rate. It checks that the rate between the two finest meshes is
-within 0.2 of $p + 1$ for order $p$. Order 2 needs PCMS with MeshFields
-(`PCMS_ENABLE_OMEGA_H_MESHFIELDS`) and is left out otherwise.
+Lagrange spaces of order 0, 1 and 2 on meshes of the unit square with 4, 8, 16
+and 32 cells per side, partitioned over all ranks, and prints the L2 error on
+each mesh with its convergence rate. It checks that the rate between the two
+finest meshes is within 0.2 of $p + 1$ for order $p$. The code is the same on
+any number of ranks; rank 0 prints the results and checks them. Order 2 needs
+PCMS with MeshFields (`PCMS_ENABLE_OMEGA_H_MESHFIELDS`) and is left out
+otherwise.
 
 The program's steps, as the sections of
 [main.cpp](https://github.com/SCOREC/pcms/blob/develop/examples/fields/mesh-fields/main.cpp)
@@ -35,18 +37,22 @@ and
 
 ## Running
 
-Needs PCMS with Omega_h; order 2 also needs MeshFields. Runs on one rank.
+Needs PCMS with Omega_h; order 2 also needs MeshFields. Runs on any number of
+ranks; ctest runs it on 1 and on 4.
 
 ```console
 ctest -R example_mesh_fields
 python3 examples/fields/mesh-fields/main.py
+mpiexec -n 4 python3 examples/fields/mesh-fields/main.py
 ```
 
 ## Results
 
-Output:
+Output on 1 rank:
 
 ```
+ranks: 1
+
 order     n  L2 error  rate
     0     4   2.0e-01
     0     8   1.0e-01  0.99
@@ -61,6 +67,8 @@ order     n  L2 error  rate
     2    16   3.5e-04  2.98
     2    32   4.3e-05  3.00
 ```
+
+On 4 ranks only the first line differs.
 
 ## APIs
 

@@ -5,6 +5,7 @@
 
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/field/analytic_function.hpp>
+#include <pcms/field/field_ops.hpp>
 #include <pcms/field/function_spaces.hpp>
 #include <pcms/field/preserve.hpp>
 #include <pcms/geometry/quadrature.hpp>
@@ -101,32 +102,23 @@ std::string Format(Real value)
   return text;
 }
 
-// The smallest and the largest value of `u`.
-std::pair<Real, Real> Bounds(const pcms::Function<Real>& u)
-{
-  const auto values = u.GetDOFHolderDataHost().GetValues();
-  Real low = values(0, 0);
-  Real high = values(0, 0);
-  for (std::size_t i = 0; i < values.extent(0); ++i) {
-    low = std::min(low, values(i, 0));
-    high = std::max(high, values(i, 0));
-  }
-  return {low, high};
-}
-
 bool Run(Omega_h::Library& library)
 {
   // ## The meshes, the spaces and the source
   //
-  // Both spaces are Omega_h's own linear Lagrange spaces: Intersection needs
-  // Omega_h meshes on both sides.
+  // build_box partitions each mesh over all ranks, the two differently; every
+  // call below is collective over the ranks, and rank 0 prints the results
+  // and checks them. Both spaces are Omega_h's own linear Lagrange spaces:
+  // Intersection needs Omega_h meshes on both sides, and on one rank: on
+  // several ranks its rows are left out.
+  const auto world = library.world();
+  const bool root = world->rank() == 0;
+  const bool intersection = world->size() == 1;
   const auto cartesian = pcms::csys::CreateCartesian(2);
-  auto source_mesh =
-    Omega_h::build_box(library.world(), OMEGA_H_SIMPLEX, 1.0, 1.0, 0.0,
-                       SourceDivisions, SourceDivisions, 0);
-  auto target_mesh =
-    Omega_h::build_box(library.world(), OMEGA_H_SIMPLEX, 1.0, 1.0, 0.0,
-                       TargetDivisions, TargetDivisions, 0);
+  auto source_mesh = Omega_h::build_box(world, OMEGA_H_SIMPLEX, 1.0, 1.0, 0.0,
+                                        SourceDivisions, SourceDivisions, 0);
+  auto target_mesh = Omega_h::build_box(world, OMEGA_H_SIMPLEX, 1.0, 1.0, 0.0,
+                                        TargetDivisions, TargetDivisions, 0);
   const auto source_geometry =
     pcms::omega_h::CreateGeometry(source_mesh, cartesian);
   const auto target_geometry =
@@ -166,10 +158,13 @@ bool Run(Omega_h::Library& library)
   rows.push_back({"projection (Gauss)", gauss, 2e-2, -1});
 
   // ## Exact integration
-  rows.push_back({"Intersection",
-                  pcms::CreateProjection(source_space, target_space,
-                                         {.integration = pcms::Intersection{}}),
-                  2e-2, -1});
+  if (intersection) {
+    rows.push_back(
+      {"Intersection",
+       pcms::CreateProjection(source_space, target_space,
+                              {.integration = pcms::Intersection{}}),
+       2e-2, -1});
+  }
 
   // ## Monte Carlo integration
   //
@@ -251,24 +246,29 @@ bool Run(Omega_h::Library& library)
   //
   // The lumped projection's properties already hold the total and `bounded`,
   // so constraining it to the total skips that stage.
-  const Operator lumped =
-    pcms::CreateProjection(source_space, target_space,
-                           {.integration = pcms::Intersection{},
-                            .mass = {.type = pcms::MassMatrixType::Lumped}});
-  rows.push_back({"Intersection, lumped",
-                  pcms::CreateConstrained(lumped, {pcms::Moments{0}}), 1e-1, 0,
-                  true});
-  rows.push_back({"Intersection, lumped + moments",
-                  pcms::CreateConstrained(lumped, moments), 1e-1, 1});
+  if (intersection) {
+    const Operator lumped =
+      pcms::CreateProjection(source_space, target_space,
+                             {.integration = pcms::Intersection{},
+                              .mass = {.type = pcms::MassMatrixType::Lumped}});
+    rows.push_back({"Intersection, lumped",
+                    pcms::CreateConstrained(lumped, {pcms::Moments{0}}), 1e-1,
+                    0, true});
+    rows.push_back({"Intersection, lumped + moments",
+                    pcms::CreateConstrained(lumped, moments), 1e-1, 1});
+  }
 
   // ## Another target order
   //
   // Onto order 0, one value per triangle: the cell averages.
-  const auto cells = pcms::CreateLagrangeSpace(target_geometry, 0, 1, native);
-  rows.push_back({"order 0, Intersection",
-                  pcms::CreateProjection(source_space, cells,
-                                         {.integration = pcms::Intersection{}}),
-                  2e-1, 0});
+  if (intersection) {
+    const auto cells = pcms::CreateLagrangeSpace(target_geometry, 0, 1, native);
+    rows.push_back(
+      {"order 0, Intersection",
+       pcms::CreateProjection(source_space, cells,
+                              {.integration = pcms::Intersection{}}),
+       2e-1, 0});
+  }
 
   // ## Applying and measuring
   //
@@ -279,13 +279,20 @@ bool Run(Omega_h::Library& library)
   // reports `bounded`, the range within the source's. Every row measures its
   // L2 error with the same Gauss rule on the target mesh: each space has a
   // quadrature of its own, but the order 0 one is the centroid rule, where
-  // cell averages are second-order accurate.
+  // cell averages are second-order accurate. MinMax gives the smallest and
+  // the largest coefficient over all ranks.
   const auto quadrature = pcms::CreateGaussQuadrature(target_geometry, 2);
-  const auto [source_low, source_high] = Bounds(source);
-  std::printf("%-42s %9s %9s %9s %7s %7s\n", "method", "L2 error", "0th mom.",
-              "1st mom.", "min", "max");
-  std::printf("%-42s %9s %9s %9s %7.4f %7.4f\n", "source", "", "", "",
-              source_low, source_high);
+  const auto [source_low, source_high] = pcms::MinMax(source);
+  if (root) {
+    std::printf("ranks: %d\n", world->size());
+    if (!intersection) {
+      std::printf("left out: the Intersection rows, which need one rank\n");
+    }
+    std::printf("\n%-42s %9s %9s %9s %7s %7s\n", "method", "L2 error",
+                "0th mom.", "1st mom.", "min", "max");
+    std::printf("%-42s %9s %9s %9s %7.4f %7.4f\n", "source", "", "", "",
+                source_low, source_high);
+  }
   // Every check runs: `Check(...) && ok`, not `ok && Check(...)`.
   bool ok = true;
   for (const auto& [method, transfer, l2_bound, exact_degree, bounded] : rows) {
@@ -295,24 +302,26 @@ bool Run(Omega_h::Library& library)
                                     exact_function.GetSpacePtr(), quadrature);
     const Real l2 = error_of.NormDifference(target, exact_function);
     const auto [zeroth, first] = MomentErrors(source, target);
-    const auto [low, high] = Bounds(target);
-    std::printf("%-42s %9s %9s %9s %7.4f %7.4f\n", method.c_str(),
-                Format(l2).c_str(), Format(zeroth).c_str(),
-                Format(first).c_str(), low, high);
-    ok = Check(l2 < l2_bound, method + ": the L2 error") && ok;
-    if (exact_degree >= 0) {
-      ok = Check(zeroth < MomentTolerance, method + ": the 0th moment") && ok;
-    }
-    if (exact_degree >= 1) {
-      ok = Check(first < MomentTolerance, method + ": the 1st moments") && ok;
-    }
-    ok = Check(transfer->GetProperties().bounded == bounded,
-               method + ": the bounded property") &&
-         ok;
-    if (bounded) {
-      ok = Check(low >= source_low && high <= source_high,
-                 method + ": the bounds") &&
+    const auto [low, high] = pcms::MinMax(target);
+    if (root) {
+      std::printf("%-42s %9s %9s %9s %7.4f %7.4f\n", method.c_str(),
+                  Format(l2).c_str(), Format(zeroth).c_str(),
+                  Format(first).c_str(), low, high);
+      ok = Check(l2 < l2_bound, method + ": the L2 error") && ok;
+      if (exact_degree >= 0) {
+        ok = Check(zeroth < MomentTolerance, method + ": the 0th moment") && ok;
+      }
+      if (exact_degree >= 1) {
+        ok = Check(first < MomentTolerance, method + ": the 1st moments") && ok;
+      }
+      ok = Check(transfer->GetProperties().bounded == bounded,
+                 method + ": the bounded property") &&
            ok;
+      if (bounded) {
+        ok = Check(low >= source_low && high <= source_high,
+                   method + ": the bounds") &&
+             ok;
+      }
     }
   }
   return ok;

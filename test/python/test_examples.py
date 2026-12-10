@@ -31,7 +31,6 @@ EXAMPLES = sorted(
 REQUIRES = {
     "fields/mesh-fields": ["omega_h"],
     "transfer/compare": ["omega_h"],
-    "transfer/distributed": ["omega_h"],
 }
 
 

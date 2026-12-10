@@ -14,13 +14,32 @@ if(PROJECT_IS_TOP_LEVEL)
   enable_testing()
 endif()
 
+# The example `target` as the tests <name>_1p and <name>_4p, each an MPI job
+# of its own: mpiexec -n <ranks> [<preflags>] <target>
+function(add_example_test_on_ranks name target)
+  find_package(MPI REQUIRED)
+  set(preflags "")
+  if(MPIEXEC_PREFLAGS AND NOT MPIEXEC_PREFLAGS STREQUAL "none")
+    set(preflags ${MPIEXEC_PREFLAGS})
+  endif()
+  foreach(ranks 1 4)
+    if(ranks GREATER MPIEXEC_MAX_NUMPROCS)
+      continue()
+    endif()
+    add_test(NAME ${name}_${ranks}p
+             COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${ranks}
+                     ${preflags} $<TARGET_FILE:${target}> ${MPIEXEC_POSTFLAGS})
+    set_tests_properties(${name}_${ranks}p PROPERTIES PROCESSORS ${ranks}
+                         TIMEOUT 120 ENVIRONMENT OMP_NUM_THREADS=1)
+  endforeach()
+endfunction()
+
 add_subdirectory(fields/hello-field)
 add_subdirectory(fields/coordinate-systems)
 add_subdirectory(transfer/vector-fields)
 if(TARGET Omega_h::omega_h)
   add_subdirectory(fields/mesh-fields)
   add_subdirectory(transfer/compare)
-  add_subdirectory(transfer/distributed)
   if(TARGET pcms::coupler)
     add_subdirectory(coupling/client-server)
     add_subdirectory(coupling/distributed)

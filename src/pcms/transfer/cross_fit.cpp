@@ -202,8 +202,7 @@ CrossFitControlVariate::CrossFitControlVariate(
     } else {
       fit.to_space = CreateProjection(fit.cloud, space,
                                       {.integration = space->GetQuadrature(),
-                                       .control_variate = NoControlVariate{},
-                                       .preserve = std::monostate{}});
+                                       .control_variate = NoControlVariate{}});
     }
     fits_.push_back(std::move(fit));
   }

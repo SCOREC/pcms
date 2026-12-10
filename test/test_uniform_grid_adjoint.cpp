@@ -168,7 +168,7 @@ TEST_CASE("Uniform-grid Lagrange spaces: the rows of the gradient are those "
   const auto points = Points(13, {-1.0, 0.5, 0.0}, {3.0, 2.0, 1.5});
   const auto bound = BindPoints(*space->GetGeometry(), points);
   const auto evaluator = space->CreatePointEvaluator<Real>(
-    bound, pcms::DifferentialOperator::Gradient);
+    bound, pcms::DifferentialOperator::PartialDerivative);
   const auto* source = pcms::detail::AsRowsSource(*evaluator);
   REQUIRE(source != nullptr);
   const auto x =
@@ -176,7 +176,7 @@ TEST_CASE("Uniform-grid Lagrange spaces: the rows of the gradient are those "
   auto u = space->CreateFunction<Real>("u");
   SetDofs(u, x);
   const auto gradient = pcms::test::EvaluateAt(
-    *space, u, points, pcms::DifferentialOperator::Gradient);
+    *space, u, points, pcms::DifferentialOperator::CovariantDerivative);
   const auto& rows = source->Rows();
   const auto offsets =
     Kokkos::create_mirror_view_and_copy(HostMemorySpace{}, rows.offsets);

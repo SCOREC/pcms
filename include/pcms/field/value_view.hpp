@@ -115,7 +115,10 @@ enum class ValueKind : std::uint8_t
   Tensor,
   /// a point of `system`, one scalar component per coordinate, never
   /// converted
-  Coordinates
+  Coordinates,
+  /// components tied to `system` (and scaling, units) with no tensor
+  /// transformation law; the variance gives only the rank; never converted
+  Components
 };
 
 namespace values
@@ -149,8 +152,8 @@ struct ValueBasis
 
   /// @brief The basis of values that are points of `system`.
   ///
-  /// The Gradient of a Function in this basis is the Jacobian of the map it
-  /// describes: column j * (parameter dimension) + i is d x_j / d xi_i.
+  /// The CovariantDerivative of a Function in this basis is the Jacobian of the
+  /// map it describes: column j * (parameter dimension) + i is d x_j / d xi_i.
   [[nodiscard]] static ValueBasis Coordinates(
     std::shared_ptr<const CoordinateSystem> system)
   {
@@ -194,29 +197,29 @@ struct ValueBasis
   }
 
   /// @return whether `a` and `b` describe the same components: the same
-  ///         units where both are set, the same parity and, for scalars, of
-  ///         one kind (coordinates of one system); otherwise the same rank,
-  ///         system and scaling, and the same variance unless the components
-  ///         are physical
+  ///         units where both are set, the same parity and kind and, for
+  ///         scalars, the same system if they are coordinates; otherwise the
+  ///         same rank, system and scaling, and the same variance unless the
+  ///         components are physical or of kind Components
   friend bool operator==(const ValueBasis& a, const ValueBasis& b) noexcept
   {
     if (a.units && b.units && !(*a.units == *b.units)) {
       return false;
     }
-    if (a.parity != b.parity) {
+    if (a.parity != b.parity || a.kind != b.kind) {
       return false;
     }
     if (a.Rank() == 0 && b.Rank() == 0) {
-      return a.kind == b.kind &&
-             (a.kind == ValueKind::Tensor ||
-              detail::SameCoordinateSystem(a.system, b.system));
+      return a.kind == ValueKind::Tensor ||
+             detail::SameCoordinateSystem(a.system, b.system);
     }
     if (a.Rank() != b.Rank() ||
         !detail::SameCoordinateSystem(a.system, b.system) ||
         a.scaling != b.scaling) {
       return false;
     }
-    return a.scaling == ComponentScaling::Physical || a.variance == b.variance;
+    return a.kind == ValueKind::Components ||
+           a.scaling == ComponentScaling::Physical || a.variance == b.variance;
   }
 };
 

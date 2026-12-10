@@ -55,6 +55,7 @@ std::string Repr(const ValueBasis& b)
     return "<pcms.ValueBasis scalar>";
   }
   return "<pcms.ValueBasis " +
+         std::string(b.kind == ValueKind::Components ? "components " : "") +
          (b.system ? std::string(b.system->Kind()) : std::string("None")) +
          " " +
          (!b.scaling                                 ? "unset"
@@ -90,7 +91,8 @@ void bind_value_view_module(py::module& m)
 
   py::enum_<ValueKind>(m, "ValueKind", "What the components of a value are")
     .value("Tensor", ValueKind::Tensor)
-    .value("Coordinates", ValueKind::Coordinates);
+    .value("Coordinates", ValueKind::Coordinates)
+    .value("Components", ValueKind::Components);
 
   py::enum_<FieldValueType>(m, "FieldValueType")
     .value("Scalar", FieldValueType::Scalar)

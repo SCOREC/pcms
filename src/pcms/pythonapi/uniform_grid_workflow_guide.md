@@ -288,9 +288,9 @@ snake_case form of the C++ method (`GetDOFHolderData` is
 - `bound = geometry.bind(space, policy=...)` - Localize another FunctionSpace's DOF-holder coordinates
 - `omega_h.create_geometry(mesh, system=None, divisions=0)`, `create_lagrange_space(geometry, order, num_components)` - Several spaces on one mesh geometry, sharing one search and one bind
 - `bound.found_points()`, `bound.missing_points()` - indices of the query points the source evaluates / does not evaluate
-- `factory.create_point_evaluator(bound, op=DifferentialOperator.Value)` - Create an evaluator at the bound points that applies `op`; `DifferentialOperator.Gradient` evaluates the gradient
+- `factory.create_point_evaluator(bound, op=DifferentialOperator.Value)` - Create an evaluator at the bound points that applies `op`; `DifferentialOperator.CovariantDerivative` evaluates the covariant derivative
 - `factory.supports(op)` - Whether `create_point_evaluator` accepts the `DifferentialOperator` `op`
-- `gradient(source)`, `divergence(source)`, `curl(source)` - A source whose evaluators write the gradient (divergence, curl) of the field they are given
+- `covariant_derivative(source)`, `divergence(source)`, `curl(source)` - A source whose evaluators write the covariant derivative (divergence, curl) of the field they are given
 - `evaluator.evaluate(field, output)` - Evaluate into a `ValueView` tagged `evaluator.output_basis(field.get_data().get_value_basis())` (a plain array for scalar fields, of shape `(num_points,)` when the output has one component); the output array must be writeable, C-contiguous float64
 - `evaluator.evaluate(field)`, `evaluator.evaluate_in_basis(field, basis)` - The values as a new `ValueView` (an unset system of `basis` is the query points'); `evaluator.create_output(field, basis=None)` gives the zeros to evaluate into
 - `ValueBasis.scalar()`, `ValueBasis.physical_vector(system=None)`, `natural_vector`, `physical_covector`, `natural_covector` - Common bases

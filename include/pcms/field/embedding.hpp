@@ -133,7 +133,8 @@ private:
 /// @param parameter_geometry a 2D or 3D uniform-grid geometry whose
 ///        coordinate system has no metric or is Cartesian
 /// @param position a Function on `parameter_geometry` with a
-///        ValueBasis::Coordinates basis, whose space evaluates Gradient
+///        ValueBasis::Coordinates basis, whose space evaluates
+///        CovariantDerivative
 /// @throws pcms_error if the geometry or the position is not as above, the
 ///         position's coordinate system is the parameter system, has fewer
 ///         dimensions than it, more than 3, or no metric while none is given,

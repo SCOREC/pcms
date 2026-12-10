@@ -48,6 +48,13 @@ ValueConversion PlanConversion(const ValueBasis& in, const ValueBasis& out,
                                const CoordinateSystem& located,
                                const CoordinateSystem* query)
 {
+  if (in.kind == ValueKind::Components || out.kind == ValueKind::Components) {
+    if (in == out) {
+      return ValueConversion{in, out};
+    }
+    throw pcms_error("ConvertValues: values of kind Components have no "
+                     "transformation law and are never converted");
+  }
   ValueConversion plan{in, out};
   if (in.units && out.units && !(*in.units == *out.units)) {
     if (!SameDimensions(*in.units, *out.units)) {

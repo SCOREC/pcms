@@ -551,6 +551,7 @@ if(Catch2_FOUND)
       test_error_handling.cpp
       test_spline_interpolator.cpp
       test_derivatives.cpp
+      test_partial_derivatives.cpp
       test_uniform_grid_1d.cpp
       test_coordinate_transformation.cpp
       test_coordinate_metric.cpp

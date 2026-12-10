@@ -23,7 +23,7 @@
 #include "pcms/field/function_spaces.hpp"
 #include "pcms/localization/distributed_localization.hpp"
 #include "pcms/geometry/quadrature.hpp"
-#include "pcms/transfer/projection.hpp"
+#include "pcms/transfer/constrained.hpp"
 #include "pcms/transfer/interpolator.hpp"
 #include "pcms/transfer/l2_inner_product.hpp"
 #include "pcms/transfer/projection.hpp"
@@ -1180,7 +1180,7 @@ const char* RuleName(Rule rule)
 constexpr int SamplesPerCell = 8;
 constexpr std::uint64_t Seed = 20261206;
 
-std::unique_ptr<pcms::TransferOperator<Real>> MakeProjection(
+std::unique_ptr<pcms::TransferOperator<Real>> MakePlainProjection(
   const Space& source, const Space& target, Rule rule)
 {
   if (rule == Rule::Gauss) {
@@ -1202,6 +1202,19 @@ std::unique_ptr<pcms::TransferOperator<Real>> MakeProjection(
     options.control_variate = pcms::CrossFit{};
   }
   return pcms::CreateProjection(source, target, options);
+}
+
+// the projection constrained to the moments of the target's order, for a
+// source with the rule of its integrals
+std::unique_ptr<pcms::TransferOperator<Real>> MakeProjection(
+  const Space& source, const Space& target, Rule rule)
+{
+  auto projection = MakePlainProjection(source, target, rule);
+  // MeshFields has no order-4 rule for the natural quadrature of P2
+  if (source->ReproducedPolynomialDegree() > 1) {
+    return projection;
+  }
+  return pcms::CreateConstrained(std::move(projection), {pcms::Moments{}});
 }
 
 // The L2 projection of F against the serial projection, and the integral it
@@ -1302,7 +1315,7 @@ void CheckProjection(CaseSetup& setup, bool nested, Rule rule,
         name + ": projection agrees with the serial projection");
   Check(serial_integral_error <= ProjectionTolerance,
         name + ": the projected integral equals the serial one");
-  // the preserved moments of the target's order, by default
+  // the moments of the target's order, by the constraint
   if (source_integral) {
     Check(moment_error <= 1e-12 * max_value,
           name + ": the 0th and 1st moments are exact");

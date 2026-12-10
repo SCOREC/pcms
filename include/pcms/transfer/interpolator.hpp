@@ -22,8 +22,8 @@ namespace pcms
 ///   interp->Apply(src_field, tgt_field);
 ///
 /// @param source evaluated at the target's DOF-holder coordinates: a space or
-///        a derivative source (Gradient, Divergence, Curl); a source in
-///        another coordinate system is wrapped with CreateMappedSpace
+///        a derivative source (CovariantDerivative, Divergence, Curl); a source
+///        in another coordinate system is wrapped with CreateMappedSpace
 /// @param target_space space whose DOF holders receive the values; its basis
 ///        must be the basis the source's evaluators write
 /// @param policy out-of-bounds policy for the evaluation

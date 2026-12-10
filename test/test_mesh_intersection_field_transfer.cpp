@@ -160,7 +160,6 @@ TEST_CASE("OmegaHConservativeProjection with lumped mass reproduces constants, "
   auto projection =
     pcms::CreateProjection(source_space, target_space,
                            {.integration = pcms::Intersection{},
-                            .preserve = std::monostate{},
                             .mass = {.type = pcms::MassMatrixType::Lumped}});
 
   SECTION("constant field is preserved and conserved")

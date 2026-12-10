@@ -21,8 +21,10 @@ using Json = nlohmann::json;
 template <typename E, std::size_t N>
 using Names = std::array<std::pair<E, std::string_view>, N>;
 
-constexpr Names<ValueKind, 2> KindNames{
-  {{ValueKind::Tensor, "tensor"}, {ValueKind::Coordinates, "coordinates"}}};
+constexpr Names<ValueKind, 3> KindNames{
+  {{ValueKind::Tensor, "tensor"},
+   {ValueKind::Coordinates, "coordinates"},
+   {ValueKind::Components, "components"}}};
 constexpr Names<ComponentScaling, 2> ScalingNames{
   {{ComponentScaling::Physical, "physical"},
    {ComponentScaling::Natural, "natural"}}};

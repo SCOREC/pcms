@@ -5,11 +5,23 @@
 #include "pcms/field/field_metadata.hpp"
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
+#include "pcms/field/preserve.hpp"
 #include "pcms/utility/assert.hpp"
 #include <memory>
+#include <utility>
+#include <vector>
 
 namespace pcms
 {
+
+/// @brief What a transfer's result guarantees.
+struct TransferProperties
+{
+  /// functionals the result holds to round-off
+  std::vector<LinearConstraint> preserves;
+  /// the result stays within the bounds of the source's coefficients
+  bool bounded = false;
+};
 
 template <typename T>
 class TransferOperator;
@@ -27,8 +39,9 @@ public:
   using value_type = T;
 
   /// @brief Writes `source` transferred to `target`.
-  /// @throws pcms_error if a field is Dual, the value bases (units
-  ///         included) differ, or `source` and `target` share their data
+  /// @throws pcms_error if a field is Dual or of kind Components, the value
+  ///         bases (units included) differ, or `source` and `target` share
+  ///         their data
   void Apply(const Field<T>& source, Field<T>& target) const
   {
     if (&source.GetData() == &target.GetData()) {
@@ -36,6 +49,7 @@ public:
                        "their data");
     }
     detail::CheckDuality(source.GetMetadata(), target.GetMetadata(), false);
+    detail::RefuseComponents("TransferOperator::Apply", source, target);
     ApplyImpl(source, target);
   }
 
@@ -53,6 +67,12 @@ public:
     return target_space_;
   }
 
+  /// @return what the result guarantees
+  [[nodiscard]] const TransferProperties& GetProperties() const noexcept
+  {
+    return properties_;
+  }
+
   /// @return whether ApplyTranspose is implemented
   [[nodiscard]] virtual bool SupportsTranspose() const noexcept
   {
@@ -64,7 +84,8 @@ public:
   /// source is data on Apply's target layout (loads, sensitivities); its
   /// target is a functional on Apply's source layout, overwritten.
   /// @throws pcms_error unless SupportsTranspose(), or if a field is
-  ///         Primal or `source` and `target` share their data
+  ///         Primal or of kind Components or `source` and `target` share
+  ///         their data
   void ApplyTranspose(const Field<T>& source, Field<T>& target) const
   {
     TransposeChecked(source, target, T{});
@@ -77,6 +98,11 @@ protected:
                    std::shared_ptr<const FunctionSpace> target_space)
     : source_(std::move(source)), target_space_(std::move(target_space))
   {
+  }
+
+  void SetProperties(TransferProperties properties) noexcept
+  {
+    properties_ = std::move(properties);
   }
 
 private:
@@ -92,6 +118,8 @@ private:
                        "share their data");
     }
     detail::CheckDuality(source.GetMetadata(), target.GetMetadata(), true);
+    detail::RefuseComponents("TransferOperator::ApplyTranspose", source,
+                             target);
     ApplyTransposeImpl(source, target, beta);
   }
 
@@ -108,6 +136,7 @@ private:
 
   std::shared_ptr<const PointEvaluatorFactory> source_;
   std::shared_ptr<const FunctionSpace> target_space_;
+  TransferProperties properties_;
 };
 
 template <typename T>

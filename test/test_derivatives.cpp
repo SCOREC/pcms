@@ -6,7 +6,7 @@
 #include <pcms/utility/coordinate_systems/cylindrical.hpp>
 #include <pcms/field/function_spaces.hpp>
 #include <pcms/backends/uniform_grid/geometry.hpp>
-#include <pcms/field/gradient_source.hpp>
+#include <pcms/field/derivative_source.hpp>
 #include <pcms/transfer/copy.hpp>
 #include <pcms/transfer/interpolator.hpp>
 #include <pcms/utility/coordinate_systems/parameter.hpp>
@@ -57,7 +57,7 @@ TEST_CASE("Spline gradients")
   const auto bound = pcms::test::Bind(*space->GetGeometry(), pts);
   auto values = space->CreatePointEvaluator<Real>(bound);
   auto gradient = space->CreatePointEvaluator<Real>(
-    bound, pcms::DifferentialOperator::Gradient);
+    bound, pcms::DifferentialOperator::CovariantDerivative);
 
   // The gradient is a physical covector on the space's coordinate system.
   const ValueBasis basis = gradient->OutputBasis(f.GetData().GetValueBasis());
@@ -82,9 +82,10 @@ TEST_CASE("Spline gradients")
   Kokkos::View<Real**, DeviceMemorySpace> wrong("wrong", n, 2);
   REQUIRE_THROWS_WITH(gradient->Evaluate(f, pcms::test::TagLike(f, wrong)),
                       ContainsSubstring("does not match the basis"));
-  REQUIRE_THROWS_WITH(space->CreatePointEvaluator<Real>(
-                        bound, pcms::DifferentialOperator::Hessian),
-                      ContainsSubstring("Hessian is not supported"));
+  REQUIRE_THROWS_WITH(
+    space->CreatePointEvaluator<Real>(
+      bound, pcms::DifferentialOperator::SecondCovariantDerivative),
+    ContainsSubstring("SecondCovariantDerivative is not supported"));
 }
 
 TEST_CASE("Evaluators reject fields of another function space")
@@ -104,7 +105,8 @@ TEST_CASE("Evaluators reject fields of another function space")
   const std::vector<Real> pts = {0.3, -0.7, 1.1, 0.2};
   const auto bound = pcms::test::Bind(*space->GetGeometry(), pts);
   auto values = space->CreatePointEvaluator<Real>(bound);
-  auto gradient = pcms::Gradient(space)->CreatePointEvaluator<Real>(bound);
+  auto gradient =
+    pcms::CovariantDerivative(space)->CreatePointEvaluator<Real>(bound);
 
   const auto value_basis = f.GetData().GetValueBasis();
   const auto gradient_basis = gradient->OutputBasis(value_basis);
@@ -131,7 +133,7 @@ TEST_CASE("Gradients fill the out-of-bounds rows")
     *space->GetGeometry(), pts,
     pcms::OutOfBoundsPolicy{pcms::OutOfBoundsMode::FILL, -7.0});
   auto gradient = space->CreatePointEvaluator<Real>(
-    bound, pcms::DifferentialOperator::Gradient);
+    bound, pcms::DifferentialOperator::CovariantDerivative);
   const auto grad = pcms::test::EvaluateToHost(
     *gradient, f, gradient->OutputBasis(f.GetData().GetValueBasis()), 2);
   REQUIRE_THAT(grad(0, 0),
@@ -165,7 +167,7 @@ TEST_CASE("Interpolating a field and its gradient")
   auto gradient = gradient_space->CreateFunction<Real>(
     "grad f", {.variance = pcms::values::Covector});
 
-  const auto grad_source = pcms::Gradient(source);
+  const auto grad_source = pcms::CovariantDerivative(source);
   const auto values = pcms::CreateInterpolator<Real>(source, value_space);
   const auto gradients =
     pcms::CreateInterpolator<Real>(grad_source, gradient_space);
@@ -191,9 +193,9 @@ TEST_CASE("Interpolating a field and its gradient")
     ContainsSubstring("cannot be re-expressed as values of rank 1"));
   // Second derivatives are not available from the spline yet.
   REQUIRE_THROWS_WITH(
-    pcms::Gradient(grad_source),
+    pcms::CovariantDerivative(grad_source),
     ContainsSubstring(
-      "Apply: Gradient is not supported by the wrapped source"));
+      "Apply: CovariantDerivative is not supported by the wrapped source"));
 }
 
 TEST_CASE("Unsupported operators are refused by name")
@@ -205,33 +207,42 @@ TEST_CASE("Unsupported operators are refused by name")
     space->CreatePointEvaluator<Real>(bound, pcms::DifferentialOperator::Curl),
     ContainsSubstring("Curl is not supported"));
   // an operator source only supports Value
-  auto grad = pcms::Gradient(space);
+  auto grad = pcms::CovariantDerivative(space);
   REQUIRE(grad->Supports(pcms::DifferentialOperator::Value));
-  REQUIRE_FALSE(grad->Supports(pcms::DifferentialOperator::Gradient));
+  REQUIRE_FALSE(
+    grad->Supports(pcms::DifferentialOperator::CovariantDerivative));
   // an operator the wrapped source lacks is refused by name when applied
   REQUIRE_THROWS_WITH(
     pcms::Curl(space),
     ContainsSubstring("Apply: Curl is not supported by the wrapped source"));
 }
 
-TEST_CASE("Gradients of vectors need Cartesian coordinates")
+TEST_CASE("Covariant derivatives of vectors are in their coordinate system")
 {
-  // GradientBasis directly: rank-1 stored basis
   auto cyl = pcms::csys::CreateCylindricalRThetaZ();
+  auto cart = pcms::csys::CreateCartesian(3);
   pcms::ValueBasis v{cyl, pcms::ComponentScaling::Physical,
                      pcms::values::Vector};
-  REQUIRE_THROWS_WITH(pcms::detail::GradientBasis(v, cyl),
-                      ContainsSubstring("connection"));
-  auto cart = pcms::csys::CreateCartesian(3);
+  REQUIRE(pcms::detail::CovariantDerivativeBasis(v, cyl).Rank() == 2);
+  REQUIRE(pcms::detail::CovariantDerivativeBasis(v, cyl).scaling ==
+          pcms::ComponentScaling::Physical);
+  REQUIRE_THROWS_WITH(pcms::detail::CovariantDerivativeBasis(v, cart),
+                      ContainsSubstring("their own coordinate system"));
+  // rank 3 is not supported
+  REQUIRE_THROWS_WITH(pcms::detail::CovariantDerivativeBasis(
+                        pcms::detail::CovariantDerivativeBasis(v, cyl), cyl),
+                      ContainsSubstring("above the supported 2"));
   pcms::ValueBasis w{cart, pcms::ComponentScaling::Physical,
                      pcms::values::Vector};
-  REQUIRE(pcms::detail::GradientBasis(w, cart).Rank() == 2);
+  REQUIRE(pcms::detail::CovariantDerivativeBasis(w, cart).Rank() == 2);
   // the parity of the stored basis is kept
   w.parity = pcms::Parity::Odd;
-  REQUIRE(pcms::detail::GradientBasis(w, cart).parity == pcms::Parity::Odd);
+  REQUIRE(pcms::detail::CovariantDerivativeBasis(w, cart).parity ==
+          pcms::Parity::Odd);
   pcms::ValueBasis s{cart, pcms::ComponentScaling::Physical,
                      pcms::values::Scalar, pcms::Parity::Odd};
-  REQUIRE(pcms::detail::GradientBasis(s, cart).parity == pcms::Parity::Odd);
+  REQUIRE(pcms::detail::CovariantDerivativeBasis(s, cart).parity ==
+          pcms::Parity::Odd);
 }
 
 namespace
@@ -301,7 +312,7 @@ TEST_CASE("A cylindrical gradient interpolated into a physical covector",
   auto gradient = target->CreateFunction<Real>(
     "grad f", {.scaling = pcms::ComponentScaling::Physical,
                .variance = pcms::values::Covector});
-  pcms::CreateInterpolator<Real>(pcms::Gradient(source), target)
+  pcms::CreateInterpolator<Real>(pcms::CovariantDerivative(source), target)
     ->Apply(f, gradient);
   pcms::test::CheckAtHolders(
     gradient,
@@ -333,7 +344,7 @@ TEST_CASE("An interpolator that converts the scaling keeps the fill value",
     "grad f", {.scaling = pcms::ComponentScaling::Physical,
                .variance = pcms::values::Covector});
   pcms::CreateInterpolator<Real>(
-    pcms::Gradient(source), target,
+    pcms::CovariantDerivative(source), target,
     pcms::OutOfBoundsPolicy{pcms::OutOfBoundsMode::FILL, -7.0})
     ->Apply(f, gradient);
   const auto coords = pcms::test::CopyCoordinatesToHost(

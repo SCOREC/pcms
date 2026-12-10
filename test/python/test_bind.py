@@ -117,12 +117,15 @@ def test_derivatives_need_a_source_that_has_them(space):
     bound = space.get_geometry().bind(pcms.CoordinateView([[0.5, 0.5]]))
     assert space.supports(pcms.DifferentialOperator.Value)
     assert not space.supports(pcms.DifferentialOperator.Curl)
-    with pytest.raises(RuntimeError, match="Gradient is not supported"):
-        space.create_point_evaluator(bound, pcms.DifferentialOperator.Gradient)
+    assert not space.supports(pcms.DifferentialOperator.PartialDerivative)
     with pytest.raises(RuntimeError,
-                       match="Apply: Gradient is not supported by the "
-                             "wrapped source"):
-        pcms.gradient(space)
+                       match="CovariantDerivative is not supported"):
+        space.create_point_evaluator(
+            bound, pcms.DifferentialOperator.CovariantDerivative)
+    with pytest.raises(RuntimeError,
+                       match="Apply: CovariantDerivative is not supported by "
+                             "the wrapped source"):
+        pcms.covariant_derivative(space)
 
 
 def test_get_geometry_outlives_the_original_wrappers(world):

@@ -7,6 +7,7 @@
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/field/function_spaces.hpp>
+#include <pcms/transfer/constrained.hpp>
 #include <pcms/transfer/l2_inner_product.hpp>
 #include <pcms/transfer/projection.hpp>
 #include <pcms/utility/coordinate_systems/cartesian.hpp>
@@ -373,7 +374,10 @@ TEST_CASE("MomentError compares the moments of two functions",
     };
     pcms::Interpolate(smooth, source);
     auto projected = space->CreateFunction<pcms::Real>();
-    pcms::CreateProjection(fine, space, {.integration = pcms::Intersection{}})
+    pcms::CreateConstrained(
+      pcms::CreateProjection(fine, space,
+                             {.integration = pcms::Intersection{}}),
+      {Moments{}})
       ->Apply(source, projected);
     CHECK(pcms::MomentError(source, projected) < 1e-13);
     CHECK(pcms::MomentError(source, projected, Moments{2}) < 1e-13);

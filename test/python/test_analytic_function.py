@@ -120,7 +120,7 @@ def test_rejects_unsupported_operator():
     f = pcms.create_analytic_function(lambda x: x[:, 0],
                                       space.get_coordinate_system())
     with pytest.raises(Exception, match="not supported"):
-        pcms.create_interpolator(pcms.gradient(f.get_space()), space)
+        pcms.create_interpolator(pcms.covariant_derivative(f.get_space()), space)
 
 
 def test_functions_of_one_space_share_its_interpolators():

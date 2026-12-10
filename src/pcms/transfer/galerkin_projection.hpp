@@ -8,7 +8,6 @@
 #include "pcms/transfer/forms.hpp"
 #include "pcms/transfer/interpolator.hpp"
 #include "pcms/transfer/linear_solver.hpp"
-#include "pcms/transfer/preserved_functionals.hpp"
 #include "pcms/transfer/projection.hpp"
 #include "pcms/transfer/transfer_operator.hpp"
 #include <memory>
@@ -17,6 +16,22 @@
 namespace pcms::transfer
 {
 
+namespace detail
+{
+
+/// @return the quadrature of `integration` on the target's geometry; Gauss
+///         order -1: the target's own rule if it has the degree of the
+///         product of the source and the target, else the Gauss rule of that
+///         degree
+[[nodiscard]] Quadrature MakeQuadrature(const Integration& integration,
+                                        const PointEvaluatorFactory& source,
+                                        const FunctionSpace& target);
+
+/// @return whether `a` and `b` give the same quadrature
+[[nodiscard]] bool SameRule(const Integration& a, const Integration& b);
+
+} // namespace detail
+
 // Galerkin L2 projection onto a function space V through quadratures:
 //   x = M^-1 B_VS u,   M = B(V) on the mass matrix's quadrature,
 // with B_VS the form of the source S on the right-hand side's quadrature.
@@ -24,8 +39,7 @@ namespace pcms::transfer
 //   x = C u + M^-1 E^T W (f - c),
 // with f the source and c = (C u) at the right-hand side's points, the
 // residual taken there before the one test transpose. A cross fit takes c
-// from the folds of the samples (CrossFitControlVariate). Preserved
-// functionals then correct x (PreservedFunctionals).
+// from the folds of the samples (CrossFitControlVariate).
 class GalerkinProjection : public TransferOperator<Real>
 {
 public:
@@ -38,10 +52,8 @@ public:
 
   /// Supported when the source's evaluators at the points (and the control
   /// variate) support the transpose:
-  /// P^T v = B_VS^T z + C^T (v' - B_VV z), z = M^-1 v', and with preserved
-  /// functionals v' = v - A mu and + L^T mu, mu = G^-T P^T v. `source` is data
-  /// on the target's layout, `target` a functional on the source space's
-  /// layout.
+  /// P^T v = B_VS^T z + C^T (v - B_VV z), z = M^-1 v. `source` is data on the
+  /// target's layout, `target` a functional on the source space's layout.
   [[nodiscard]] bool SupportsTranspose() const noexcept override;
 
 private:
@@ -61,11 +73,9 @@ private:
   std::shared_ptr<const TransferOperator<Real>> control_;
   std::optional<detail::BilinearForm> control_variate_;
   std::unique_ptr<detail::CrossFitControlVariate> cross_fit_;
-  std::unique_ptr<detail::PreservedFunctionals> preserved_;
   mutable Function<Real> functional_;
   mutable Function<Real> coefficients_;
   mutable Function<Real> correction_;
-  mutable Function<Real> adjusted_;
 };
 
 } // namespace pcms::transfer

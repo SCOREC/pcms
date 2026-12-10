@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <type_traits>
+#include <utility>
 
 namespace pcms::detail
 {
@@ -53,6 +54,11 @@ public:
       throw pcms_error("Copy: source and target function spaces have "
                        "different layouts");
     }
+    TransferProperties properties{.bounded = true};
+    if (source_space == target) {
+      properties.preserves.emplace_back(Moments{});
+    }
+    this->SetProperties(std::move(properties));
   }
 
 private:

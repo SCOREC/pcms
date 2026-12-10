@@ -141,7 +141,7 @@ bound = source_space.get_geometry().bind(pcms.CoordinateView(eval_coords))
 values = source_space.create_point_evaluator(bound)
 # for sources that evaluate derivatives
 gradient = source_space.create_point_evaluator(
-    bound, op=pcms.DifferentialOperator.Gradient)
+    bound, op=pcms.DifferentialOperator.CovariantDerivative)
 
 bound = source_space.get_geometry().bind(target_space)
 pcms.create_interpolator(source_space, target_space, bound).apply(source, target)

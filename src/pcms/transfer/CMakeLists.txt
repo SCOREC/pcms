@@ -1,4 +1,5 @@
 set(PCMS_FIELD_TRANSFER_HEADERS
+    ../../../include/pcms/transfer/constrained.hpp
     ../../../include/pcms/transfer/interpolator.hpp
     ../../../include/pcms/transfer/l2_inner_product.hpp
     cross_fit.hpp
@@ -18,6 +19,7 @@ set(PCMS_FIELD_TRANSFER_HEADERS
 
 
 set(PCMS_FIELD_TRANSFER_SOURCES
+    constrained.cpp
     cross_fit.cpp
     interpolator.cpp
     forms.cpp

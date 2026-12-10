@@ -97,7 +97,7 @@ pcms::detail::PointRows BuildGridRows(
 } // namespace detail
 
 /// @brief Point evaluation of order 0 (cell value) or order 1 (multilinear)
-///        fields on a uniform grid and of their gradients.
+///        fields on a uniform grid and of their partial derivatives.
 template <unsigned Dim>
 std::shared_ptr<const PointEvaluatorFactory> CreateLagrangeEvaluatorFactory(
   std::shared_ptr<const UniformGridGeometry<Dim>> geometry,
@@ -113,11 +113,12 @@ std::shared_ptr<const PointEvaluatorFactory> CreateLagrangeEvaluatorFactory(
     }
   }
   return std::make_shared<pcms::detail::RowsEvaluatorFactory<Bound>>(
-    std::move(geometry), layout, std::set{DifferentialOperator::Gradient},
+    std::move(geometry), layout,
+    std::set{DifferentialOperator::PartialDerivative},
     [grid = layout->GetGrid(), nodes = layout->NodesPerAxis(),
      order = layout->GetOrder()](const Bound& bound, DifferentialOperator op) {
       return detail::BuildGridRows<Dim>(
-        grid, nodes, order, op == DifferentialOperator::Gradient,
+        grid, nodes, order, op == DifferentialOperator::PartialDerivative,
         bound.CellIndices(), bound.Parametric(),
         bound.Policy().mode == OutOfBoundsMode::FILL
           ? bound.MissingPoints()

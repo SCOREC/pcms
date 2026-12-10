@@ -189,7 +189,8 @@ class PartialsEvaluator final : public pcms::PointEvaluator<Real>
 public:
   PartialsEvaluator(std::shared_ptr<const pcms::BoundPoints> bound,
                     std::shared_ptr<const pcms::FieldLayout> layout)
-    : PointEvaluator(std::move(bound), pcms::DifferentialOperator::Gradient,
+    : PointEvaluator(std::move(bound),
+                     pcms::DifferentialOperator::CovariantDerivative,
                      std::move(layout))
   {
   }
@@ -222,7 +223,7 @@ public:
   }
   bool Supports(pcms::DifferentialOperator op) const noexcept override
   {
-    return op == pcms::DifferentialOperator::Gradient;
+    return op == pcms::DifferentialOperator::CovariantDerivative;
   }
 
 protected:
@@ -261,7 +262,7 @@ TEST_CASE("Gradients in cylindrical coordinates are natural components; "
   const auto bound =
     pcms::test::Bind(*geometry, {2.0, 0.3, 1.0, 4.0, -1.0, 0.0});
   const auto evaluator = space->CreatePointEvaluator<Real>(
-    bound, pcms::DifferentialOperator::Gradient);
+    bound, pcms::DifferentialOperator::CovariantDerivative);
   auto basis = evaluator->OutputBasis(f.GetData().GetValueBasis());
   CHECK(basis.scaling == pcms::ComponentScaling::Natural);
   basis.scaling = pcms::ComponentScaling::Physical;

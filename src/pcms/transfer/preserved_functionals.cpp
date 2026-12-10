@@ -4,7 +4,9 @@
 #include "pcms/field/detail/field_ops.hpp"
 #include "pcms/utility/detail/coordinate_system.hpp"
 #include "pcms/geometry/detail/quadrature.hpp"
+#include "pcms/transfer/galerkin_projection.hpp"
 #include "pcms/transfer/interpolator.hpp"
+#include "pcms/transfer/linear_solver.hpp"
 #include "pcms/transfer/moments.hpp"
 #include "pcms/utility/arrays.hpp"
 #include "pcms/utility/assert.hpp"
@@ -14,6 +16,7 @@
 #include <cstdint>
 #include <span>
 #include <utility>
+#include <variant>
 
 namespace pcms::transfer::detail
 {
@@ -92,35 +95,65 @@ bool Regular(std::vector<Real> m, std::size_t n)
   return true;
 }
 
+// the rule of the source's integrals shared by `constraints`
+std::optional<Integration> SourceIntegration(
+  const std::vector<LinearConstraint>& constraints)
+{
+  const auto rule_of = [](const LinearConstraint& constraint) {
+    return std::visit(
+      [](const auto& c) -> const std::optional<Integration>& {
+        return c.source_integration;
+      },
+      constraint);
+  };
+  const auto& rule = rule_of(constraints.front());
+  for (const auto& constraint : constraints) {
+    const auto& other = rule_of(constraint);
+    if (other.has_value() != rule.has_value() ||
+        (rule && !SameRule(*rule, *other))) {
+      throw pcms_error("CreateConstrained: the constraints of one stage must "
+                       "have the same source_integration");
+    }
+  }
+  return rule;
+}
+
 // the form of the source's integrals: the rule on the target's geometry, or
 // the source space's own
 BilinearForm SourceForm(std::shared_ptr<const PointEvaluatorFactory> source,
                         const std::shared_ptr<const FunctionSpace>& target,
-                        std::optional<Quadrature> rule,
-                        OutOfBoundsPolicy policy)
+                        const std::optional<Integration>& integration)
 {
+  if (!target->HasQuadrature()) {
+    throw pcms_error("CreateConstrained: the target space has no quadrature");
+  }
+  std::optional<Quadrature> rule;
   auto test = target;
-  if (!rule) {
+  if (integration) {
+    rule = MakeQuadrature(*integration, *source, *target);
+  } else {
     auto space = std::dynamic_pointer_cast<const FunctionSpace>(source);
     if (space == nullptr || !space->HasQuadrature()) {
-      throw pcms_error("CreateProjection: preserved functionals need a "
-                       "source space with a quadrature, or a "
-                       "source_integration");
+      throw pcms_error("CreateConstrained: the constraints need a source "
+                       "space with a quadrature, or a source_integration");
     }
     test = std::move(space);
   }
   if (!pcms::detail::SameCoordinateSystem(test->GetCoordinateSystem(),
                                           target->GetCoordinateSystem())) {
-    throw pcms_error("CreateProjection: preserved functionals need a source "
-                     "in the target's coordinate system");
+    throw pcms_error("CreateConstrained: the constraints need a source in the "
+                     "target's coordinate system");
   }
-  return BilinearForm(
-    std::move(test), std::move(source),
-    FormOptions{.quadrature = std::move(rule), .policy = policy});
+  if (!integration && !SameDomain(source, target)) {
+    throw pcms_error("CreateConstrained: the source and the target cover "
+                     "different domains; give a source_integration");
+  }
+  return BilinearForm(std::move(test), std::move(source),
+                      FormOptions{.quadrature = std::move(rule)});
 }
 
-// w(p, k * components + c, c) = m(p, k)
-void PlaceMonomials(Values m, const Weights& w)
+// w(p, first + k * components + c, c) = m(p, k)
+void PlaceMonomials(Values m, const Weights& w, int64_t first)
 {
   const auto nc = static_cast<int64_t>(w.extent(2));
   Kokkos::parallel_for(
@@ -130,22 +163,20 @@ void PlaceMonomials(Values m, const Weights& w)
       {static_cast<int64_t>(m.extent(0)), static_cast<int64_t>(m.extent(1))}),
     KOKKOS_LAMBDA(const int64_t p, const int64_t k) {
       for (int64_t c = 0; c < nc; ++c) {
-        w(p, k * nc + c, c) = m(p, k);
+        w(p, first + k * nc + c, c) = m(p, k);
       }
     });
 }
 
-// w(p, j + c, c) = q(p, c) with `split`, else w(p, j, c) = q(p, c)
-void PlaceFunction(Values q, const Weights& w, int64_t j, bool split)
+// w(p, j, c) = q(p, c)
+void PlaceFunction(Values q, const Weights& w, int64_t j)
 {
   Kokkos::parallel_for(
     "pcms::PreservedFunctionals::PlaceFunction",
     Kokkos::MDRangePolicy<DeviceMemorySpace::execution_space, Kokkos::Rank<2>>(
       {0, 0},
       {static_cast<int64_t>(q.extent(0)), static_cast<int64_t>(q.extent(1))}),
-    KOKKOS_LAMBDA(const int64_t p, const int64_t c) {
-      w(p, split ? j + c : j, c) = q(p, c);
-    });
+    KOKKOS_LAMBDA(const int64_t p, const int64_t c) { w(p, j, c) = q(p, c); });
 }
 
 // sums[j] = sum over p of weight(p) f(p, c) w(p, j, c)
@@ -185,84 +216,97 @@ std::vector<Real> Dots(const std::vector<Function<Real>>& fields,
 } // namespace
 
 PreservedFunctionals::PreservedFunctionals(
-  const Preserve& preserve, std::shared_ptr<const PointEvaluatorFactory> source,
-  const std::shared_ptr<const FunctionSpace>& target,
-  std::optional<Quadrature> source_rule, const LinearSolver& solver,
-  OutOfBoundsPolicy policy)
+  const std::vector<LinearConstraint>& constraints,
+  std::shared_ptr<const PointEvaluatorFactory> source,
+  const std::shared_ptr<const FunctionSpace>& target)
   : source_form_(
-      SourceForm(std::move(source), target, std::move(source_rule), policy))
+      SourceForm(std::move(source), target, SourceIntegration(constraints)))
 {
   const BilinearForm target_form(target);
   const auto& system = target->GetCoordinateSystem();
   const int nc = target->GetLayout()->GetNumComponents();
-  // the functions whose values are the weights of the functionals, and how
-  // they map onto the functionals
-  std::optional<Function<Real>> monomials;
-  std::vector<Function<Real>> interpolated;
-  std::vector<std::pair<const Function<Real>*, int64_t>> functions;
-  bool split = false;
-  int64_t count = 0;
-  if (const auto* moments = std::get_if<Moments>(&preserve)) {
-    const int reproduced = target->ReproducedPolynomialDegree();
-    if (moments->degree < -1) {
-      throw pcms_error("CreateProjection: the degree of the moments must be "
-                       "-1 or more");
-    }
-    const int degree =
-      moments->degree >= 0 ? moments->degree : std::max(reproduced, 0);
-    const auto set = CreateMonomials(system->Dimension(), degree);
-    auto all = CentredMonomials(target_form, set);
-    const auto k = static_cast<int>(set.degrees.size());
-    monomials.emplace(
-      CreateAnalyticFunction<Real>(all, system, ValueBasis::Scalar(), k));
-    split = true;
-    count = static_cast<int64_t>(k) * nc;
-    // the monomials a nodal target space does not reproduce, interpolated in
-    // it
-    const auto space = CreateAnalyticSpace(system, ValueBasis::Scalar(), nc);
-    auto m = space->CreateFunction(all);
-    std::unique_ptr<TransferOperator<Real>> interpolate;
-    interpolated.reserve(static_cast<std::size_t>(k));
-    for (int i = 0; i < k; ++i) {
-      if (set.degrees[i] <= reproduced || !target->HasNodalDOFs()) {
-        continue;
+  const int reproduced = target->ReproducedPolynomialDegree();
+  const bool nodal = target->HasNodalDOFs();
+  // the monomials of each Moments with their first functional; the
+  // functionals whose weights are the values of P_j; the P_j to solve for
+  std::vector<std::pair<Function<Real>, int64_t>> monomials;
+  std::vector<int64_t> from_shapes;
+  std::vector<int64_t> unsolved;
+  for (const auto& constraint : constraints) {
+    const auto first = static_cast<int64_t>(shapes_.size());
+    if (const auto* moments = std::get_if<Moments>(&constraint)) {
+      if (moments->degree < -1) {
+        throw pcms_error("CreateConstrained: the degree of the moments must "
+                         "be -1 or more");
       }
-      if (interpolate == nullptr) {
-        interpolate = CreateInterpolator<Real>(space, target);
+      const int degree =
+        moments->degree >= 0 ? moments->degree : std::max(reproduced, 0);
+      const auto set = CreateMonomials(system->Dimension(), degree);
+      const auto all = CentredMonomials(target_form, set);
+      const auto k = static_cast<int>(set.degrees.size());
+      monomials.emplace_back(
+        CreateAnalyticFunction<Real>(all, system, ValueBasis::Scalar(), k),
+        first);
+      // on a nodal target, P_j is the monomial interpolated in it, which is
+      // also the functional for a degree it does not reproduce
+      const auto space = CreateAnalyticSpace(system, ValueBasis::Scalar(), nc);
+      auto m = space->CreateFunction(all);
+      std::unique_ptr<TransferOperator<Real>> interpolate;
+      for (int i = 0; i < k; ++i) {
+        for (int c = 0; c < nc; ++c) {
+          auto& p = shapes_.emplace_back(target->CreateFunction<Real>());
+          const auto j = static_cast<int64_t>(shapes_.size()) - 1;
+          if (!nodal) {
+            unsolved.push_back(j);
+            continue;
+          }
+          if (interpolate == nullptr) {
+            interpolate = CreateInterpolator<Real>(space, target);
+          }
+          auto& values = AnalyticFunctor<MonomialValues>(m);
+          values.monomial = i;
+          values.component = nc > 1 ? c : -1;
+          interpolate->Apply(m, p);
+          if (set.degrees[i] > reproduced) {
+            from_shapes.push_back(j);
+          }
+        }
       }
-      AnalyticFunctor<MonomialValues>(m).monomial = i;
-      auto& q = interpolated.emplace_back(target->CreateFunction<Real>());
-      interpolate->Apply(m, q);
-      functions.emplace_back(&q, static_cast<int64_t>(i) * nc);
-    }
-  } else {
-    for (const auto& q : std::get<PreservedFunctions>(preserve).functions) {
-      if (q == nullptr || &q->GetLayout() != target->GetLayout().get()) {
-        throw pcms_error("CreateProjection: the preserved functions must be "
-                         "functions of the target space");
+    } else {
+      for (const auto& q : std::get<PreservedFunctions>(constraint).functions) {
+        if (q == nullptr || &q->GetLayout() != target->GetLayout().get()) {
+          throw pcms_error("CreateConstrained: the preserved functions must "
+                           "be functions of the target space");
+        }
+        auto& p = shapes_.emplace_back(target->CreateFunction<Real>());
+        pcms::detail::Scale(Real(1), q->GetData(), p.GetData());
+        from_shapes.push_back(static_cast<int64_t>(shapes_.size()) - 1);
       }
-      functions.emplace_back(q.get(), count++);
     }
   }
+  const auto count = static_cast<int64_t>(shapes_.size());
   // w_j at the points of `form`
   const auto weights_at = [&](const BilinearForm& form) {
     Weights w("pcms_preserved_weights", form.GetQuadrature().weights.extent(0),
               count, nc);
-    if (monomials) {
-      const auto at_points = form.WithTrial(monomials->GetSpacePtr());
-      PlaceMonomials(at_points.EvaluateTrial(*monomials).GetValues(), w);
+    for (const auto& [m, first] : monomials) {
+      const auto at_points = form.WithTrial(m.GetSpacePtr());
+      PlaceMonomials(at_points.EvaluateTrial(m).GetValues(), w, first);
     }
-    if (!functions.empty()) {
+    if (!from_shapes.empty()) {
       const auto at_points = form.WithTrial(target);
-      for (const auto& [q, j] : functions) {
-        PlaceFunction(at_points.EvaluateTrial(*q).GetValues(), w, j, split);
+      for (const auto j : from_shapes) {
+        PlaceFunction(
+          at_points.EvaluateTrial(shapes_[static_cast<std::size_t>(j)])
+            .GetValues(),
+          w, j);
       }
     }
     return w;
   };
   weights_ = weights_at(source_form_);
 
-  // a_j = E^T W w_j on the target's own rule, P_j = M^-1 a_j, G = A^T P
+  // a_j = E^T W w_j on the target's own rule, G = A^T P
   const auto on_target = weights_at(target_form);
   Kokkos::View<Real**, DeviceMemorySpace> slice("pcms_preserved_slice",
                                                 on_target.extent(0), nc);
@@ -274,15 +318,22 @@ PreservedFunctionals::PreservedFunctionals(
       ValueView<const Real, DeviceMemorySpace>(a.GetData().GetValueBasis(),
                                                MakeConstRank2View(slice)),
       a);
-    solver.Solve(a, shapes_.emplace_back(target->CreateFunction<Real>()));
+  }
+  if (!unsolved.empty()) {
+    const auto solver = CreateLinearSolver(
+      target_form, MassMatrixType::Consistent, LinearSolveOptions{});
+    for (const auto j : unsolved) {
+      const auto i = static_cast<std::size_t>(j);
+      solver->Solve(functionals_[i], shapes_[i]);
+    }
   }
   for (const auto& a : functionals_) {
     const auto row = Dots(shapes_, a);
     gram_.insert(gram_.end(), row.begin(), row.end());
   }
   if (!Regular(gram_, functionals_.size())) {
-    throw pcms_error("CreateProjection: the preserved functionals are "
-                     "linearly dependent on the target space");
+    throw pcms_error("CreateConstrained: the constraints are linearly "
+                     "dependent on the target space");
   }
 }
 
@@ -293,8 +344,8 @@ void PreservedFunctionals::Correct(const Field<Real>& u, Field<Real>& x) const
   ValueBasis basis = evaluator.OutputBasis(u.GetData().GetValueBasis());
   basis.units = x.GetData().GetValueBasis().units;
   if (basis != x.GetData().GetValueBasis()) {
-    throw pcms_error("GalerkinProjection::Apply: preserved functionals need "
-                     "the source's values in the target's value basis");
+    throw pcms_error("CreateConstrained: Apply needs the source's values in "
+                     "the target's value basis");
   }
   auto f = Samples(weights_.extent(0), weights_.extent(2));
   evaluator.EvaluateInBasis(
@@ -382,6 +433,37 @@ void PreservedFunctionals::AddSourceTranspose(const std::vector<Real>& mu,
                                   ValueView<const Real, DeviceMemorySpace>(
                                     written, MakeConstRank2View(samples)),
                                   functional, Real(1));
+}
+
+bool SameDomain(const std::shared_ptr<const PointEvaluatorFactory>& source,
+                const std::shared_ptr<const FunctionSpace>& target)
+{
+  auto space = std::dynamic_pointer_cast<const FunctionSpace>(source);
+  if (space == nullptr || !space->HasQuadrature() ||
+      !pcms::detail::SameCoordinateSystem(space->GetCoordinateSystem(),
+                                          target->GetCoordinateSystem())) {
+    return false;
+  }
+  // a kind may have no rule of the degree its natural quadrature needs
+  try {
+    (void)space->GetQuadrature();
+  } catch (const pcms_error&) {
+    return false;
+  }
+  constexpr Real Tolerance = 1e-10;
+  const auto s = DomainMoments(BilinearForm(space));
+  const auto t = DomainMoments(BilinearForm(target));
+  const Real length =
+    std::pow(std::abs(t[0]), 1.0 / static_cast<Real>(t.size() - 1));
+  if (!(std::abs(s[0] - t[0]) <= Tolerance * std::abs(t[0]))) {
+    return false;
+  }
+  for (std::size_t d = 1; d < t.size(); ++d) {
+    if (!(std::abs(s[d] / s[0] - t[d] / t[0]) <= Tolerance * length)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 } // namespace pcms::transfer::detail

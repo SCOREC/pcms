@@ -22,6 +22,7 @@
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/field/analytic_function.hpp>
 #include <pcms/field/function_spaces.hpp>
+#include <pcms/transfer/constrained.hpp>
 #include <pcms/transfer/interpolator.hpp>
 #include <pcms/transfer/l2_inner_product.hpp>
 #include <pcms/transfer/projection.hpp>
@@ -137,13 +138,15 @@ int main(int argc, char** argv)
     }
 
     // Exact moments: a Monte Carlo projection, 4 samples per target cell,
-    // with the control variate and the moments of the target's order (the
-    // integrals of u, x u and y u) taken from the source's own quadrature.
+    // with the control variate, constrained to the moments of the target's
+    // order (the integrals of u, x u and y u) taken from the source's own
+    // quadrature.
     const auto wave_space = CreateAnalyticSpace(system);
     Interpolate(wave_space->CreateFunction("wave", Wave{}), source);
-    const auto projection =
+    const auto projection = CreateConstrained(
       CreateProjection(source_space, target_space,
-                       {.integration = MonteCarlo{.samples_per_cell = 4}});
+                       {.integration = MonteCarlo{.samples_per_cell = 4}}),
+      {Moments{}});
     projection->Apply(source, target);
     const Real moments = MomentError(source, target);
     const Real total = L2Integral(source_space).Apply(source);

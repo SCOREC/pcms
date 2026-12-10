@@ -437,6 +437,32 @@ bool IsCartesian(const CoordinateSystem& system) noexcept
   return dynamic_cast<const Cartesian*>(&system) != nullptr;
 }
 
+Kokkos::View<const Real****, DeviceMemorySpace> Christoffel(
+  const CoordinateSystem& system,
+  Rank2View<const Real, DeviceMemorySpace> points)
+{
+  if (IsCartesian(system) ||
+      dynamic_cast<const CylindricalRZ*>(&system) != nullptr) {
+    return {};
+  }
+  if (dynamic_cast<const CylindricalRThetaZ*>(&system) == nullptr) {
+    throw pcms_error("Christoffel: the connection of coordinate system '" +
+                     std::string(system.Kind()) + "' is not implemented");
+  }
+  const LO n = points.extent(0);
+  Kokkos::View<Real****, DeviceMemorySpace> gamma("christoffel", n, 3, 3, 3);
+  detail::ForEach(
+    "pcms::Christoffel", n, KOKKOS_LAMBDA(const LO p) {
+      const Real r = points(p, 0);
+      // a zero scale factor R counts as 1
+      const Real inverse = r > 0 ? 1 / r : Real(1);
+      gamma(p, 0, 1, 1) = -r;
+      gamma(p, 1, 0, 1) = inverse;
+      gamma(p, 1, 1, 0) = inverse;
+    });
+  return gamma;
+}
+
 std::shared_ptr<const CoordinateSystem> ResolveCoordinateSystem(
   std::shared_ptr<const CoordinateSystem> system, int dim)
 {

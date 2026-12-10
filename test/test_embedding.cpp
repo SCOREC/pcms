@@ -901,7 +901,8 @@ TEST_CASE("Embedded geometries refuse what they cannot do",
                       f.embedded, pcms::CreateLagrangeSpace(
                                     pcms::test::MakeUnitSquareGrid(4), 1, 1)),
                     ContainsSubstring("embedded geometry of the space"));
-  CHECK_FALSE(f.space->Supports(pcms::DifferentialOperator::Gradient));
+  CHECK_FALSE(
+    f.space->Supports(pcms::DifferentialOperator::CovariantDerivative));
   // Rebind locates new points
   const auto bound = pcms::test::Bind(*f.embedded, {Annulus::Rc + 0.75, 0.3});
   const auto again = f.embedded->Rebind(

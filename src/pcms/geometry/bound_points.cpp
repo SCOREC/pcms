@@ -261,6 +261,17 @@ const detail::MetricFactors& BoundPoints::Factors(std::size_t level) const
   return *metric.factors;
 }
 
+detail::BoundConnection detail::Connection(const BoundPoints& bound)
+{
+  const auto leaf = bound.levels_.size();
+  auto christoffel = detail::Christoffel(
+    bound.System(leaf), MakeConstRank2View(bound.LocatedPointValues()));
+  if (christoffel.extent(0) == 0) {
+    return {};
+  }
+  return {bound.Factors(leaf).scale, std::move(christoffel)};
+}
+
 BoundCoordinateSystem::MetricView BoundPoints::Metric() const
 {
   if (parameter_ == nullptr) {

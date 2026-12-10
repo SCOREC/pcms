@@ -245,12 +245,15 @@ def main(plot_path=None):
         report("mesh intersection (lumped mass)", lumped_target, target_mesh,
                target_coords, reference_values, source_integral)
 
-        # 3c. Monte Carlo (control-variate) conservative projection.
+        # 3c. Monte Carlo (control-variate) projection, constrained to the
+        #     moments of the source.
         mc_target = target_space.create_function()
-        monte_carlo = pcms.create_projection(
-            source_space,
-            target_space,
-            integration=pcms.MonteCarlo(64, seed=8675309))
+        monte_carlo = pcms.create_constrained(
+            pcms.create_projection(
+                source_space,
+                target_space,
+                integration=pcms.MonteCarlo(64, seed=8675309)),
+            [pcms.Moments()])
         monte_carlo.apply(source_field, mc_target)
         report("Monte Carlo (control variate, UniformRandom)", mc_target, target_mesh,
                target_coords, reference_values, source_integral)

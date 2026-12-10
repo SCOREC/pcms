@@ -22,7 +22,7 @@
 #include "pcms/field/field_layout.hpp"
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/function_spaces.hpp"
-#include "pcms/field/gradient_source.hpp"
+#include "pcms/field/derivative_source.hpp"
 #include "pcms/field/point_evaluator_factory.hpp"
 #include "pcms/field/query_points.hpp"
 #include "pcms/field/value_view.hpp"
@@ -83,8 +83,8 @@ void BindEvaluatorFactoryMethods(py::class_<Handle>& cls)
       py::arg("bound"), py::arg("op") = DifferentialOperator::Value,
       "Create an evaluator at the points of `bound` (a result of bind() on "
       "this source's geometry) that applies `op`: the values for "
-      "DifferentialOperator.Value, the gradient for "
-      "DifferentialOperator.Gradient")
+      "DifferentialOperator.Value, the covariant derivative for "
+      "DifferentialOperator.CovariantDerivative")
     .def(
       "supports",
       [](const Handle& self, DifferentialOperator op) {
@@ -404,10 +404,14 @@ void bind_create_field_module(py::module& m)
   py::enum_<DifferentialOperator>(m, "DifferentialOperator",
                                   "The quantity a point evaluator computes")
     .value("Value", DifferentialOperator::Value)
-    .value("Gradient", DifferentialOperator::Gradient)
+    .value("CovariantDerivative", DifferentialOperator::CovariantDerivative)
+    .value("SecondCovariantDerivative",
+           DifferentialOperator::SecondCovariantDerivative)
+    .value("PartialDerivative", DifferentialOperator::PartialDerivative)
+    .value("SecondPartialDerivative",
+           DifferentialOperator::SecondPartialDerivative)
     .value("Divergence", DifferentialOperator::Divergence)
-    .value("Curl", DifferentialOperator::Curl)
-    .value("Hessian", DifferentialOperator::Hessian);
+    .value("Curl", DifferentialOperator::Curl);
 
   auto factory = ImmutableClass<PointEvaluatorFactory>(
     m, "PointEvaluatorFactory",
@@ -541,12 +545,14 @@ void bind_create_field_module(py::module& m)
     "evaluation)");
 
   m.def(
-    "gradient",
+    "covariant_derivative",
     [](const Immutable<PointEvaluatorFactory>& source) {
-      return Immutable<PointEvaluatorFactory>{pcms::Gradient(source.ptr)};
+      return Immutable<PointEvaluatorFactory>{
+        pcms::CovariantDerivative(source.ptr)};
     },
     py::arg("source"),
-    "A source whose evaluators write the gradient of the field they are given; "
+    "A source whose evaluators write the covariant derivative of the field "
+    "they are given; "
     "it accepts the BoundPoints of `source`'s geometry");
 
   m.def(

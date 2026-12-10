@@ -36,6 +36,15 @@ namespace pcms::detail
 ///         included)
 [[nodiscard]] bool IsCartesian(const CoordinateSystem& system) noexcept;
 
+/// @brief The Christoffel symbols of the second kind of `system` at points.
+/// @param points [points][dimension] coordinates in `system`
+/// @return Gamma(p, k, i, j) = Gamma^k_ij, or an empty view if they are zero
+///         everywhere
+/// @throws pcms_error unless `system` is Cartesian or cylindrical
+[[nodiscard]] Kokkos::View<const Real****, DeviceMemorySpace> Christoffel(
+  const CoordinateSystem& system,
+  Rank2View<const Real, DeviceMemorySpace> points);
+
 [[nodiscard]] std::shared_ptr<const CoordinateSystem> ResolveCoordinateSystem(
   std::shared_ptr<const CoordinateSystem> system, int dim);
 

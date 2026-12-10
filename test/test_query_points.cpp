@@ -105,8 +105,9 @@ TEST_CASE("QueryPoints evaluates at the points of the last Locate")
   REQUIRE_THROWS_WITH(EvaluateToHost(query, g, basis),
                       ContainsSubstring("another geometry"));
   REQUIRE_THROWS_WITH(
-    EvaluateToHost(query, f, basis, 2, DifferentialOperator::Gradient),
-    ContainsSubstring("Gradient is not supported"));
+    EvaluateToHost(query, f, basis, 2,
+                   DifferentialOperator::CovariantDerivative),
+    ContainsSubstring("CovariantDerivative is not supported"));
 }
 
 TEST_CASE("QueryPoints and the one-shot evaluation apply the operator")
@@ -127,20 +128,20 @@ TEST_CASE("QueryPoints and the one-shot evaluation apply the operator")
   auto coords =
     pcms::test::CreateDeviceCoordinateView(pts, space->GetCoordinateSystem());
   const auto bound = space->GetGeometry()->Bind(coords.coordinate_view);
-  const auto gradient =
-    space->CreatePointEvaluator<Real>(bound, DifferentialOperator::Gradient);
+  const auto gradient = space->CreatePointEvaluator<Real>(
+    bound, DifferentialOperator::CovariantDerivative);
   const ValueBasis basis = gradient->OutputBasis(f.GetData().GetValueBasis());
   const auto expected = pcms::test::EvaluateToHost(*gradient, f, basis, 2);
 
   pcms::QueryPoints query(space->GetGeometry());
   query.Locate(coords.coordinate_view);
-  const auto through_query =
-    EvaluateToHost(query, f, basis, 2, DifferentialOperator::Gradient);
+  const auto through_query = EvaluateToHost(
+    query, f, basis, 2, DifferentialOperator::CovariantDerivative);
   Kokkos::View<Real**, DeviceMemorySpace> out("out", pts.size() / 2, 2);
   pcms::Evaluate(
     f, coords.coordinate_view,
     pcms::ValueView<Real, DeviceMemorySpace>(basis, pcms::MakeRank2View(out)),
-    DifferentialOperator::Gradient);
+    DifferentialOperator::CovariantDerivative);
   const auto one_shot =
     Kokkos::create_mirror_view_and_copy(HostMemorySpace(), out);
   for (size_t i = 0; i < pts.size() / 2; ++i) {

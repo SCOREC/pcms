@@ -171,7 +171,8 @@ class TestUniformGrid1D:
             bound = geometry.bind(pcms.CoordinateView(pts))
             ops = [(pcms.DifferentialOperator.Value, func)]
             if dfunc is not None:
-                ops.append((pcms.DifferentialOperator.Gradient, dfunc))
+                ops.append((pcms.DifferentialOperator.CovariantDerivative, dfunc))
+                ops.append((pcms.DifferentialOperator.PartialDerivative, dfunc))
             for op, expected in ops:
                 evaluator = space.create_point_evaluator(bound, op)
                 results = np.zeros((len(pts), 1))

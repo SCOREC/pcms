@@ -20,6 +20,7 @@
 #include "pcms/field/field.hpp"
 #include "pcms/field/field_data.hpp"
 #include "pcms/field/field_layout.hpp"
+#include "pcms/field/field_ops.hpp"
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/function_spaces.hpp"
 #include "pcms/field/derivative_source.hpp"
@@ -313,6 +314,17 @@ void bind_create_field_module(py::module& m)
     .def("get_space", [](const Function<Real>& self) {
       return Immutable<FunctionSpace>{self.GetSpacePtr()};
     });
+
+  m.def(
+    "min", [](const Field<Real>& x) { return Min(x); }, py::arg("field"),
+    "The smallest coefficient of the field over the coefficients every rank "
+    "owns, all components together; collective over the field's ranks");
+  m.def(
+    "max", [](const Field<Real>& x) { return Max(x); }, py::arg("field"),
+    "The largest coefficient of the field, as min");
+  m.def(
+    "min_max", [](const Field<Real>& x) { return MinMax(x); }, py::arg("field"),
+    "(min(field), max(field)), with one reduction");
 
   ImmutableClass<Geometry>(
     m, "Geometry",

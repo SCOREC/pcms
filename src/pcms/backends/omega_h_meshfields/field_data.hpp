@@ -207,6 +207,11 @@ protected:
     return pcms::detail::MinValues(owned_data_);
   }
 
+  [[nodiscard]] T MaxLocal() const override
+  {
+    return pcms::detail::MaxValues(owned_data_);
+  }
+
   [[nodiscard]] T MaxNormLocal() const override
   {
     return pcms::detail::MaxNormValues(owned_data_);

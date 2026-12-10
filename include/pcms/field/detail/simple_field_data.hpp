@@ -79,6 +79,8 @@ protected:
 
   [[nodiscard]] T MinLocal() const override { return MinValues(device_data_); }
 
+  [[nodiscard]] T MaxLocal() const override { return MaxValues(device_data_); }
+
   [[nodiscard]] T MaxNormLocal() const override
   {
     return MaxNormValues(device_data_);

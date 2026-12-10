@@ -75,6 +75,11 @@ Real PointCloud::MinLocal() const
   return pcms::detail::MinValues(device_data_);
 }
 
+Real PointCloud::MaxLocal() const
+{
+  return pcms::detail::MaxValues(device_data_);
+}
+
 Real PointCloud::MaxNormLocal() const
 {
   return pcms::detail::MaxNormValues(device_data_);

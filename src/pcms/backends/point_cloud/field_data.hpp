@@ -33,6 +33,7 @@ protected:
   void Div(const FieldData<Real>& x, const FieldData<Real>& y) override;
   [[nodiscard]] Real DotProdLocal(const FieldData<Real>& x) const override;
   [[nodiscard]] Real MinLocal() const override;
+  [[nodiscard]] Real MaxLocal() const override;
   [[nodiscard]] Real MaxNormLocal() const override;
 
 private:

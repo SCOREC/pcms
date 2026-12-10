@@ -1,26 +1,8 @@
 // vector-fields: vectors and covectors across Cartesian and cylindrical
 // coordinates.
 //
-// The components of a vector depend on the basis they are written in, and
-// PCMS keeps that basis with the values: a ValueBasis names the coordinate
-// system, the variance (a vector, or a covector such as a gradient) and the
-// scaling of the basis vectors:
-//
-//   - natural: the coordinate basis, d x / d q^i for a vector and grad q^i
-//     for a covector, whose lengths vary (|d x / d theta| = R);
-//   - physical: the same directions scaled to unit length (e_R, e_theta, e_Z).
-//
-// The field here is the gradient of the toroidal angle, grad theta = e_theta
-// / R, the shape of a vacuum toroidal magnetic field. In (R, theta, Z) it is
-//
-//   physical vector (0, 1/R, 0)     natural vector   (0, 1/R^2, 0)
-//   physical covector (0, 1/R, 0)   natural covector (0, 1, 0)
-//
-// and in Cartesian coordinates (-y, x, 0) / R^2 as a vector or a covector.
-// The program transfers each cylindrical form to a Cartesian grid, where all
-// four agree, then transfers the Cartesian grid fields back to a cylindrical
-// grid in two of the forms. main.py next to this file is the same program in
-// Python.
+// README.md explains the program and its output; main.py next to this file
+// is the same program in Python.
 
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/field/analytic_function.hpp>
@@ -38,6 +20,7 @@
 #include <cstdlib>
 #include <exception>
 #include <memory>
+#include <string>
 
 namespace
 {
@@ -48,11 +31,32 @@ using pcms::Real;
 using pcms::ValueBasis;
 
 // Each cylindrical form, converted at the Cartesian DOF holders, gives the
-// same values as the Cartesian closed form to round-off.
+// same values as the Cartesian closed form to round-off; below RoundOff a
+// value prints as such.
 constexpr Real SameFieldTolerance = 1e-12;
+constexpr Real RoundOff = 1e-13;
 // Back on the cylindrical grid, the error is that of linear interpolation of
 // (-y, x, 0) / R^2 on the Cartesian grid, a few 1e-3.
 constexpr Real TransferTolerance = 1e-2;
+
+// Prints "FAILED: <what>" to stderr unless `passed`; returns `passed`.
+bool Check(bool passed, const std::string& what)
+{
+  if (!passed) {
+    std::fprintf(stderr, "FAILED: %s\n", what.c_str());
+  }
+  return passed;
+}
+
+std::string Format(Real value)
+{
+  if (value < RoundOff) {
+    return "< 1e-13";
+  }
+  char text[16];
+  std::snprintf(text, sizeof(text), "%.2e", value);
+  return text;
+}
 
 /// Transfers the function of `fn`, which writes components in `basis` of
 /// cylindrical coordinates, to a new function of the Cartesian
@@ -157,11 +161,14 @@ bool Run()
     pcms::L2NormDifference(from_natural_covector, covector_reference)};
   const char* names[] = {"physical vector", "natural vector",
                          "physical covector", "natural covector"};
+  std::printf("%-21s %10s\n", "cylindrical form", "difference");
+  // Every check runs: `Check(...) && ok`, not `ok && Check(...)`.
   bool ok = true;
-  std::printf("cylindrical form     difference from (-y, x, 0) / R^2\n");
   for (int i = 0; i < 4; ++i) {
-    std::printf("  %-17s  %.2e\n", names[i], differences[i]);
-    ok = ok && differences[i] < SameFieldTolerance;
+    std::printf("%-21s %10s\n", names[i], Format(differences[i]).c_str());
+    ok = Check(differences[i] < SameFieldTolerance,
+               std::string(names[i]) + ": the difference") &&
+         ok;
   }
 
   // ## Cartesian to cylindrical
@@ -189,11 +196,16 @@ bool Run()
   const Real physical_error = pcms::L2NormDifference(physical_back, physical);
   const Real natural_error =
     pcms::L2NormDifference(natural_back, natural_covector);
-  std::printf("back in (R, theta, Z)  L2 error\n");
-  std::printf("  physical vector    %.2e\n", physical_error);
-  std::printf("  natural covector   %.2e\n", natural_error);
-  return ok && physical_error < TransferTolerance &&
-         natural_error < TransferTolerance;
+  std::printf("\n%-21s %10s\n", "back in (R, theta, Z)", "L2 error");
+  std::printf("%-21s %10.2e\n", "physical vector", physical_error);
+  std::printf("%-21s %10.2e\n", "natural covector", natural_error);
+  ok = Check(physical_error < TransferTolerance,
+             "physical vector back: the L2 error") &&
+       ok;
+  ok = Check(natural_error < TransferTolerance,
+             "natural covector back: the L2 error") &&
+       ok;
+  return ok;
 }
 
 } // namespace
@@ -202,13 +214,9 @@ int main(int argc, char** argv)
 {
   const pcms::ScopeGuard guard(argc, argv);
   try {
-    if (!Run()) {
-      std::fprintf(stderr, "FAILED: error above tolerance\n");
-      return EXIT_FAILURE;
-    }
+    return Run() ? EXIT_SUCCESS : EXIT_FAILURE;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "error: %s\n", e.what());
     return EXIT_FAILURE;
   }
-  return EXIT_SUCCESS;
 }

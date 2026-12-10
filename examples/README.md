@@ -47,6 +47,19 @@ Python it is skipped by the test. mesh-fields and compare run as tests on 1
 and on 4 ranks; `pytest` runs their Python twins on one rank, and
 `mpiexec -n 4 python3 main.py` on four.
 
-`python-api-example` and `external-usage-example` are older examples, to be
-replaced by the transfer track; transfer/compare replaces
-`python-api-example/example_conservative_transfer.py`.
+## Using PCMS from your project
+
+This directory is a CMake project that uses an installed PCMS, as yours
+would: [CMakeLists.txt](CMakeLists.txt) finds the package and each example
+links its target.
+
+```cmake
+find_package(pcms REQUIRED)
+add_executable(my_code main.cpp)
+target_link_libraries(my_code PRIVATE pcms::pcms)
+```
+
+Link `Omega_h::omega_h` too when your code calls Omega_h itself, as the
+examples on Omega_h meshes do to build their meshes. Configure with
+`-Dpcms_DIR=<prefix>/lib/cmake/pcms`, and with the prefixes of PCMS's
+dependencies in `CMAKE_PREFIX_PATH`.

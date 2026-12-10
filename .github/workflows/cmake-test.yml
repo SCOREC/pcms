@@ -393,31 +393,6 @@ jobs:
       with:
         path: docs/_build/html
 
-    # Build examples/external-usage-example against the install tree only
-    # (installed headers, exported targets). The package config no longer
-    # bakes in dependency paths, so they come from CMAKE_PREFIX_PATH.
-    - name: Test PCMS Installation
-      if: matrix.preset == 'full-static'
-      run: |
-        ls ${{ runner.temp }}/build-pcms/install/lib/cmake/pcms
-        echo "-------- PCMS CONFIG -------------"
-        cat ${{ runner.temp }}/build-pcms/install/lib/cmake/pcms/pcms-config.cmake
-        echo "-------- PCMS TARGETS -------------"
-        cat ${{ runner.temp }}/build-pcms/install/lib/cmake/pcms/pcms-targets.cmake
-        echo "-------- PCMS TRANSFER TARGETS -------------"
-        cat ${{ runner.temp }}/build-pcms/install/lib/cmake/pcms/pcms_transfer-targets.cmake
-        export VERBOSE=1
-        cmake \
-          -B ${{github.workspace}}/examples/external-usage-example/build \
-          -S ${{github.workspace}}/examples/external-usage-example/ \
-          -Dpcms_DIR=${{ runner.temp }}/build-pcms/install/lib/cmake/pcms \
-          -DCMAKE_PREFIX_PATH="${{ runner.temp }}/build-kokkos/install;${{ runner.temp }}/build-kokkos-kernels/install;${{ runner.temp }}/build-omega_h/install;${{ runner.temp }}/build-redev/install;${{ runner.temp }}/build-ADIOS2/install;${{ runner.temp }}/build-perfstubs/install;${{ runner.temp }}/build-meshFields/install" \
-          -DCMAKE_CXX_COMPILER=`which mpicxx` \
-          -DPCMS_PETSC_LINK_STATIC=ON -DPETSC_DIR=${{ runner.temp }}/petsc -DPETSC_ARCH=ubuntu-kokkos \
-          --debug-output
-        cmake --build ${{github.workspace}}/examples/external-usage-example/build
-        mpirun --oversubscribe -np 1 ${{github.workspace}}/examples/external-usage-example/build/pcms_test
-
     # packages/bout and its examples against the install tree
     - name: Build packages/bout
       if: matrix.preset == 'full-static'

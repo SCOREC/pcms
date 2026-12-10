@@ -5,7 +5,7 @@
 #   cmake --build build-examples && ctest --test-dir build-examples
 #
 # Every example is a test. Those that need a capability PCMS was built
-# without are skipped. external-usage-example is a separate project.
+# without are skipped.
 cmake_minimum_required(VERSION 3.23)
 project(pcms_examples LANGUAGES CXX)
 

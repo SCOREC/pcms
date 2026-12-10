@@ -99,7 +99,7 @@ def test_interpolator_outlives_its_spaces(world):
     _assert_linear(out)
 
 
-@pytest.mark.skipif(not hasattr(pcms, "create_conservative_projection"),
+@pytest.mark.skipif(not hasattr(pcms, "create_intersection_quadrature"),
                     reason="needs OMEGA_H")
 def test_conservative_projection_outlives_its_spaces(world):
     source_mesh = _mesh(world, 6)
@@ -109,15 +109,16 @@ def test_conservative_projection_outlives_its_spaces(world):
     target = _p1(target_mesh, backend=pcms.LagrangeBackend.OmegaH)
     f = _linear_function(source)
     out = target.create_function()
-    op = pcms.create_conservative_projection(source, target)
+    op = pcms.create_projection(source, target,
+                                integration=pcms.Intersection())
     del source_mesh, target_mesh, source, target
     gc.collect()
     op.apply(f, out)
     _assert_linear(out, atol=1e-10)
 
 
-@pytest.mark.skipif(not hasattr(pcms, "create_control_variate_projection"),
-                    reason="needs PETSc and MeshFields")
+@pytest.mark.skipif(not hasattr(pcms, "create_intersection_quadrature"),
+                    reason="needs OMEGA_H")
 def test_control_variate_projection_outlives_its_inputs(world):
     source_mesh = _mesh(world, 6)
     target_mesh = _mesh(world, 5)
@@ -126,7 +127,8 @@ def test_control_variate_projection_outlives_its_inputs(world):
     target = _p1(target_mesh, backend=pcms.LagrangeBackend.OmegaH)
     f = _linear_function(source)
     out = target.create_function()
-    op = pcms.create_control_variate_projection(source, target, 4)
+    op = pcms.create_projection(source, target,
+                                integration=pcms.MonteCarlo(4))
     del source_mesh, target_mesh, source, target
     gc.collect()
     op.apply(f, out)

@@ -3,7 +3,10 @@
 
 #include "pcms/field/field.hpp"
 #include "pcms/field/field_metadata.hpp"
+#include "pcms/field/function_space.hpp"
+#include "pcms/field/point_evaluator_factory.hpp"
 #include "pcms/utility/assert.hpp"
+#include <memory>
 
 namespace pcms
 {
@@ -36,6 +39,20 @@ public:
     ApplyImpl(source, target);
   }
 
+  /// @return the source the operator transfers from
+  [[nodiscard]] const std::shared_ptr<const PointEvaluatorFactory>& GetSource()
+    const noexcept
+  {
+    return source_;
+  }
+
+  /// @return the space the operator transfers into
+  [[nodiscard]] const std::shared_ptr<const FunctionSpace>& GetTargetSpace()
+    const noexcept
+  {
+    return target_space_;
+  }
+
   /// @return whether ApplyTranspose is implemented
   [[nodiscard]] virtual bool SupportsTranspose() const noexcept
   {
@@ -54,6 +71,13 @@ public:
   }
 
   virtual ~TransferOperator() noexcept = default;
+
+protected:
+  TransferOperator(std::shared_ptr<const PointEvaluatorFactory> source,
+                   std::shared_ptr<const FunctionSpace> target_space)
+    : source_(std::move(source)), target_space_(std::move(target_space))
+  {
+  }
 
 private:
   template <typename U>
@@ -81,6 +105,9 @@ private:
     throw pcms_error("TransferOperator::ApplyTranspose: not supported by this "
                      "operator");
   }
+
+  std::shared_ptr<const PointEvaluatorFactory> source_;
+  std::shared_ptr<const FunctionSpace> target_space_;
 };
 
 template <typename T>

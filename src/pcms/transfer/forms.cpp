@@ -50,12 +50,14 @@ Real WeightedDot(const Kokkos::View<const Real*, DeviceMemorySpace>& weights,
 // the points of `quadrature` bound on `geometry`: its own points, else a bind
 // of them that starts from the cells the quadrature names
 std::shared_ptr<const BoundPoints> PointsOn(const Quadrature& quadrature,
-                                            const Geometry& geometry)
+                                            const Geometry& geometry,
+                                            OutOfBoundsPolicy policy)
 {
   if (quadrature.points->GetGeometry().get() == &geometry) {
     return quadrature.points;
   }
-  return geometry.Bind(quadrature.points->LocatedPoints(), quadrature.other);
+  return geometry.Bind(quadrature.points->LocatedPoints(), quadrature.other,
+                       policy);
 }
 
 // a view shaped [rows][columns], reallocated only when its shape changes
@@ -85,7 +87,7 @@ BilinearForm::BilinearForm(std::shared_ptr<const Test> test,
   }
   if (trial_ != test_->space) {
     trial_evaluator_ = trial_->CreatePointEvaluator<Real>(
-      PointsOn(test_->quadrature, *trial_->GetGeometry()));
+      PointsOn(test_->quadrature, *trial_->GetGeometry(), options_.policy));
   }
 }
 
@@ -218,6 +220,63 @@ void BilinearForm::Apply(const Field<Real>& u, Field<Real>& functional) const
                         evaluator.NumOutputComponents(u));
   evaluator.EvaluateInBasis(
     u, ValueView<Real, DeviceMemorySpace>(basis, MakeRank2View(values)));
+  Assemble(
+    ValueView<const Real, DeviceMemorySpace>(basis, MakeConstRank2View(values)),
+    functional);
+}
+
+void BilinearForm::ApplyDifference(const Field<Real>& u,
+                                   const BilinearForm& other,
+                                   const Field<Real>& g,
+                                   Field<Real>& functional) const
+{
+  const auto& evaluator = TrialEvaluator();
+  const auto& other_evaluator = other.TrialEvaluator();
+  ValueBasis basis =
+    DualBasis(evaluator.OutputBasis(u.GetData().GetValueBasis()));
+  basis.units = functional.GetData().GetValueBasis().units;
+  const auto n = evaluator.NumPoints();
+  const auto nc = evaluator.NumOutputComponents(u);
+  if (other_evaluator.NumPoints() != n ||
+      other_evaluator.NumOutputComponents(g) != nc) {
+    throw pcms_error("BilinearForm::ApplyDifference: the forms' points or "
+                     "components differ");
+  }
+  auto& subtrahend = Shaped(g_values_, n, nc);
+  other_evaluator.EvaluateInBasis(
+    g, ValueView<Real, DeviceMemorySpace>(basis, MakeRank2View(subtrahend)));
+  ApplyDifference(u,
+                  ValueView<const Real, DeviceMemorySpace>(
+                    basis, MakeConstRank2View(subtrahend)),
+                  functional);
+}
+
+void BilinearForm::ApplyDifference(const Field<Real>& u,
+                                   ValueView<const Real, DeviceMemorySpace> c,
+                                   Field<Real>& functional) const
+{
+  const auto& evaluator = TrialEvaluator();
+  ValueBasis basis =
+    DualBasis(evaluator.OutputBasis(u.GetData().GetValueBasis()));
+  basis.units = functional.GetData().GetValueBasis().units;
+  const auto n = evaluator.NumPoints();
+  const auto nc = evaluator.NumOutputComponents(u);
+  if (c.extent(0) != static_cast<std::size_t>(n) ||
+      c.extent(1) != static_cast<std::size_t>(nc)) {
+    throw pcms_error("BilinearForm::ApplyDifference: the subtrahend is not of "
+                     "the points and components of the trial");
+  }
+  auto& values = Shaped(trial_values_, n, nc);
+  evaluator.EvaluateInBasis(
+    u, ValueView<Real, DeviceMemorySpace>(basis, MakeRank2View(values)));
+  const auto subtrahend = c.GetValues();
+  Kokkos::parallel_for(
+    "pcms::transfer::BilinearForm::ApplyDifference",
+    Kokkos::MDRangePolicy<DeviceMemorySpace::execution_space, Kokkos::Rank<2>>(
+      {0, 0}, {static_cast<int64_t>(n), static_cast<int64_t>(nc)}),
+    KOKKOS_LAMBDA(const int64_t i, const int64_t k) {
+      values(i, k) -= subtrahend(i, k);
+    });
   Assemble(
     ValueView<const Real, DeviceMemorySpace>(basis, MakeConstRank2View(values)),
     functional);

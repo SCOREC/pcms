@@ -38,8 +38,8 @@ TEST_CASE("OmegaHConservativeProjection (3D tets) reproduces constant and "
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
 
-  auto projection =
-    pcms::CreateConservativeProjection(source_space, target_space);
+  auto projection = pcms::CreateProjection(
+    source_space, target_space, {.integration = pcms::Intersection{}});
 
   SECTION("constant field is preserved and conserved")
   {
@@ -94,11 +94,13 @@ TEST_CASE("OmegaHConservativeProjection (3D tets) refuses spaces in "
   auto cartesian_target = pcms::test::MakeP1Space(target_mesh);
 
   REQUIRE_THROWS_WITH(
-    pcms::CreateConservativeProjection(source_space, cartesian_target),
-    Catch::Matchers::ContainsSubstring("source space must use the Cartesian"));
+    pcms::CreateProjection(source_space, cartesian_target,
+                           {.integration = pcms::Intersection{}}),
+    Catch::Matchers::ContainsSubstring("Cartesian"));
   REQUIRE_THROWS_WITH(
-    pcms::CreateConservativeProjection(cartesian_source, target_space),
-    Catch::Matchers::ContainsSubstring("target space must use the Cartesian"));
+    pcms::CreateProjection(cartesian_source, target_space,
+                           {.integration = pcms::Intersection{}}),
+    Catch::Matchers::ContainsSubstring("Cartesian"));
 }
 
 TEST_CASE("OmegaHConservativeProjection (3D tets) conserves the integral for a "
@@ -116,8 +118,8 @@ TEST_CASE("OmegaHConservativeProjection (3D tets) conserves the integral for a "
   auto source = source_space->CreateFunction<pcms::Real>();
   auto target = target_space->CreateFunction<pcms::Real>();
 
-  auto projection =
-    pcms::CreateConservativeProjection(source_space, target_space);
+  auto projection = pcms::CreateProjection(
+    source_space, target_space, {.integration = pcms::Intersection{}});
 
   const auto linear = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
   {
@@ -193,7 +195,7 @@ TEST_CASE("Interpolation transfer (3D tets) reproduces a linear field",
 // onto the target space as a control variate, so a field already representable
 // in the target P1 space (an affine function) is reproduced exactly and its
 // integral conserved, even with very few stochastic samples.
-TEST_CASE("CreateControlVariateProjection (3D tets) is exact for target-space "
+TEST_CASE("A control-variate projection (3D tets) is exact for target-space "
           "fields",
           "[transfer][monte_carlo][3d]")
 {
@@ -214,8 +216,8 @@ TEST_CASE("CreateControlVariateProjection (3D tets) is exact for target-space "
   };
   pcms::Interpolate(linear, source);
 
-  auto projection = pcms::CreateControlVariateProjection(
-    source_space, target_space, {.samples_per_element = 8, .seed = 12345});
+  auto projection = pcms::CreateProjection(
+    source_space, target_space, {.integration = pcms::MonteCarlo{8, 12345}});
   projection->Apply(source, target);
 
   REQUIRE(pcms::L2NormDifference(target, linear) < 1e-8);

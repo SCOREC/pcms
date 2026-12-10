@@ -27,7 +27,7 @@
 #include <map>
 #include <random>
 #include <vector>
-#include <pcms/transfer/detail/projection.hpp>
+#include <pcms/transfer/projection.hpp>
 
 namespace
 {
@@ -356,11 +356,10 @@ TEST_CASE("CreateProjection with a reference-rule quadrature reproduces fields "
     return 2.0;
   };
   pcms::Interpolate(two, source);
-  pcms::detail::ProjectionOptions options;
-  options.quadrature =
+  pcms::ProjectionOptions options;
+  options.integration =
     pcms::CreateGaussQuadrature(target_space->GetGeometry(), 2);
-  auto projection =
-    pcms::detail::CreateProjection(source_space, target_space, options);
+  auto projection = pcms::CreateProjection(source_space, target_space, options);
   projection->Apply(source, target);
   // a constant is in both spaces: the projection is the constant
   CHECK(pcms::L2NormDifference(target, two) < 1e-10);
@@ -395,8 +394,13 @@ TEST_CASE("CreateProjection projects several components at once",
     v(1) = 2 * x(0) - x(1) + 0.5;
   };
   pcms::Interpolate(linear, source);
-  auto projection = pcms::detail::CreateProjection(
-    source_space, target_space, {.control_variate = control_variate});
+  pcms::ProjectionOptions projection_options;
+  if (control_variate) {
+    projection_options.control_variate =
+      pcms::CreateInterpolator<pcms::Real>(source_space, target_space);
+  }
+  auto projection =
+    pcms::CreateProjection(source_space, target_space, projection_options);
   projection->Apply(source, target);
   CHECK(pcms::L2NormDifference(target, linear) < 1e-10);
 }
@@ -438,9 +442,9 @@ TEST_CASE("CreateProjection from a mapped space writes the target's "
   auto source = source_space->CreateFunction<pcms::Real>("v", vector);
   pcms::Interpolate(radial_cylindrical, source);
   auto target = target_space->CreateFunction<pcms::Real>("v", vector);
-  pcms::detail::ProjectionOptions options;
-  options.solve.relative_tolerance = 1e-13;
-  const auto projection = pcms::detail::CreateProjection(
+  pcms::ProjectionOptions options;
+  options.mass.solve.relative_tolerance = 1e-13;
+  const auto projection = pcms::CreateProjection(
     pcms::CreateMappedSpace(source_space, pcms::CreateCartesianToCylindrical()),
     target_space, options);
   projection->Apply(source, target);
@@ -474,8 +478,8 @@ SolveComparison CompareSolvers(
   const CgSolver matrix_free(form, 1e-12, 0);
   const auto assembled = CreateLinearSolver(
     form, pcms::MassMatrixType::Consistent,
-    pcms::detail::LinearSolveOptions{
-      .method = pcms::detail::LinearSolveOptions::Method::Assembled});
+    pcms::LinearSolveOptions{.method =
+                               pcms::LinearSolveOptions::Method::Assembled});
   std::mt19937 rng(5);
   auto b = space->CreateFunction<pcms::Real>();
   SetDofs(b, RandomDofs(*space->GetLayout(), rng));
@@ -543,12 +547,11 @@ TEST_CASE("the assembled solve needs PETSc", "[quadrature][solver]")
   auto mesh = pcms::test::BuildSquareMesh(lib, 4);
   const auto space = pcms::test::MakeP1Space(mesh);
   const pcms::transfer::detail::BilinearForm form(space);
-  CHECK_THROWS_WITH(
-    pcms::transfer::detail::CreateLinearSolver(
-      form, pcms::MassMatrixType::Consistent,
-      pcms::detail::LinearSolveOptions{
-        .method = pcms::detail::LinearSolveOptions::Method::Assembled}),
-    Catch::Matchers::ContainsSubstring("PCMS_ENABLE_PETSC"));
+  CHECK_THROWS_WITH(pcms::transfer::detail::CreateLinearSolver(
+                      form, pcms::MassMatrixType::Consistent,
+                      pcms::LinearSolveOptions{
+                        .method = pcms::LinearSolveOptions::Method::Assembled}),
+                    Catch::Matchers::ContainsSubstring("PCMS_ENABLE_PETSC"));
 }
 #endif
 
@@ -567,18 +570,19 @@ TEST_CASE("projection: both solve methods and the lumped mass",
     return std::sin(4 * x(0)) * std::cos(3 * x(1));
   };
   pcms::Interpolate(wave, source);
-  const auto project = [&](pcms::detail::ProjectionOptions options) {
+  const auto project = [&](pcms::ProjectionOptions options) {
     auto target = target_space->CreateFunction<pcms::Real>();
-    pcms::detail::CreateProjection(source_space, target_space, options)
+    pcms::CreateProjection(source_space, target_space, options)
       ->Apply(source, target);
     return target;
   };
   auto free = project({});
-  auto lumped = project(pcms::detail::ProjectionOptions{
-    .mass_matrix_type = pcms::MassMatrixType::Lumped});
+  auto lumped = project(
+    pcms::ProjectionOptions{.mass = {.type = pcms::MassMatrixType::Lumped}});
 #ifdef PCMS_ENABLE_PETSC
-  auto direct = project(pcms::detail::ProjectionOptions{
-    .solve = {.method = pcms::detail::LinearSolveOptions::Method::Assembled}});
+  auto direct = project(pcms::ProjectionOptions{
+    .mass = {
+      .solve = {.method = pcms::LinearSolveOptions::Method::Assembled}}});
   auto difference = project({});
   pcms::detail::LinearSum(-1.0, direct, 1.0, difference, difference);
   const double max_difference = pcms::detail::MaxNorm(difference);
@@ -595,13 +599,13 @@ TEST_CASE("projection: both solve methods and the lumped mass",
         Catch::Approx(integral.Apply(direct)).epsilon(1e-10));
   // MaxIterations too small to converge is an error
   CHECK_THROWS(
-    pcms::detail::CreateProjection(
+    pcms::CreateProjection(
       source_space, target_space,
-      pcms::detail::ProjectionOptions{
-        .solve = {.method =
-                    pcms::detail::LinearSolveOptions::Method::MatrixFree,
-                  .relative_tolerance = 1e-14,
-                  .max_iterations = 1}})
+      pcms::ProjectionOptions{
+        .mass = {.solve = {.method =
+                             pcms::LinearSolveOptions::Method::MatrixFree,
+                           .relative_tolerance = 1e-14,
+                           .max_iterations = 1}}})
       ->Apply(source, free));
 }
 
@@ -714,29 +718,30 @@ TEST_CASE("ApplyTranspose of a projection is its adjoint, for both solve "
     pcms::CreateLagrangeSpace(MakeGeometry(source_mesh), 1, 2, options);
   const auto target_space = pcms::CreateLagrangeSpace(MakeGeometry(target_mesh),
                                                       target_order, 2, options);
-  pcms::detail::ProjectionOptions projection_options;
+  pcms::ProjectionOptions projection_options;
   if (assembled) {
-    projection_options.solve.method =
-      pcms::detail::LinearSolveOptions::Method::Assembled;
+    projection_options.mass.solve.method =
+      pcms::LinearSolveOptions::Method::Assembled;
   }
   if (lumped) {
-    projection_options.mass_matrix_type = pcms::MassMatrixType::Lumped;
+    projection_options.mass.type = pcms::MassMatrixType::Lumped;
   }
 #ifndef PCMS_ENABLE_PETSC
   if (assembled && !lumped) {
-    CHECK_THROWS(pcms::detail::CreateProjection(source_space, target_space,
-                                                projection_options));
+    CHECK_THROWS(
+      pcms::CreateProjection(source_space, target_space, projection_options));
     return;
   }
 #endif
-  const auto projection = pcms::detail::CreateProjection(
-    source_space, target_space, projection_options);
+  const auto projection =
+    pcms::CreateProjection(source_space, target_space, projection_options);
   const auto [lhs, rhs] = AdjointPair(*projection, source_space, target_space);
   CHECK(lhs == Catch::Approx(rhs).epsilon(1e-10));
   // with a control variate: B_VS^T z + I^T (v - B_VV z), z = M^-1 v
-  const auto control_variate = pcms::CreateControlVariateProjection(
-    source_space, target_space,
-    {.mass_matrix_type = projection_options.mass_matrix_type});
+  const auto control_variate =
+    pcms::CreateProjection(source_space, target_space,
+                           {.integration = pcms::MonteCarlo{},
+                            .mass = {.type = projection_options.mass.type}});
   REQUIRE(control_variate->SupportsTranspose());
   const auto [cv_lhs, cv_rhs] =
     AdjointPair(*control_variate, source_space, target_space);

@@ -7,7 +7,7 @@
 #include <pcms/transfer/interpolator.hpp>
 #include <pcms/transfer/l2_inner_product.hpp>
 #include <pcms/transfer/projection.hpp>
-#include <pcms/transfer/detail/projection.hpp>
+#include <pcms/transfer/projection.hpp>
 #include <pcms/utility/arrays.hpp>
 #include <pcms/utility/coordinate_systems/cylindrical.hpp>
 #include "embedding_test_utils.hpp"
@@ -644,13 +644,14 @@ TEST_CASE("A source on another geometry projects onto an embedded space",
   for (const bool control_variate : {false, true}) {
     CAPTURE(control_variate);
     auto target = f.space->CreateFunction<Real>("f");
-    pcms::detail::ProjectionOptions options;
-    options.quadrature = pcms::MapQuadrature(
+    pcms::ProjectionOptions options;
+    options.integration = pcms::MapQuadrature(
       f.embedded,
       pcms::CreateGaussQuadrature(f.embedded->GetParameterGeometry(), 2));
-    options.control_variate = control_variate;
-    pcms::detail::CreateProjection(plane, f.space, options)
-      ->Apply(source, target);
+    if (control_variate) {
+      options.control_variate = pcms::CreateInterpolator<Real>(plane, f.space);
+    }
+    pcms::CreateProjection(plane, f.space, options)->Apply(source, target);
     CheckLinearInRZ(f, target, 5e-3);
   }
   // the default quadrature

@@ -354,8 +354,10 @@ std::vector<double> ProjectSameMesh(Omega_h::Mesh& mesh,
   };
   pcms::Interpolate(source_value, source);
 
-  auto projection = pcms::CreateConservativeProjection(
-    source_space, target_space, {.mass_matrix_type = mass_type});
+  auto projection = pcms::CreateProjection(source_space, target_space,
+                                           {.integration = pcms::Intersection{},
+                                            .preserve = std::monostate{},
+                                            .mass = {.type = mass_type}});
   projection->Apply(source, target);
 
   source_values = ToVector(pcms::detail::FlattenToRank1View(

@@ -628,6 +628,7 @@ if(Catch2_FOUND)
       test_l2_inner_product.cpp
       test_fourier_space.cpp
       test_monte_carlo_projection.cpp
+      test_preserved_functionals.cpp
       test_mesh_intersection_field_transfer.cpp
       test_mesh_intersection_prefilter.cpp
       test_omega_h_3d_conservative_projection.cpp

@@ -1,13 +1,15 @@
 set(PCMS_FIELD_TRANSFER_HEADERS
     ../../../include/pcms/transfer/interpolator.hpp
     ../../../include/pcms/transfer/l2_inner_product.hpp
+    cross_fit.hpp
     forms.hpp
     galerkin_projection.hpp
     linear_solver.hpp
+    moments.hpp
+    preserved_functionals.hpp
     ../../../include/pcms/transfer/copy.hpp
     ../../../include/pcms/transfer/detail/copy.hpp
     ../../../include/pcms/transfer/detail/interpolator.hpp
-    ../../../include/pcms/transfer/detail/projection.hpp
     ../../../include/pcms/transfer/transfer_operator.hpp
     ../../../include/pcms/transfer/detail/transfer_operator.hpp
     ../../../include/pcms/transfer/mass_matrix_type.hpp
@@ -16,11 +18,14 @@ set(PCMS_FIELD_TRANSFER_HEADERS
 
 
 set(PCMS_FIELD_TRANSFER_SOURCES
+    cross_fit.cpp
     interpolator.cpp
     forms.cpp
     galerkin_projection.cpp
     l2_inner_product.cpp
     linear_solver.cpp
+    moments.cpp
+    preserved_functionals.cpp
     projection.cpp)
 
 

@@ -7,6 +7,7 @@
 #include <Kokkos_Core.hpp>
 #include <cstdint>
 #include <memory>
+#include <variant>
 
 namespace pcms
 {
@@ -30,6 +31,32 @@ struct Quadrature
   /// polynomial-exact
   int degree = -1;
 };
+
+/// @brief The Gauss rule of each cell of a geometry.
+struct Gauss
+{
+  /// the polynomial degree; -1: chosen by the consumer
+  int order = -1;
+  bool operator==(const Gauss&) const = default;
+};
+
+/// @brief Uniform random samples in each cell of a geometry
+///        (CreateMonteCarloQuadrature).
+struct MonteCarlo
+{
+  int samples_per_cell = 1;
+  std::uint64_t seed = DefaultQuadratureSeed;
+  bool operator==(const MonteCarlo&) const = default;
+};
+
+/// @brief The exact intersection of the cells of two Omega_h geometries.
+struct Intersection
+{
+  bool operator==(const Intersection&) const = default;
+};
+
+/// @brief How an integral is computed: a rule, or a given quadrature.
+using Integration = std::variant<Gauss, MonteCarlo, Intersection, Quadrature>;
 
 /// @brief The Gauss rule of each cell of `geometry` (on simplices, the
 ///        reference rule), exact for polynomials of degree `order`.

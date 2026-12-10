@@ -7,7 +7,7 @@
 #include "pcms/field/units.hpp"
 #include "pcms/field/value_view.hpp"
 #include "pcms/transfer/copy.hpp"
-#include "pcms/transfer/detail/projection.hpp"
+#include "pcms/transfer/projection.hpp"
 #include "pcms/transfer/interpolator.hpp"
 #include "pcms/transfer/projection.hpp"
 #include "pcms/utility/assert.hpp"
@@ -76,16 +76,17 @@ struct Transfers
                                              source_space, target_space));
     operators.emplace_back("projection",
                            pcms::CreateProjection(source_space, target_space));
-    pcms::detail::ProjectionOptions lumped;
-    lumped.mass_matrix_type = pcms::MassMatrixType::Lumped;
+    pcms::ProjectionOptions lumped;
+    lumped.mass.type = pcms::MassMatrixType::Lumped;
     operators.emplace_back(
       "lumped projection",
-      pcms::detail::CreateProjection(source_space, target_space, lumped));
-    pcms::detail::ProjectionOptions control_variate;
-    control_variate.control_variate = true;
-    operators.emplace_back("control variate projection",
-                           pcms::detail::CreateProjection(
-                             source_space, target_space, control_variate));
+      pcms::CreateProjection(source_space, target_space, lumped));
+    pcms::ProjectionOptions control_variate;
+    control_variate.control_variate =
+      pcms::CreateInterpolator<Real>(source_space, target_space);
+    operators.emplace_back(
+      "control variate projection",
+      pcms::CreateProjection(source_space, target_space, control_variate));
   }
 
   [[nodiscard]] const pcms::FunctionSpace& TargetOf(std::size_t index) const

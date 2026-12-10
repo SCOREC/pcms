@@ -12,6 +12,7 @@
 #include <pcms/backends/omega_h/lagrange_layout.hpp>
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/transfer/forms.hpp>
+#include <pcms/transfer/interpolator.hpp>
 #include <pcms/transfer/linear_solver.hpp>
 #include <pcms/configuration.hpp>
 #include "field_test_utils.hpp"
@@ -22,7 +23,7 @@
 #include <vector>
 #include "pcms/utility/coordinate_systems/cartesian.hpp"
 #include "pcms/utility/coordinate_systems/cylindrical.hpp"
-#include <pcms/transfer/detail/projection.hpp>
+#include <pcms/transfer/projection.hpp>
 
 namespace pcms
 {
@@ -305,8 +306,7 @@ TEST_CASE("CreateLinearSolver: a target without coefficient operations throws",
   const pcms::transfer::detail::BilinearForm form(space);
   CHECK_THROWS_WITH(
     pcms::transfer::detail::CreateLinearSolver(
-      form, pcms::MassMatrixType::Consistent,
-      pcms::detail::LinearSolveOptions{}),
+      form, pcms::MassMatrixType::Consistent, pcms::LinearSolveOptions{}),
     Catch::Matchers::ContainsSubstring("no coefficient operations"));
 }
 
@@ -339,16 +339,15 @@ TEST_CASE("CreateLinearSolver: the assembled and matrix-free solves recover "
 #else
   CHECK(matrix_free_default);
 #endif
-  for (const auto method :
-       {pcms::detail::LinearSolveOptions::Method::MatrixFree,
+  for (const auto method : {pcms::LinearSolveOptions::Method::MatrixFree,
 #ifdef PCMS_ENABLE_PETSC
-        pcms::detail::LinearSolveOptions::Method::Assembled,
+                            pcms::LinearSolveOptions::Method::Assembled,
 #endif
-        pcms::detail::LinearSolveOptions::Method::Automatic}) {
+                            pcms::LinearSolveOptions::Method::Automatic}) {
     auto x = space->CreateFunction<pcms::Real>();
     pcms::transfer::detail::CreateLinearSolver(
       form, pcms::MassMatrixType::Consistent,
-      pcms::detail::LinearSolveOptions{.method = method})
+      pcms::LinearSolveOptions{.method = method})
       ->Solve(bu, x);
     const auto x_host = x.GetDOFHolderDataHost().GetValues();
     for (std::size_t h = 0; h < x_host.extent(0); ++h) {
@@ -359,7 +358,7 @@ TEST_CASE("CreateLinearSolver: the assembled and matrix-free solves recover "
   Lump(form, lumped);
   auto x = space->CreateFunction<pcms::Real>();
   pcms::transfer::detail::CreateLinearSolver(form, pcms::MassMatrixType::Lumped,
-                                             pcms::detail::LinearSolveOptions{})
+                                             pcms::LinearSolveOptions{})
     ->Solve(bu, x);
   const auto x_host = x.GetDOFHolderDataHost().GetValues();
   const auto b_host = bu.GetDOFHolderDataHost().GetValues();
@@ -397,4 +396,38 @@ TEST_CASE("BilinearForm: an evaluate-only space pairs but does not apply",
                     Catch::Matchers::ContainsSubstring("not supported"));
   CHECK_THROWS_WITH(form.ApplyTranspose(f, out),
                     Catch::Matchers::ContainsSubstring("not supported"));
+}
+
+TEST_CASE("BilinearForm::ApplyDifference equals the difference of the two "
+          "assembled functionals",
+          "[bilinear_form]")
+{
+  Omega_h::Library lib;
+  auto coarse = pcms::test::BuildSquareMesh(lib, 3);
+  auto fine = pcms::test::BuildSquareMesh(lib, 5);
+  const auto test_space = pcms::test::MakeP1Space(coarse);
+  const auto trial_space = pcms::test::MakeP1Space(fine);
+  auto u = trial_space->CreateFunction<pcms::Real>();
+  pcms::Interpolate(
+    KOKKOS_LAMBDA(const pcms::AnalyticPoint& x) {
+      return Kokkos::exp(x(0)) * Kokkos::sin(3 * x(1));
+    },
+    u);
+  // g: the interpolation of u onto the test space, as a control variate
+  auto g = test_space->CreateFunction<pcms::Real>();
+  pcms::Interpolate(u, g);
+  const pcms::transfer::detail::BilinearForm form(
+    test_space, trial_space,
+    {.quadrature = pcms::CreateGaussQuadrature(test_space->GetGeometry(), 2)});
+  const auto other = form.WithTrial(test_space);
+  auto pointwise = test_space->CreateFunction<pcms::Real>();
+  form.ApplyDifference(u, other, g, pointwise);
+  auto assembled = test_space->CreateFunction<pcms::Real>();
+  auto subtrahend = test_space->CreateFunction<pcms::Real>();
+  form.Apply(u, assembled);
+  other.Apply(g, subtrahend);
+  pcms::detail::LinearSum(pcms::Real(1), assembled, pcms::Real(-1), subtrahend,
+                          assembled);
+  CHECK(pcms::detail::MaxDifference(pointwise, assembled) <
+        1e-14 * pcms::detail::MaxNorm(assembled) + 1e-16);
 }

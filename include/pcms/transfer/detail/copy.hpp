@@ -41,15 +41,15 @@ class Copy : public TransferOperator<T>
 public:
   /// @throws pcms_error if a space is null or the spaces have different
   ///         layouts
-  Copy(std::shared_ptr<const FunctionSpace> source_space,
+  Copy(const std::shared_ptr<const FunctionSpace>& source_space,
        std::shared_ptr<const FunctionSpace> target_space)
-    : source_space_(std::move(source_space)),
-      target_space_(std::move(target_space))
+    : TransferOperator<T>(source_space, std::move(target_space))
   {
-    if (source_space_ == nullptr || target_space_ == nullptr) {
+    const auto& target = this->GetTargetSpace();
+    if (source_space == nullptr || target == nullptr) {
       throw pcms_error("Copy: the function spaces must not be null");
     }
-    if (source_space_->GetLayout().get() != target_space_->GetLayout().get()) {
+    if (source_space->GetLayout().get() != target->GetLayout().get()) {
       throw pcms_error("Copy: source and target function spaces have "
                        "different layouts");
     }
@@ -78,7 +78,8 @@ private:
   void Convert(ValueView<const Real, DeviceMemorySpace> values,
                const ValueBasis& declared) const
   {
-    const auto coords = target_space_->GetLayout()->GetDOFHolderCoordinates();
+    const auto coords =
+      this->GetTargetSpace()->GetLayout()->GetDOFHolderCoordinates();
     const auto plan = detail::PlanConversion(
       values.GetBasis(), declared, *coords.GetCoordinateSystem(), nullptr);
     MetricFactors metric;
@@ -100,8 +101,6 @@ private:
                             false);
   }
 
-  std::shared_ptr<const FunctionSpace> source_space_;
-  std::shared_ptr<const FunctionSpace> target_space_;
   // the metric at the DOF holders, computed on first use
   mutable std::unique_ptr<BoundCoordinateSystem> metric_;
   mutable MetricFactors factors_;

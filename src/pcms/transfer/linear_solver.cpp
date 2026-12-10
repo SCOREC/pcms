@@ -5,7 +5,11 @@
 #ifdef PCMS_ENABLE_PETSC
 #include "pcms/transfer/petsc_solver.hpp"
 #endif
+#include "pcms/utility/arrays.hpp"
 #include "pcms/utility/assert.hpp"
+#include <Kokkos_Core.hpp>
+#include <cstdint>
+#include <limits>
 #include <utility>
 
 namespace pcms::transfer::detail
@@ -24,14 +28,30 @@ bool AllPositive(const Field<Real>& values)
          RowSumTolerance * pcms::detail::MaxNorm(values);
 }
 
-// lumped = B 1 in `basis`; whether it is positive
+// whether the form's rule is sampled: a basis function may have no point
+bool Sampled(const BilinearForm& form)
+{
+  return form.GetQuadrature().degree < 0;
+}
+
+// lumped = B 1 in `basis`; whether it is positive. A sampled form gives
+// +infinity on the rows without points, and the mask of those rows, and a
+// non-negative form is positive.
 bool Lump(const BilinearForm& form, const ValueBasis& basis,
-          Function<Real>& lumped)
+          Function<Real>& lumped, std::optional<Function<Real>>* mask = nullptr)
 {
   auto ones = form.TestSpace()->CreateFunction<Real>("", basis);
   pcms::detail::Const(Real(1), ones);
   form.Apply(ones, lumped);
-  return AllPositive(lumped);
+  if (!Sampled(form)) {
+    return AllPositive(lumped);
+  }
+  const bool positive = pcms::detail::Min(lumped) >= 0;
+  if (mask != nullptr) {
+    mask->emplace(InfinityOnZeros(lumped, true));
+  }
+  lumped = InfinityOnZeros(lumped, false);
+  return positive;
 }
 
 // x = b / (B 1)
@@ -73,7 +93,7 @@ private:
 bool CanAssemble([[maybe_unused]] const BilinearForm& form)
 {
 #ifdef PCMS_ENABLE_PETSC
-  return !form.TestSpace()->GetLayout()->IsDistributed() &&
+  return !Sampled(form) && !form.TestSpace()->GetLayout()->IsDistributed() &&
          !form.UsesMetric() &&
          pcms::detail::AsRowsSource(form.TestEvaluator()) != nullptr;
 #else
@@ -82,6 +102,28 @@ bool CanAssemble([[maybe_unused]] const BilinearForm& form)
 }
 
 } // namespace
+
+Function<Real> InfinityOnZeros(const Function<Real>& values, bool ones)
+{
+  const auto in = values.GetDOFHolderData().GetValues();
+  Kokkos::View<Real**, DeviceMemorySpace> out(
+    Kokkos::view_alloc(Kokkos::WithoutInitializing, "pcms_masked"),
+    in.extent(0), in.extent(1));
+  Kokkos::parallel_for(
+    "pcms::transfer::InfinityOnZeros",
+    Kokkos::MDRangePolicy<DeviceMemorySpace::execution_space, Kokkos::Rank<2>>(
+      {0, 0},
+      {static_cast<int64_t>(in.extent(0)), static_cast<int64_t>(in.extent(1))}),
+    KOKKOS_LAMBDA(const int64_t i, const int64_t c) {
+      const Real v = in(i, c);
+      out(i, c) =
+        v == 0 ? Kokkos::Experimental::infinity_v<Real> : (ones ? Real(1) : v);
+    });
+  auto result = values.GetSpace().CreateFunction<Real>(
+    "", values.GetData().GetValueBasis());
+  result.SetDOFHolderDataUnchecked(MakeConstRank2View(out));
+  return result;
+}
 
 void RequireCoefficientOperations(
   const std::shared_ptr<const FunctionSpace>& space, const std::string& caller)
@@ -108,14 +150,14 @@ CgSolver::Scratch& CgSolver::InBasis(const ValueBasis& basis) const
   if (scratch_ == nullptr ||
       scratch_->residual.GetData().GetValueBasis() != basis) {
     const auto& space = *form_.TestSpace();
-    scratch_ = std::make_unique<Scratch>(
-      Scratch{space.CreateFunction<Real>("", basis),
-              space.CreateFunction<Real>("", basis),
-              space.CreateFunction<Real>("", basis),
-              space.CreateFunction<Real>("", basis), std::nullopt});
+    scratch_ = std::make_unique<Scratch>(Scratch{
+      space.CreateFunction<Real>("", basis),
+      space.CreateFunction<Real>("", basis),
+      space.CreateFunction<Real>("", basis),
+      space.CreateFunction<Real>("", basis), std::nullopt, std::nullopt});
     auto& lumped =
       scratch_->lumped.emplace(space.CreateFunction<Real>("", basis));
-    if (!Lump(form_, basis, lumped)) {
+    if (!Lump(form_, basis, lumped, &scratch_->mask)) {
       scratch_->lumped.reset();
     }
   }
@@ -129,18 +171,25 @@ void CgSolver::Solve(const Field<Real>& functional, Field<Real>& solution) const
   auto& p = scratch.direction;
   auto& ap = scratch.image;
   auto& z = scratch.preconditioned;
+  // the rows without quadrature points of a sampled form are dropped
+  const auto masked = [&](const Field<Real>& in, Field<Real>& out) {
+    if (scratch.mask) {
+      pcms::detail::Div(in, *scratch.mask, out);
+    } else {
+      pcms::detail::Scale(Real(1), in, out);
+    }
+  };
   const auto precondition = [&]() {
     if (scratch.lumped) {
       pcms::detail::Div(r, *scratch.lumped, z);
     } else {
-      pcms::detail::Scale(Real(1), r, z);
+      masked(r, z);
     }
   };
   iterations_ = 0;
   pcms::detail::Const(Real(0), solution);
-  pcms::detail::Scale(Real(1), functional, r);
-  const Real target =
-    relative_tolerance_ * pcms::detail::EuclideanNorm(functional);
+  masked(functional, r);
+  const Real target = relative_tolerance_ * pcms::detail::EuclideanNorm(r);
   if (pcms::detail::EuclideanNorm(r) <= target) {
     return;
   }
@@ -174,7 +223,7 @@ void CgSolver::Solve(const Field<Real>& functional, Field<Real>& solution) const
 
 std::unique_ptr<LinearSolver> CreateLinearSolver(
   const BilinearForm& form, MassMatrixType type,
-  const pcms::detail::LinearSolveOptions& options)
+  const pcms::LinearSolveOptions& options)
 {
   if (!form.IsSquare()) {
     throw pcms_error("CreateLinearSolver: the form is not square");
@@ -183,8 +232,13 @@ std::unique_ptr<LinearSolver> CreateLinearSolver(
   if (type == MassMatrixType::Lumped) {
     return std::make_unique<LumpedSolver>(form);
   }
-  if (options.method == pcms::detail::LinearSolveOptions::Method::Assembled ||
-      (options.method == pcms::detail::LinearSolveOptions::Method::Automatic &&
+  if (options.method == pcms::LinearSolveOptions::Method::Assembled &&
+      Sampled(form)) {
+    throw pcms_error("CreateLinearSolver: the assembled solve needs a "
+                     "polynomial-exact quadrature");
+  }
+  if (options.method == pcms::LinearSolveOptions::Method::Assembled ||
+      (options.method == pcms::LinearSolveOptions::Method::Automatic &&
        CanAssemble(form))) {
 #ifdef PCMS_ENABLE_PETSC
     return CreatePetscSolver(form, options);

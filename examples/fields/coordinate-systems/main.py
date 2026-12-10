@@ -1,20 +1,8 @@
 #!/usr/bin/env python3
 """coordinate-systems: one function, two coordinate systems.
 
-Every geometry has a coordinate system, and the points of a transfer are in
-the coordinate system of the target. A field stored in cylindrical
-coordinates (R, theta, Z) reaches a target in Cartesian coordinates (x, y, z)
-through a mapped space: the source space seen from Cartesian points, which a
-coordinate map carries to (R, theta, Z) first.
-
-The function is a rotating temperature,
-
-  T = R^2 cos(2 (theta - t)) + Z = (x^2 - y^2) cos 2t + 2 x y sin 2t + z,
-
-written once in each system. The program shows that the two closed forms are
-the same function, then in a time loop sets T on a cylindrical grid and
-transfers it to a Cartesian grid, checking the result against the Cartesian
-closed form. main.cpp next to this file is the same program in C++.
+README.md explains the program and its output; main.cpp next to this file is
+the same program in C++.
 """
 import sys
 
@@ -24,11 +12,24 @@ import pcms
 NUM_STEPS = 4
 TIME_STEP = 0.25
 
-# The two closed forms of T agree to round-off.
+# The two closed forms of T agree to round-off; below ROUND_OFF a value prints
+# as such.
 SAME_FUNCTION_TOLERANCE = 1e-12
+ROUND_OFF = 1e-13
 # The transfer error is that of linear interpolation on the cylindrical grid,
 # below 1e-2.
 TRANSFER_TOLERANCE = 1e-2
+
+def check(passed, what):
+    """Prints FAILED: <what> to stderr unless passed; returns passed."""
+    if not passed:
+        print(f"FAILED: {what}", file=sys.stderr)
+    return passed
+
+
+def fmt(value):
+    return "< 1e-13" if value < ROUND_OFF else f"{value:.2e}"
+
 
 # ## The closed forms
 #
@@ -99,37 +100,36 @@ def main():
         target_space).apply(t_rtz, from_rtz)
     pcms.interpolate(t_xyz, from_xyz)
     difference = pcms.l2_norm_difference(from_rtz, from_xyz)
-    print("the two closed forms differ by %.2e" % difference)
+    print(f"difference of the two closed forms: {fmt(difference)}")
+    # Every check runs: `check(...) and ok`, not `ok and check(...)`.
+    ok = check(difference < SAME_FUNCTION_TOLERANCE,
+               "the difference of the two closed forms")
 
     # ## A transfer in a time loop
     #
-    # Operators are created once and applied every step: setting the source
-    # from the closed form and the transfer from the cylindrical grid to the
-    # Cartesian one. Creating them locates the points, which is the expensive
-    # part; applying them only evaluates. (C++ also creates the error
-    # integral once, with L2Integral, which the Python module does not bind
-    # yet.)
+    # Operators are built once and applied every step: setting the source
+    # from the closed form, the transfer from the cylindrical grid to the
+    # Cartesian one, and the error integral on the target's quadrature.
+    # Building them locates the points, which is the expensive part; applying
+    # them only evaluates.
     source = source_space.create_function("T")
     target = target_space.create_function("T")
     set_source = pcms.create_interpolator(in_cylindrical, source_space)
     transfer = pcms.create_interpolator(
         pcms.create_mapped_space(source_space, to_cylindrical), target_space)
+    error_of = pcms.L2Integral(target_space, in_cartesian)
 
-    max_error = 0.0
-    print("     t   L2 error")
+    print(f"\n{'t':>5} {'L2 error':>9}")
     for step in range(NUM_STEPS):
-        state["t"] = step * TIME_STEP
+        t = step * TIME_STEP
+        state["t"] = t
         set_source.apply(t_rtz, source)
         transfer.apply(source, target)
-        error = pcms.l2_norm_difference(target, t_xyz)
-        print("  %.2f   %.2e" % (state["t"], error))
-        max_error = max(max_error, error)
-
-    if (difference < SAME_FUNCTION_TOLERANCE
-            and max_error < TRANSFER_TOLERANCE):
-        return 0
-    print("FAILED: error above tolerance", file=sys.stderr)
-    return 1
+        error = error_of.norm_difference(target, t_xyz)
+        print(f"{t:5.2f} {error:9.2e}")
+        ok = check(error < TRANSFER_TOLERANCE,
+                   f"t = {t:f}: the L2 error") and ok
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

@@ -1,20 +1,7 @@
 // coordinate-systems: one function, two coordinate systems.
 //
-// Every geometry has a coordinate system, and the points of a transfer are
-// in the coordinate system of the target. A field stored in cylindrical
-// coordinates (R, theta, Z) reaches a target in Cartesian coordinates
-// (x, y, z) through a mapped space: the source space seen from Cartesian
-// points, which a coordinate map carries to (R, theta, Z) first.
-//
-// The function is a rotating temperature,
-//
-//   T = R^2 cos(2 (theta - t)) + Z = (x^2 - y^2) cos 2t + 2 x y sin 2t + z,
-//
-// written once in each system. The program shows that the two closed forms
-// are the same function, then in a time loop sets T on a cylindrical grid
-// and transfers it to a Cartesian grid, checking the result against the
-// Cartesian closed form. main.py next to this file is the same program in
-// Python.
+// README.md explains the program and its output; main.py next to this file
+// is the same program in Python.
 
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/field/analytic_function.hpp>
@@ -28,10 +15,10 @@
 
 #include <Kokkos_Core.hpp>
 
-#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <string>
 
 namespace
 {
@@ -41,11 +28,32 @@ using pcms::Real;
 constexpr int NumSteps = 4;
 constexpr Real TimeStep = 0.25;
 
-// The two closed forms of T agree to round-off.
+// The two closed forms of T agree to round-off; below RoundOff a value
+// prints as such.
 constexpr Real SameFunctionTolerance = 1e-12;
+constexpr Real RoundOff = 1e-13;
 // The transfer error is that of linear interpolation on the cylindrical
 // grid, below 1e-2.
 constexpr Real TransferTolerance = 1e-2;
+
+// Prints "FAILED: <what>" to stderr unless `passed`; returns `passed`.
+bool Check(bool passed, const std::string& what)
+{
+  if (!passed) {
+    std::fprintf(stderr, "FAILED: %s\n", what.c_str());
+  }
+  return passed;
+}
+
+std::string Format(Real value)
+{
+  if (value < RoundOff) {
+    return "< 1e-13";
+  }
+  char text[16];
+  std::snprintf(text, sizeof(text), "%.2e", value);
+  return text;
+}
 
 // ## The closed forms
 //
@@ -122,7 +130,11 @@ bool Run()
     ->Apply(t_rtz, from_rtz);
   pcms::Interpolate(t_xyz, from_xyz);
   const Real difference = pcms::L2NormDifference(from_rtz, from_xyz);
-  std::printf("the two closed forms differ by %.2e\n", difference);
+  std::printf("difference of the two closed forms: %s\n",
+              Format(difference).c_str());
+  // Every check runs: `Check(...) && ok`, not `ok && Check(...)`.
+  bool ok = Check(difference < SameFunctionTolerance,
+                  "the difference of the two closed forms");
 
   // ## A transfer in a time loop
   //
@@ -139,8 +151,7 @@ bool Run()
     pcms::CreateMappedSpace(source_space, to_cylindrical), target_space);
   const pcms::L2Integral error_of(target_space, in_cartesian);
 
-  Real max_error = 0.0;
-  std::printf("     t   L2 error\n");
+  std::printf("\n%5s %9s\n", "t", "L2 error");
   for (int step = 0; step < NumSteps; ++step) {
     const Real t = step * TimeStep;
     pcms::AnalyticFunctor<TemperatureRThetaZ>(t_rtz).t = t;
@@ -148,10 +159,12 @@ bool Run()
     set_source->Apply(t_rtz, source);
     transfer->Apply(source, target);
     const Real error = error_of.NormDifference(target, t_xyz);
-    std::printf("  %.2f   %.2e\n", t, error);
-    max_error = std::fmax(max_error, error);
+    std::printf("%5.2f %9.2e\n", t, error);
+    ok = Check(error < TransferTolerance,
+               "t = " + std::to_string(t) + ": the L2 error") &&
+         ok;
   }
-  return difference < SameFunctionTolerance && max_error < TransferTolerance;
+  return ok;
 }
 
 } // namespace
@@ -160,13 +173,9 @@ int main(int argc, char** argv)
 {
   const pcms::ScopeGuard guard(argc, argv);
   try {
-    if (!Run()) {
-      std::fprintf(stderr, "FAILED: error above tolerance\n");
-      return EXIT_FAILURE;
-    }
+    return Run() ? EXIT_SUCCESS : EXIT_FAILURE;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "error: %s\n", e.what());
     return EXIT_FAILURE;
   }
-  return EXIT_SUCCESS;
 }

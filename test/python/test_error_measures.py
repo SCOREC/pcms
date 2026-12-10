@@ -220,7 +220,10 @@ def test_constrained_transfer_properties(world):
     assert not total.properties.bounded
     [held] = total.properties.preserves
     assert isinstance(held, pcms.Moments) and held.degree == 0
-    target = target_space.create_function()
+    target = total.get_target_space().create_function()
+    assert (target.get_dof_holder_data().get_values().shape
+            == target_space.create_function().get_dof_holder_data()
+            .get_values().shape)
     total.apply(source, target)
     assert pcms.moment_error(source, target, pcms.Moments(0)) < 1e-12
     # a lumped projection with an exact right-hand side holds it already

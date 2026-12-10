@@ -153,6 +153,12 @@ void bind_transfer_field_module(py::module& m)
     m, "TransferOperator")
     .def("apply", &TransferOperator<Real>::Apply, py::arg("source"),
          py::arg("target"), "Transfer the source field onto the target")
+    .def(
+      "get_target_space",
+      [](const TransferOperator<Real>& self) {
+        return Immutable<FunctionSpace>{self.GetTargetSpace()};
+      },
+      "The space of the functions this operator transfers onto")
     .def_property_readonly(
       "properties",
       [](const TransferOperator<Real>& self) { return self.GetProperties(); },

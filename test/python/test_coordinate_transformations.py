@@ -181,6 +181,15 @@ class TestValueBasis:
         assert basis.scaling == pcms.ComponentScaling.Physical
         assert basis.variance == pcms.values.Vector
 
+    def test_create_function_in_a_basis(self, cylindrical_space):
+        basis = pcms.ValueBasis.physical_vector()
+        b = cylindrical_space.create_function("b", basis)
+        assert b.get_data().get_value_basis() == \
+            cylindrical_space.create_function(
+                "b", pcms.values.Vector,
+                scaling=pcms.ComponentScaling.Physical).get_data() \
+            .get_value_basis()
+
     def test_scaling_defaults_to_unset(self):
         assert pcms.ValueBasis().scaling is None
         vector = pcms.ValueBasis(pcms.csys.create_cartesian(3),

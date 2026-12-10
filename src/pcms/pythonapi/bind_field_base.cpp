@@ -603,6 +603,16 @@ void bind_create_field_module(py::module& m)
     .def(
       "create_function",
       [](const Immutable<FunctionSpace>& self, std::string name,
+         const ValueBasis& basis) {
+        return self.ptr->CreateFunction<Real>(std::move(name), basis);
+      },
+      py::arg("name"), py::arg("basis"),
+      "Create a Function in this space whose values are in `basis`; an unset "
+      "system is this space's, an unset scaling Physical on an orthonormal "
+      "system.")
+    .def(
+      "create_function",
+      [](const Immutable<FunctionSpace>& self, std::string name,
          py::function fn) {
         return CreatePyAnalyticFunction(AsAnalyticSpace(self), std::move(fn),
                                         std::move(name));

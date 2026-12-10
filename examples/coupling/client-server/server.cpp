@@ -1,17 +1,8 @@
 // client-server, the server: carries the client's field onto a mesh of its
 // own and projects it back.
 //
-// The server never sees the client's code. At Setup it receives the
-// description of the client's function u and rebuilds u's space (the
-// client's uniform grid) from it: a mirror of u, which holds the values the
-// client sends. Transfers take the mirror's space like any other, so the
-// server builds two operators once:
-//
-//   - an interpolator from the client's grid to its Omega_h mesh;
-//   - a Galerkin (L2) projection from the mesh back to the grid.
-//
-// Each step it receives u, interpolates it onto the mesh, projects the mesh
-// field back into u and sends u to the client, which checks the result.
+// README.md explains the two programs and their output; client.cpp next to
+// this file is the client.
 
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/coupler/coupler.hpp>
@@ -44,7 +35,7 @@ const adios2::Params Transport{{"Streaming", "On"},
                                {"OpenTimeoutSecs", "60"},
                                {"BeginStepPollingFrequencySecs", "0.05"}};
 
-void Run(Omega_h::Library& library)
+bool Run(Omega_h::Library& library)
 {
   // ## The server's mesh
   //
@@ -80,14 +71,18 @@ void Run(Omega_h::Library& library)
   const pcms::L2Integral integral(mesh_space);
 
   // ## The exchange loop
+  //
+  // Each step receives u, interpolates it onto the mesh, projects the mesh
+  // field back into u and sends u to the client, which checks it.
+  std::printf("%4s %20s\n", "step", "integral on the mesh");
   for (int step = 0; step < NumSteps; ++step) {
     app->ReceivePhase([&] { u.Receive(); });
     to_mesh->Apply(u.GetFunction(), on_mesh);
     back->Apply(on_mesh, u.GetFunction());
     app->SendPhase([&] { u.Send(); });
-    std::printf("step %d: the integral of u on the mesh is %.6f\n", step,
-                integral.Apply(on_mesh));
+    std::printf("%4d %20.6f\n", step, integral.Apply(on_mesh));
   }
+  return true;
 }
 
 } // namespace
@@ -97,10 +92,9 @@ int main(int argc, char** argv)
   const pcms::ScopeGuard guard(argc, argv);
   try {
     Omega_h::Library library;
-    Run(library);
+    return Run(library) ? EXIT_SUCCESS : EXIT_FAILURE;
   } catch (const std::exception& e) {
-    std::fprintf(stderr, "server error: %s\n", e.what());
+    std::fprintf(stderr, "error: %s\n", e.what());
     return EXIT_FAILURE;
   }
-  return EXIT_SUCCESS;
 }

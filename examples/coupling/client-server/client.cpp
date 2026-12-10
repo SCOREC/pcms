@@ -1,17 +1,8 @@
 // client-server, the client: a code with a field on a uniform grid that a
 // coupling server transfers for it.
 //
-// Two programs run side by side: this client and server.cpp, each its own
-// MPI job, connected through the PCMS coupler. The client adds its function
-// u to the coupler and describes it to the server at Setup: its coordinate
-// system, its geometry (here a uniform grid) and its space. The server
-// builds a mirror of u from that description, without any code of its own
-// for the client's grid, and transfers it.
-//
-// Each step the client sets u from a closed form that changes in time, sends
-// it, and receives the server's result: u carried onto the server's mesh and
-// projected back onto the client's grid. The client checks that the round
-// trip keeps u close to the closed form. Run both with run.sh.
+// README.md explains the two programs and their output; server.cpp next to
+// this file is the server.
 
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/coupler/coupler.hpp>
@@ -29,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <string>
 
 namespace
 {
@@ -49,10 +41,19 @@ const adios2::Params Transport{{"Streaming", "On"},
                                {"OpenTimeoutSecs", "60"},
                                {"BeginStepPollingFrequencySecs", "0.05"}};
 
+// Prints "FAILED: <what>" to stderr unless `passed`; returns `passed`.
+bool Check(bool passed, const std::string& what)
+{
+  if (!passed) {
+    std::fprintf(stderr, "FAILED: %s\n", what.c_str());
+  }
+  return passed;
+}
+
 // ## The closed form
 //
-// A functor with the time as a member, which AnalyticFunctor changes between
-// steps.
+// A functor with the time as a member: a function of an analytic space
+// holds its functor, so each step gets a function of its own.
 struct Source
 {
   Real t;
@@ -79,7 +80,6 @@ bool Run()
     1, 1, {.layout_name = "client_grid"});
 
   const auto closed_forms = pcms::CreateAnalyticSpace(cartesian);
-  auto exact = closed_forms->CreateFunction("u", Source{0.0});
   const auto set_u = pcms::CreateInterpolator<Real>(closed_forms, space);
   const pcms::L2Integral error_of(space, closed_forms);
 
@@ -97,11 +97,16 @@ bool Run()
   app->Setup();
 
   // ## The exchange loop
+  //
+  // Each step sets u from the closed form, sends it, and receives the
+  // server's result into u. The check: the round trip keeps the error within
+  // a small factor of the error of u on the grid.
+  std::printf("%5s %10s %14s\n", "t", "error sent", "error received");
+  // Every check runs: `Check(...) && ok`, not `ok && Check(...)`.
   bool ok = true;
-  std::printf("     t   error sent   error received\n");
   for (int step = 0; step < NumSteps; ++step) {
     const Real t = step * TimeStep;
-    pcms::AnalyticFunctor<Source>(exact).t = t;
+    const auto exact = closed_forms->CreateFunction("u", Source{t});
     set_u->Apply(exact, u.GetFunction());
     const Real sent = error_of.NormDifference(u.GetFunction(), exact);
 
@@ -109,8 +114,10 @@ bool Run()
     app->ReceivePhase([&] { u.Receive(); });
 
     const Real received = error_of.NormDifference(u.GetFunction(), exact);
-    std::printf("  %.2f     %.2e         %.2e\n", t, sent, received);
-    ok = ok && received < RoundTripFactor * sent;
+    std::printf("%5.2f %10.2e %14.2e\n", t, sent, received);
+    ok = Check(received < RoundTripFactor * sent,
+               "t = " + std::to_string(t) + ": the round-trip error") &&
+         ok;
   }
   return ok;
 }
@@ -121,14 +128,9 @@ int main(int argc, char** argv)
 {
   const pcms::ScopeGuard guard(argc, argv);
   try {
-    if (!Run()) {
-      std::fprintf(stderr,
-                   "client FAILED: the round trip error is too large\n");
-      return EXIT_FAILURE;
-    }
+    return Run() ? EXIT_SUCCESS : EXIT_FAILURE;
   } catch (const std::exception& e) {
-    std::fprintf(stderr, "client error: %s\n", e.what());
+    std::fprintf(stderr, "error: %s\n", e.what());
     return EXIT_FAILURE;
   }
-  return EXIT_SUCCESS;
 }

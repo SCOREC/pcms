@@ -51,8 +51,8 @@ constexpr Real ProjectionTolerance = 5e-3;
 // ## The closed forms
 //
 // A field linear in space, which P1 interpolation reproduces exactly, with
-// the time as a member that AnalyticFunctor changes between steps; and a
-// wave P1 does not reproduce.
+// the time as a member: a function of an analytic space holds its functor,
+// so each time gets a function of its own. And a wave P1 does not reproduce.
 struct Linear
 {
   Real t;
@@ -143,7 +143,6 @@ bool Run(Omega_h::Library& library)
   // that sets the source from the closed form and the integral of the error
   // are made once too.
   const auto closed_forms = pcms::CreateAnalyticSpace(cartesian);
-  auto linear = closed_forms->CreateFunction("linear", Linear{0.0});
   const auto set_source =
     pcms::CreateInterpolator<Real>(closed_forms, source_space);
   const auto interpolator =
@@ -152,7 +151,8 @@ bool Run(Omega_h::Library& library)
 
   Real interpolation_error = 0.0;
   for (int step = 0; step < NumSteps; ++step) {
-    pcms::AnalyticFunctor<Linear>(linear).t = step * TimeStep;
+    const auto linear =
+      closed_forms->CreateFunction("linear", Linear{step * TimeStep});
     set_source->Apply(linear, source);
     interpolator->Apply(source, target);
     interpolation_error =

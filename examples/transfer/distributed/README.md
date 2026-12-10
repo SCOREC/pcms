@@ -26,8 +26,8 @@ The program's steps, as the sections of
 and
 [main.py](https://github.com/SCOREC/pcms/blob/develop/examples/transfer/distributed/main.py):
 
-1. **The closed forms**: the linear field, with the time as a parameter the
-   loop changes, and the wave.
+1. **The closed forms**: the wave, and the linear field with the time as a
+   parameter; each time gets a function of its own.
 2. **Two meshes, partitioned differently**: both meshes partitioned over all
    ranks, the target turned half a turn.
 3. **The spaces, as in serial code**: a linear Lagrange space on each mesh.
@@ -67,7 +67,7 @@ projection, integral: 0.248823581533
 |---|---|
 | `omega_h::CreateGeometry` on a partitioned mesh | `pcms.omega_h.create_geometry` |
 | `CreateLagrangeSpace` | `pcms.create_lagrange_space` |
-| `CreateAnalyticSpace`, `AnalyticFunctor` (the time of a closed form) | `pcms.create_analytic_space`, a callable reading the time from its closure |
+| `CreateAnalyticSpace`, `AnalyticSpace::CreateFunction` (one per time) | `pcms.create_analytic_space`, `space.create_function(name, fn)` (one per time) |
 | `CreateInterpolator`, `Interpolate` | `pcms.create_interpolator`, `pcms.interpolate` |
 | `CreateProjection`, `CreateConstrained` with `Moments` | `pcms.create_projection`, `pcms.create_constrained` |
 | `L2Integral`, `L2NormDifference`, `MomentError` | `pcms.L2Integral`, `pcms.l2_norm_difference`, `pcms.moment_error` |

@@ -29,13 +29,11 @@ PROJECTION_TOLERANCE = 5e-3
 
 # ## The closed forms
 #
-# A field linear in space, which P1 interpolation reproduces exactly, reading
-# the time when it is called; and a wave P1 does not reproduce.
-state = {"t": 0.0}
-
-
-def linear(x):
-    return 1.0 + 2.0 * x[:, 0] + 3.0 * x[:, 1] + state["t"]
+# A field linear in space, which P1 interpolation reproduces exactly, with the
+# time as a parameter: a function of an analytic space holds its callable, so
+# each time gets a function of its own. And a wave P1 does not reproduce.
+def linear(x, t):
+    return 1.0 + 2.0 * x[:, 0] + 3.0 * x[:, 1] + t
 
 
 def wave(x):
@@ -101,14 +99,15 @@ def main():
     # that sets the source from the closed form and the integral of the error
     # are made once too.
     closed_forms = pcms.create_analytic_space(cartesian)
-    linear_function = closed_forms.create_function("linear", linear)
     set_source = pcms.create_interpolator(closed_forms, source_space)
     interpolator = pcms.create_interpolator(source_space, target_space)
     error_of = pcms.L2Integral(target_space, closed_forms)
 
     interpolation_error = 0.0
     for step in range(NUM_STEPS):
-        state["t"] = step * TIME_STEP
+        t = step * TIME_STEP
+        linear_function = closed_forms.create_function(
+            "linear", lambda x: linear(x, t))
         set_source.apply(linear_function, source)
         interpolator.apply(source, target)
         interpolation_error = max(

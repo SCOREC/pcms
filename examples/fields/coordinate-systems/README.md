@@ -31,8 +31,8 @@ The program's steps, as the sections of
 and
 [main.py](https://github.com/SCOREC/pcms/blob/develop/examples/fields/coordinate-systems/main.py):
 
-1. **The closed forms**: $T$ in each system, with the time as a parameter the
-   loop changes.
+1. **The closed forms**: $T$ in each system, with the time as a parameter; each
+   time gets a function of its own.
 2. **Two grids in two coordinate systems**: a linear Lagrange space on a
    cylindrical grid and one on a Cartesian grid.
 3. **Spaces seen from Cartesian points**: the map from $(x, y, z)$ to
@@ -73,7 +73,6 @@ difference of the two closed forms: < 1e-13
 |---|---|
 | `csys::CreateCylindricalRThetaZ`, `csys::CreateCartesian` | `pcms.csys.create_cylindrical_r_theta_z`, `pcms.csys.create_cartesian` |
 | `CreateCartesianToCylindrical`, `CreateMappedSpace` | `pcms.create_cartesian_to_cylindrical`, `pcms.create_mapped_space` |
-| `CreateAnalyticSpace`, `AnalyticSpace::CreateFunction` | `pcms.create_analytic_space`, `space.create_function(name, fn)` |
-| `AnalyticFunctor` (the time of a closed form) | a callable reading the time from its closure |
+| `CreateAnalyticSpace`, `AnalyticSpace::CreateFunction` (one per time) | `pcms.create_analytic_space`, `space.create_function(name, fn)` (one per time) |
 | `CreateInterpolator`, `TransferOperator::Apply`, `Interpolate` | `pcms.create_interpolator`, `transfer.apply`, `pcms.interpolate` |
 | `L2Integral::NormDifference`, `L2NormDifference` | `pcms.L2Integral.norm_difference`, `pcms.l2_norm_difference` |

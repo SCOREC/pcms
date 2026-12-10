@@ -33,17 +33,14 @@ def fmt(value):
 
 # ## The closed forms
 #
-# A closed form that changes in time reads the time when it is called: the
-# callables close over `state`, and the next evaluation sees a new time.
-state = {"t": 0.0}
+# A closed form that changes in time takes the time as a parameter; a
+# function of an analytic space holds its callable, so each time gets a
+# function of its own.
+def temperature_r_theta_z(x, t):
+    return x[:, 0] ** 2 * np.cos(2 * (x[:, 1] - t)) + x[:, 2]
 
 
-def temperature_r_theta_z(x):
-    return x[:, 0] ** 2 * np.cos(2 * (x[:, 1] - state["t"])) + x[:, 2]
-
-
-def temperature_xyz(x):
-    t = state["t"]
+def temperature_xyz(x, t):
     return ((x[:, 0] ** 2 - x[:, 1] ** 2) * np.cos(2 * t)
             + 2 * x[:, 0] * x[:, 1] * np.sin(2 * t) + x[:, 2])
 
@@ -90,8 +87,10 @@ def main():
     # same values at the target's DOF holders.
     in_cylindrical = pcms.create_analytic_space(cylindrical)
     in_cartesian = pcms.create_analytic_space(cartesian)
-    t_rtz = in_cylindrical.create_function("T", temperature_r_theta_z)
-    t_xyz = in_cartesian.create_function("T", temperature_xyz)
+    t_rtz = in_cylindrical.create_function(
+        "T", lambda x: temperature_r_theta_z(x, 0.0))
+    t_xyz = in_cartesian.create_function(
+        "T", lambda x: temperature_xyz(x, 0.0))
 
     from_rtz = target_space.create_function("T from (R, theta, Z)")
     from_xyz = target_space.create_function("T from (x, y, z)")
@@ -122,10 +121,12 @@ def main():
     print(f"\n{'t':>5} {'L2 error':>9}")
     for step in range(NUM_STEPS):
         t = step * TIME_STEP
-        state["t"] = t
-        set_source.apply(t_rtz, source)
+        set_source.apply(in_cylindrical.create_function(
+            "T", lambda x: temperature_r_theta_z(x, t)), source)
         transfer.apply(source, target)
-        error = error_of.norm_difference(target, t_xyz)
+        error = error_of.norm_difference(
+            target, in_cartesian.create_function(
+                "T", lambda x: temperature_xyz(x, t)))
         print(f"{t:5.2f} {error:9.2e}")
         ok = check(error < TRANSFER_TOLERANCE,
                    f"t = {t:f}: the L2 error") and ok

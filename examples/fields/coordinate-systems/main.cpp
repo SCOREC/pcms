@@ -57,9 +57,9 @@ std::string Format(Real value)
 
 // ## The closed forms
 //
-// A closed form that changes in time is a functor with the time as a member:
-// AnalyticFunctor reaches the functor of a function, and the next evaluation
-// sees the new time.
+// A closed form that changes in time is a functor with the time as a member;
+// a function of an analytic space holds its functor, so each time gets a
+// function of its own.
 struct TemperatureRThetaZ
 {
   Real t;
@@ -120,8 +120,9 @@ bool Run()
   // same values at the target's DOF holders.
   const auto in_cylindrical = pcms::CreateAnalyticSpace(cylindrical);
   const auto in_cartesian = pcms::CreateAnalyticSpace(cartesian);
-  auto t_rtz = in_cylindrical->CreateFunction("T", TemperatureRThetaZ{0.0});
-  auto t_xyz = in_cartesian->CreateFunction("T", TemperatureXYZ{0.0});
+  const auto t_rtz =
+    in_cylindrical->CreateFunction("T", TemperatureRThetaZ{0.0});
+  const auto t_xyz = in_cartesian->CreateFunction("T", TemperatureXYZ{0.0});
 
   auto from_rtz = target_space->CreateFunction<Real>("T from (R, theta, Z)");
   auto from_xyz = target_space->CreateFunction<Real>("T from (x, y, z)");
@@ -154,11 +155,11 @@ bool Run()
   std::printf("\n%5s %9s\n", "t", "L2 error");
   for (int step = 0; step < NumSteps; ++step) {
     const Real t = step * TimeStep;
-    pcms::AnalyticFunctor<TemperatureRThetaZ>(t_rtz).t = t;
-    pcms::AnalyticFunctor<TemperatureXYZ>(t_xyz).t = t;
-    set_source->Apply(t_rtz, source);
+    set_source->Apply(
+      in_cylindrical->CreateFunction("T", TemperatureRThetaZ{t}), source);
     transfer->Apply(source, target);
-    const Real error = error_of.NormDifference(target, t_xyz);
+    const Real error = error_of.NormDifference(
+      target, in_cartesian->CreateFunction("T", TemperatureXYZ{t}));
     std::printf("%5.2f %9.2e\n", t, error);
     ok = Check(error < TransferTolerance,
                "t = " + std::to_string(t) + ": the L2 error") &&

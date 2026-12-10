@@ -1,21 +1,8 @@
 // coupling/distributed, the server: on 4 ranks, projects the client's field
 // onto a mesh of its own and back, keeping its moments.
 //
-// The server decides how the exchanged values are distributed over its
-// ranks: a redev partition of the square into four quadrants, one per rank.
-// The client's rank that owns a vertex sends its value to the rank of the
-// vertex's quadrant. The server holds a copy of the client's mesh, built the
-// same way, so that it has the client's function u: partitioned by the same
-// quadrants, each rank owning the vertices of its own. Transfers take u like
-// any other function, so the server builds two operators once:
-//
-//   - a Galerkin (L2) projection from the client's mesh onto its own mesh,
-//     a finer one partitioned differently;
-//   - a projection from its mesh back onto the client's.
-//
-// Both keep the moments of their source, the integrals of u, x u and y u, to
-// round-off. Each step the server receives u, projects it onto its mesh and
-// back into u, and sends u to the client, which checks the result.
+// README.md explains the two programs and their output; client.cpp next to
+// this file is the client.
 
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/coupler/coupler.hpp>
@@ -36,6 +23,7 @@
 #include <cstdlib>
 #include <exception>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -139,12 +127,14 @@ Omega_h::Mesh ClientMeshByQuadrant(Omega_h::Library& library)
   return mesh;
 }
 
-void Run(Omega_h::Library& library)
+bool Run(Omega_h::Library& library)
 {
   const auto world = library.world();
   if (world->size() != NumRanks) {
-    throw std::runtime_error("the server runs on 4 ranks");
+    throw std::runtime_error("the server needs " + std::to_string(NumRanks) +
+                             " ranks, not " + std::to_string(world->size()));
   }
+  // The integral is collective over the server's ranks: rank 0 prints it.
   const bool root = world->rank() == 0;
 
   // ## The client's function and the server's mesh
@@ -185,10 +175,13 @@ void Run(Omega_h::Library& library)
 
   // ## The exchange loop
   //
-  // The projections keep the integral: the one printed on the server's mesh
-  // is the one the client sent.
+  // Each step receives u, projects it onto the mesh and back into u, and
+  // sends u to the client, which checks it. The projections keep the
+  // integral: the one printed on the server's mesh is the one the client
+  // sent.
   if (root) {
-    std::printf("server on %d ranks\n", world->size());
+    std::printf("ranks: %d\n\n", world->size());
+    std::printf("%4s %20s\n", "step", "integral on the mesh");
   }
   for (int step = 0; step < NumSteps; ++step) {
     app->ReceivePhase([&] { u.Receive(); });
@@ -197,10 +190,10 @@ void Run(Omega_h::Library& library)
     app->SendPhase([&] { u.Send(); });
     const Real total = integral.Apply(on_mesh);
     if (root) {
-      std::printf("step %d: the integral of u on the server's mesh is %.12f\n",
-                  step, total);
+      std::printf("%4d %20.12f\n", step, total);
     }
   }
+  return true;
 }
 
 } // namespace
@@ -210,10 +203,9 @@ int main(int argc, char** argv)
   const pcms::ScopeGuard guard(argc, argv);
   try {
     Omega_h::Library library;
-    Run(library);
+    return Run(library) ? EXIT_SUCCESS : EXIT_FAILURE;
   } catch (const std::exception& e) {
-    std::fprintf(stderr, "server error: %s\n", e.what());
+    std::fprintf(stderr, "error: %s\n", e.what());
     return EXIT_FAILURE;
   }
-  return EXIT_SUCCESS;
 }

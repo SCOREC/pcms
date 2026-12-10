@@ -673,7 +673,7 @@ Located Search(const detail::EmbeddedSearch& search,
       if (m == 0) {
         break;
       }
-      const auto at = Kokkos::subview(stepping, Kokkos::make_pair(LO{0}, m));
+      const auto at = Kokkos::subview(stepping, std::make_pair(LO{0}, m));
       DeviceView<Real**> xi_at(
         Kokkos::view_alloc(Kokkos::WithoutInitializing, "embedded_xi_at"), m,
         Dim);

@@ -263,7 +263,7 @@ public:
       Kokkos::View<typename omega_h::PointLocalizationSearch<Dim>::Result*,
                    DeviceMemorySpace>;
     return Kokkos::subview(std::get<Results>(point_results_),
-                           Kokkos::make_pair(LO{0}, NumPoints()));
+                           std::make_pair(LO{0}, NumPoints()));
   }
 
 protected:

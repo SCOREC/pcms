@@ -101,5 +101,5 @@ order 0, Intersection                        9.8e-02   < 1e-13   2.4e-04  0.1063
 | `MassMatrix`, `MassMatrixType::Lumped` | `pcms.MassMatrix`, `pcms.MassMatrixType.Lumped` |
 | `CreateConstrained` with `Moments` | `pcms.create_constrained(transfer, [pcms.Moments(degree)])` |
 | `TransferOperator::GetProperties`, `GetTargetSpace` | `transfer.properties`, `transfer.get_target_space()` |
-| `L2Integral` with `CreateGaussQuadrature`, `CreateAnalyticFunction` | `pcms.L2Integral`, `pcms.create_gauss_quadrature`, `pcms.create_analytic_space` |
+| `L2Integral` with `CreateGaussQuadrature`, `CreateAnalyticFunction` | `pcms.L2Integral`, `pcms.create_gauss_quadrature`, `pcms.create_analytic_function` |
 | `MomentResiduals` | `pcms.moment_residuals` |

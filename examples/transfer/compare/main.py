@@ -93,8 +93,7 @@ def main():
 
     source = source_space.create_function("u")
     pcms.interpolate(exact, source)
-    analytic_space = pcms.create_analytic_space(cartesian)
-    exact_function = analytic_space.create_function("exact", exact)
+    exact_function = pcms.create_analytic_function(exact, cartesian)
 
     # ## Interpolation
     #
@@ -237,7 +236,7 @@ def main():
         target = row.transfer.get_target_space().create_function("u")
         row.transfer.apply(source, target)
         error_of = pcms.L2Integral(row.transfer.get_target_space(),
-                                   analytic_space, quadrature)
+                                   exact_function.get_space(), quadrature)
         l2 = error_of.norm_difference(target, exact_function)
         zeroth, first = moment_errors(source, target)
         low, high = bounds(target)

@@ -1,29 +1,10 @@
 // compare: every way PCMS transfers a field onto another mesh, side by side.
 //
-// A smooth field, linear Lagrange on a fine triangle mesh of the unit square,
-// is transferred onto linear Lagrange on a coarser mesh whose vertices do not
-// line up with the fine one. Interpolation reads the source at the target's
-// vertices. A projection is the best approximation in the L2 norm: it solves
-// M x = b, b_i the integral of the source times the target's basis function
-// i, and the options choose how those integrals are taken:
-//
-//   - integration: Gauss on the target's cells (the default), the exact
-//     Intersection of the two meshes, MonteCarlo samples, or any Quadrature;
-//   - control_variate: a cheap transfer g subtracted from the source before a
-//     sampled integration and added back after, so that the samples see only
-//     the small residual;
-//   - mass: the mass matrix M, consistent or lumped, and its integration.
-//
-// Any transfer, interpolation or projection, can then be wrapped by
-// CreateConstrained, which makes its result hold the source's moments, the
-// integrals of the source times 1, x and y, exactly: the L2-orthogonal
-// projection of the result onto the fields with those moments.
-//
-// Each row prints the L2 error against the closed form and the errors of the
-// 0th and 1st moments. main.py next to this file is the same program in
-// Python.
+// README.md explains the transfers and how to read the output; main.py next
+// to this file is the same program in Python.
 
 #include <pcms/backends/omega_h/omega_h.hpp>
+#include <pcms/field/analytic_function.hpp>
 #include <pcms/field/function_spaces.hpp>
 #include <pcms/field/preserve.hpp>
 #include <pcms/geometry/quadrature.hpp>
@@ -62,20 +43,47 @@ constexpr int TargetDivisions = 10;
 constexpr int Samples = 4;
 constexpr std::uint64_t Seed = 2026;
 
-// A preserved moment is exact to round-off; below this it prints as such.
+// A moment held exactly is held to round-off; below this it prints as such.
 constexpr Real RoundOff = 1e-13;
 constexpr Real MomentTolerance = 1e-12;
 
-/// The moment errors of `target` against `source`: the 0th, and the largest
-/// of the 1st.
+// Prints "FAILED: <what>" to stderr unless `passed`; returns `passed`.
+bool Check(bool passed, const std::string& what)
+{
+  if (!passed) {
+    std::fprintf(stderr, "FAILED: %s\n", what.c_str());
+  }
+  return passed;
+}
+
+using Operator = std::shared_ptr<const pcms::TransferOperator<Real>>;
+
+// A row of the table: a transfer and what to check of its result.
+struct Row
+{
+  std::string method;
+  Operator transfer;
+  // a loose bound on the L2 error
+  Real l2_bound;
+  // the highest degree of the moments held to round-off, -1: none
+  int exact_degree;
+  // whether the transfer reports `bounded`: its result stays within the
+  // source's range
+  bool bounded = false;
+};
+
+// The moment errors of `target` against `source`: the 0th, and the largest of
+// the 1st.
 std::pair<Real, Real> MomentErrors(const pcms::Function<Real>& source,
                                    const pcms::Function<Real>& target)
 {
   // MomentResiduals integrates u (1, x, y) over each function's own
   // quadrature, the source's on the source mesh and the target's on the
-  // target mesh, and returns the differences [monomial][component].
-  const auto residuals =
-    pcms::MomentResiduals(source, target).residuals.GetValues();
+  // target mesh, and returns the differences [monomial][component]. The
+  // result owns the values: GetValues is a view of them.
+  const auto result =
+    pcms::MomentResiduals(source, target, pcms::Moments{.degree = 1});
+  const auto residuals = result.residuals.GetValues();
   Real first = 0.0;
   for (std::size_t m = 1; m < residuals.extent(0); ++m) {
     first = std::max(first, std::fabs(residuals(m, 0)));
@@ -93,14 +101,25 @@ std::string Format(Real value)
   return text;
 }
 
+// The smallest and the largest value of `u`.
+std::pair<Real, Real> Bounds(const pcms::Function<Real>& u)
+{
+  const auto values = u.GetDOFHolderDataHost().GetValues();
+  Real low = values(0, 0);
+  Real high = values(0, 0);
+  for (std::size_t i = 0; i < values.extent(0); ++i) {
+    low = std::min(low, values(i, 0));
+    high = std::max(high, values(i, 0));
+  }
+  return {low, high};
+}
+
 bool Run(Omega_h::Library& library)
 {
   // ## The meshes, the spaces and the source
   //
-  // Both spaces are Omega_h's own linear Lagrange spaces: a projection
-  // integrates against the target's basis functions, which needs the
-  // transpose of the target's evaluation, and Intersection needs Omega_h
-  // meshes on both sides.
+  // Both spaces are Omega_h's own linear Lagrange spaces: Intersection needs
+  // Omega_h meshes on both sides.
   const auto cartesian = pcms::csys::CreateCartesian(2);
   auto source_mesh =
     Omega_h::build_box(library.world(), OMEGA_H_SIMPLEX, 1.0, 1.0, 0.0,
@@ -124,231 +143,177 @@ bool Run(Omega_h::Library& library)
   };
   auto source = source_space->CreateFunction<Real>("u");
   pcms::Interpolate(exact, source);
+  const auto exact_function = pcms::CreateAnalyticFunction(exact, cartesian);
 
-  // ## The table
+  // ## Interpolation
   //
-  // Each row applies a transfer operator, made once, to the source and
-  // measures the result. `l2_bound` is a loose bound on the row's L2 error;
-  // `exact_degree` is the highest moment degree the row must hold to round-off
-  // (-1: none).
-  bool ok = true;
-  std::printf("%-42s %9s %9s %9s  %s\n", "method", "L2 error", "0th mom.",
-              "1st mom.", "notes");
-  const auto row = [&](const char* method,
-                       const pcms::TransferOperator<Real>& transfer,
-                       Real l2_bound, int exact_degree, const char* notes) {
-    auto target = target_space->CreateFunction<Real>("u");
-    transfer.Apply(source, target);
-    const Real l2 = pcms::L2NormDifference(target, exact);
-    const auto [zeroth, first] = MomentErrors(source, target);
-    std::printf("%-42s %9s %9s %9s  %s\n", method, Format(l2).c_str(),
-                Format(zeroth).c_str(), Format(first).c_str(), notes);
-    if (!(l2 < l2_bound)) {
-      std::fprintf(stderr, "FAILED: %s: L2 error %.2e above %.0e\n", method, l2,
-                   l2_bound);
-      ok = false;
-    }
-    if ((exact_degree >= 0 && !(zeroth < MomentTolerance)) ||
-        (exact_degree >= 1 && !(first < MomentTolerance))) {
-      std::fprintf(stderr, "FAILED: %s: moments not exact\n", method);
-      ok = false;
-    }
-    return target;
-  };
-
-  // ## Interpolation, the baseline
-  //
-  // The source's values at the target's vertices: the cheapest transfer, and
-  // the moments are only as good as the target mesh resolves the field.
-  const std::shared_ptr<const pcms::TransferOperator<Real>> interpolation =
+  // Each transfer is made once and kept in `rows`, with what to check of its
+  // result. Making an operator does the work that depends only on the spaces:
+  // it locates the points where it evaluates the source on the source's
+  // geometry (the target's DOF holders for an interpolation, the integration
+  // points for a projection), and a projection sets up its mass matrix and
+  // its solver. Applying it, below, only evaluates the source and solves.
+  std::vector<Row> rows;
+  const Operator interpolation =
     pcms::CreateInterpolator<Real>(source_space, target_space);
-  row("interpolation", *interpolation, 2e-2, -1,
-      "values at the target's vertices");
+  rows.push_back({"interpolation", interpolation, 2e-2, -1, true});
 
   // ## Projection with the default options
   //
   // Gauss quadrature on the target's cells and the consistent mass matrix.
-  // The Gauss rule does not see the kinks of the source inside the target's
-  // cells, so the moments are off by that much. The operator is kept: it is
-  // the control variate of a row below.
-  const std::shared_ptr<const pcms::TransferOperator<Real>> gauss =
-    pcms::CreateProjection(source_space, target_space);
-  row("projection (Gauss)", *gauss, 2e-2, -1,
-      "Gauss misses the source's kinks");
+  // The operator is kept: it is the control variate of a row below.
+  const Operator gauss = pcms::CreateProjection(source_space, target_space);
+  rows.push_back({"projection (Gauss)", gauss, 2e-2, -1});
 
   // ## Exact integration
-  //
-  // Intersection integrates over the pieces the two meshes cut each other
-  // into, on which the source is a polynomial: the integrals are exact, and
-  // so are the moments, to the tolerance of the mass solve.
-  row("Intersection",
-      *pcms::CreateProjection(source_space, target_space,
-                              {.integration = pcms::Intersection{}}),
-      2e-2, -1, "exact integrals over the cut cells");
+  rows.push_back({"Intersection",
+                  pcms::CreateProjection(source_space, target_space,
+                                         {.integration = pcms::Intersection{}}),
+                  2e-2, -1});
 
   // ## Monte Carlo integration
   //
-  // MonteCarlo{n, seed} takes n uniform random points in each target cell;
-  // a cell's points depend only on the seed and its global id, so on a
-  // partitioned mesh the result is the same on any number of ranks.
-  // Without a control variate the projection sees the sampling noise of
-  // the whole field.
+  // MonteCarlo{n, seed} takes n uniform random points in each target cell.
   const pcms::MonteCarlo monte_carlo{Samples, Seed};
-  using Operator = std::shared_ptr<const pcms::TransferOperator<Real>>;
-  const Operator no_control = pcms::CreateProjection(
-    source_space, target_space,
-    {.integration = monte_carlo, .control_variate = pcms::NoControlVariate{}});
-  row("MonteCarlo, no control var.", *no_control, 1.0, -1,
-      "sampling noise of the whole field");
+  rows.push_back(
+    {"MonteCarlo, no control var.",
+     pcms::CreateProjection(source_space, target_space,
+                            {.integration = monte_carlo,
+                             .control_variate = pcms::NoControlVariate{}}),
+     1.0, -1});
 
-  // A sampled integration has a control variate by default: the
-  // interpolation onto the target, whose projection is exact, so that the
-  // samples integrate only the residual source - interpolant.
-  const Operator sampled = pcms::CreateProjection(source_space, target_space,
-                                                  {.integration = monte_carlo});
-  row("MonteCarlo", *sampled, 2e-2, -1, "default control variate: interpolant");
+  // The default control variate: the interpolation onto the target.
+  rows.push_back({"MonteCarlo",
+                  pcms::CreateProjection(source_space, target_space,
+                                         {.integration = monte_carlo}),
+                  2e-2, -1});
 
-  // Any transfer operator from the source onto the target space can be the
-  // control variate, here the Gauss projection made above.
-  const Operator gauss_control = pcms::CreateProjection(
-    source_space, target_space,
-    {.integration = monte_carlo, .control_variate = gauss});
-  row("MonteCarlo, Gauss control var.", *gauss_control, 2e-2, -1,
-      "control variate: an operator");
+  // Any transfer operator onto the target space, here the Gauss projection.
+  rows.push_back({"MonteCarlo, Gauss control var.",
+                  pcms::CreateProjection(
+                    source_space, target_space,
+                    {.integration = monte_carlo, .control_variate = gauss}),
+                  2e-2, -1});
 
-  // CrossFit fits the control variate to the samples themselves: those of
-  // each fold see a fit of the others, which keeps the integral unbiased
-  // with no transfer but the samples.
-  const Operator cross_fit = pcms::CreateProjection(
-    source_space, target_space,
-    {.integration = monte_carlo, .control_variate = pcms::CrossFit{}});
-  row("MonteCarlo, CrossFit", *cross_fit, 2e-1, -1,
-      "control variate fitted to the samples");
+  // A control variate fitted to the samples themselves.
+  rows.push_back({"MonteCarlo, CrossFit",
+                  pcms::CreateProjection(source_space, target_space,
+                                         {.integration = monte_carlo,
+                                          .control_variate = pcms::CrossFit{}}),
+                  2e-1, -1});
 
-  // The mass matrix may be sampled too: with the right-hand side's
-  // MonteCarlo rule it is integrated on the same points, which makes the
-  // projection a least-squares fit to the samples. The fit reproduces the
-  // target's functions exactly, so a control variate changes nothing, and
-  // its bias, from inverting a sampled matrix, is small. It needs enough
-  // samples in each basis function's support: with one per cell the fit is
-  // poorly determined and some seeds give large errors.
-  const Operator sampled_mass = pcms::CreateProjection(
-    source_space, target_space,
-    {.integration = monte_carlo, .mass = {.integration = monte_carlo}});
-  row("MonteCarlo, sampled mass", *sampled_mass, 2e-2, -1,
-      "least squares on the samples");
+  // The mass matrix integrated on the right-hand side's samples, with 4 and
+  // with 1 sample per cell.
+  rows.push_back(
+    {"MonteCarlo, sampled mass",
+     pcms::CreateProjection(
+       source_space, target_space,
+       {.integration = monte_carlo, .mass = {.integration = monte_carlo}}),
+     2e-2, -1});
   const pcms::MonteCarlo one_sample{1, Seed};
-  const Operator sparse_mass = pcms::CreateProjection(
-    source_space, target_space,
-    {.integration = one_sample, .mass = {.integration = one_sample}});
-  row("MonteCarlo 1/cell, sampled mass", *sparse_mass, 1.0, -1,
-      "too few samples per basis function");
+  rows.push_back({"MonteCarlo 1/cell, sampled mass",
+                  pcms::CreateProjection(source_space, target_space,
+                                         {.integration = one_sample,
+                                          .mass = {.integration = one_sample}}),
+                  1.0, -1});
 
-  // Integration also takes a Quadrature: points bound on the target's
-  // geometry with their weights, e.g. a quasi-random rule or particles. Its
-  // `degree` says whether it is sampled (-1), and the defaults follow: this
-  // Monte Carlo rule gives the MonteCarlo row exactly.
-  row("Quadrature (MonteCarlo rule)",
-      *pcms::CreateProjection(source_space, target_space,
-                              {.integration = pcms::CreateMonteCarloQuadrature(
-                                 target_geometry, Samples, Seed)}),
-      2e-2, -1, "same as the MonteCarlo row");
+  // A Quadrature of one's own: points bound on the target's geometry with
+  // their weights. This one is the MonteCarlo rule's.
+  rows.push_back(
+    {"Quadrature (MonteCarlo rule)",
+     pcms::CreateProjection(source_space, target_space,
+                            {.integration = pcms::CreateMonteCarloQuadrature(
+                               target_geometry, Samples, Seed)}),
+     2e-2, -1});
 
-  // ## Exact moments: CreateConstrained
+  // ## Exact moments
   //
-  // CreateConstrained wraps any transfer: its result, with the component along
-  // the moments replaced by that of the source, the smallest change in L2. The
-  // moments then hold to round-off whatever the integration, and the error of
-  // a Monte Carlo projection lies only in the rest: each Monte Carlo row
-  // above, constrained, keeps its L2 error.
+  // CreateConstrained wraps any transfer; Moments{} asks for the moments of
+  // the degree the target reproduces, here 0 and 1. It wraps the operators
+  // made above, so their setup is shared: the Gauss projection and every
+  // Monte Carlo row, with the same L2 bound.
   const std::vector<pcms::LinearConstraint> moments{pcms::Moments{}};
-  row("Gauss + moments", *pcms::CreateConstrained(gauss, moments), 2e-2, 1,
-      "CreateConstrained(projection)");
-  struct Constrained
-  {
-    const char* method;
-    Operator transfer;
-    Real l2_bound;
-  };
-  for (const auto& [method, transfer, l2_bound] :
-       {Constrained{"MonteCarlo, no control var. + moments", no_control, 1.0},
-        Constrained{"MonteCarlo + moments", sampled, 2e-2},
-        Constrained{"MonteCarlo, Gauss control var. + moments", gauss_control,
-                    2e-2},
-        Constrained{"MonteCarlo, CrossFit + moments", cross_fit, 2e-1},
-        Constrained{"MonteCarlo, sampled mass + moments", sampled_mass, 2e-2},
-        Constrained{"MonteCarlo 1/cell, sampled mass + moments", sparse_mass,
-                    1.0}}) {
-    row(method, *pcms::CreateConstrained(transfer, moments), l2_bound, 1, "");
+  const auto unconstrained = rows;
+  for (const auto& row : unconstrained) {
+    if (row.transfer == gauss || row.method.starts_with("MonteCarlo")) {
+      rows.push_back({row.method + " + moments",
+                      pcms::CreateConstrained(row.transfer, moments),
+                      row.l2_bound, 1});
+    }
   }
 
-  // On an interpolation, the total alone (Moments{0}) is the classic global
-  // fix-up: one constant shift.
-  row("interpolation + total",
-      *pcms::CreateConstrained(interpolation, {pcms::Moments{0}}), 2e-2, 0,
-      "global fix-up: a constant shift");
+  // The total alone, Moments{0}, on an interpolation.
+  rows.push_back({"interpolation + total",
+                  pcms::CreateConstrained(interpolation, {pcms::Moments{0}}),
+                  2e-2, 0});
 
-  // ## The lumped mass matrix and bounds
+  // ## The lumped mass matrix
   //
-  // The lumped mass matrix is the diagonal of its row sums: each value is a
-  // weighted mean of the source over its basis function's support, so the
-  // result stays within the source's bounds and, with exact integrals, keeps
-  // the total; it smears the field. The operator says so: its properties hold
-  // Moments{0} and `bounded`, so constraining it to the total is a no-op.
-  // Asking for the 1st moments too moves the result along x and y, which
-  // can leave the bounds: bounds and exact 1st moments are a trade-off.
-  const std::shared_ptr<const pcms::TransferOperator<Real>> lumped_operator =
+  // The lumped projection's properties already hold the total and `bounded`,
+  // so constraining it to the total skips that stage.
+  const Operator lumped =
     pcms::CreateProjection(source_space, target_space,
                            {.integration = pcms::Intersection{},
                             .mass = {.type = pcms::MassMatrixType::Lumped}});
-  const auto lumped_total =
-    pcms::CreateConstrained(lumped_operator, {pcms::Moments{0}});
-  const auto lumped = row("Intersection, lumped", *lumped_total, 1e-1, 0,
-                          "the total stage is skipped");
-  row("Intersection, lumped + moments",
-      *pcms::CreateConstrained(lumped_operator, moments), 1e-1, 1,
-      "exact 1st moments, bounds not guaranteed");
-  if (!lumped_total->GetProperties().bounded) {
-    std::fprintf(stderr, "FAILED: the lumped projection is not bounded\n");
-    ok = false;
-  }
-
-  const auto bounds = [](const pcms::Function<Real>& u) {
-    const auto values = u.GetDOFHolderDataHost().GetValues();
-    Real low = values(0, 0);
-    Real high = values(0, 0);
-    for (std::size_t i = 0; i < values.extent(0); ++i) {
-      low = std::min(low, values(i, 0));
-      high = std::max(high, values(i, 0));
-    }
-    return std::pair{low, high};
-  };
-  const auto [source_low, source_high] = bounds(source);
-  const auto [lumped_low, lumped_high] = bounds(lumped);
-  std::printf("\nsource in [%.4f, %.4f], lumped target in [%.4f, %.4f]\n",
-              source_low, source_high, lumped_low, lumped_high);
-  if (lumped_low < source_low || lumped_high > source_high) {
-    std::fprintf(stderr, "FAILED: the lumped projection leaves the bounds\n");
-    ok = false;
-  }
+  rows.push_back({"Intersection, lumped",
+                  pcms::CreateConstrained(lumped, {pcms::Moments{0}}), 1e-1, 0,
+                  true});
+  rows.push_back({"Intersection, lumped + moments",
+                  pcms::CreateConstrained(lumped, moments), 1e-1, 1});
 
   // ## Another target order
   //
-  // The target may be of another order: onto order 0, one value per
-  // triangle, the projection gives the cell averages, and preserves the 0th
-  // moment, the only one order 0 reproduces.
+  // Onto order 0, one value per triangle: the cell averages.
   const auto cells = pcms::CreateLagrangeSpace(target_geometry, 0, 1, native);
-  auto averages = cells->CreateFunction<Real>("u");
-  pcms::CreateProjection(source_space, cells,
-                         {.integration = pcms::Intersection{}})
-    ->Apply(source, averages);
-  const Real average_l2 = pcms::L2NormDifference(averages, exact);
-  const Real average_moment = pcms::MomentError(source, averages);
-  std::printf("order 0 target (Intersection): L2 error %s, 0th mom. %s\n",
-              Format(average_l2).c_str(), Format(average_moment).c_str());
-  if (!(average_l2 < 2e-1) || !(average_moment < MomentTolerance)) {
-    std::fprintf(stderr, "FAILED: the order 0 projection\n");
-    ok = false;
+  rows.push_back({"order 0, Intersection",
+                  pcms::CreateProjection(source_space, cells,
+                                         {.integration = pcms::Intersection{}}),
+                  2e-1, 0});
+
+  // ## Applying and measuring
+  //
+  // Each row applies its transfer to the source, prints the L2 error of the
+  // result against the closed form, its moment errors and its range, and
+  // checks them: the L2 error against a loose bound, the moments of degree
+  // up to `exact_degree` (-1: none) to round-off, and, for a transfer that
+  // reports `bounded`, the range within the source's. Every row measures its
+  // L2 error with the same Gauss rule on the target mesh: each space has a
+  // quadrature of its own, but the order 0 one is the centroid rule, where
+  // cell averages are second-order accurate.
+  const auto quadrature = pcms::CreateGaussQuadrature(target_geometry, 2);
+  const auto [source_low, source_high] = Bounds(source);
+  std::printf("%-42s %9s %9s %9s %7s %7s\n", "method", "L2 error", "0th mom.",
+              "1st mom.", "min", "max");
+  std::printf("%-42s %9s %9s %9s %7.4f %7.4f\n", "source", "", "", "",
+              source_low, source_high);
+  // Every check runs: `Check(...) && ok`, not `ok && Check(...)`.
+  bool ok = true;
+  for (const auto& [method, transfer, l2_bound, exact_degree, bounded] : rows) {
+    auto target = transfer->GetTargetSpace()->CreateFunction<Real>("u");
+    transfer->Apply(source, target);
+    const pcms::L2Integral error_of(transfer->GetTargetSpace(),
+                                    exact_function.GetSpacePtr(), quadrature);
+    const Real l2 = error_of.NormDifference(target, exact_function);
+    const auto [zeroth, first] = MomentErrors(source, target);
+    const auto [low, high] = Bounds(target);
+    std::printf("%-42s %9s %9s %9s %7.4f %7.4f\n", method.c_str(),
+                Format(l2).c_str(), Format(zeroth).c_str(),
+                Format(first).c_str(), low, high);
+    ok = Check(l2 < l2_bound, method + ": the L2 error") && ok;
+    if (exact_degree >= 0) {
+      ok = Check(zeroth < MomentTolerance, method + ": the 0th moment") && ok;
+    }
+    if (exact_degree >= 1) {
+      ok = Check(first < MomentTolerance, method + ": the 1st moments") && ok;
+    }
+    ok = Check(transfer->GetProperties().bounded == bounded,
+               method + ": the bounded property") &&
+         ok;
+    if (bounded) {
+      ok = Check(low >= source_low && high <= source_high,
+                 method + ": the bounds") &&
+           ok;
+    }
   }
   return ok;
 }

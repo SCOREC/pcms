@@ -1,44 +1,105 @@
-# compare
+# transfer/compare
 
-A smooth field, linear Lagrange on a 24 x 24 triangle mesh of the unit square,
-transferred onto linear Lagrange on a non-nested 10 x 10 mesh in every way
-PCMS offers, one row each. First interpolation and `CreateProjection` with
-each integration: the default Gauss rule, the exact `Intersection` of the
-meshes, `MonteCarlo` samples without a control variate, with the default one
-(the interpolant), with an operator and with `CrossFit`, a sampled mass matrix
-(with 4 samples per cell and with 1), and a `Quadrature` of one's own. Then
-`CreateConstrained` around them: exact moments for the Gauss projection and
-every Monte Carlo variant, the classic global fix-up (an exact total) for the
-interpolation, and the lumped projection, whose properties already hold the
-total and `bounded`, with and without the 1st moments. Each row prints the L2
-error against the closed form and the errors of the 0th and 1st moments; the
-program checks loose bounds on the L2 errors, the moments each constrained row
-asks for to round-off, and that the lumped projection stays within the
-source's bounds. A last projection onto order 0 gives the cell averages.
+Every way PCMS transfers a field onto another mesh, side by side, with the L2
+error and the moment errors of each.
 
-The rows show the trade-offs: interpolation is cheapest but does not keep the
-moments; a projection keeps them only as well as it integrates, and
-`CreateConstrained` makes them exact whatever the integration; Monte Carlo
-without a control variate is noisy, and a control variate takes the noise down
-to the residual; a sampled mass matrix fits the samples by least squares,
-needs no control variate and is only slightly biased, but needs several
-samples in each basis function's support; the lumped mass matrix keeps the
-bounds and the total but smears the field, and exact 1st moments on top of it
-give up the bounds.
+## Introduction
 
-APIs: `CreateInterpolator`, `CreateProjection` with `ProjectionOptions`
-(`integration`: `Gauss`, `Intersection`, `MonteCarlo`, a `Quadrature` from
-`CreateMonteCarloQuadrature`; `control_variate`: `NoControlVariate`, a
-`std::shared_ptr<const TransferOperator<Real>>`, `CrossFit`; `mass`:
-`MassMatrix` with `MassMatrixType::Lumped` or a sampled `integration`),
-`CreateConstrained` with `Moments`, `TransferOperator::GetProperties`,
-`L2NormDifference`, `MomentResiduals`, `MomentError`. Python:
-`pcms.create_projection(source, target_space, integration=, control_variate=,
-mass=pcms.MassMatrix(...))`, `pcms.create_constrained(transfer,
-[pcms.Moments(degree)])`, `transfer.properties`, `pcms.MonteCarlo`,
-`pcms.Intersection`, `pcms.CrossFit`, `pcms.NoControlVariate`,
-`pcms.create_monte_carlo_quadrature`, `pcms.l2_norm_difference`,
-`pcms.moment_residuals`, `pcms.moment_error`.
+A smooth field, $u = e^x \sin(\pi y)$, is interpolated into linear Lagrange
+on a fine triangle mesh of the unit square (24 × 24 cells), and transferred
+onto linear Lagrange on a coarser mesh (10 × 10) whose vertices do not line up
+with the fine one.
 
-Run: `ctest -R example_transfer_compare` in the build, or
-`python3 examples/transfer/compare/main.py`.
+Each transfer is one row of a table: the L2 error of its result against the
+closed form, and the errors of its 0th and 1st moments (the integrals of the
+field times $1$, $x$ and $y$) against the source. Each row also prints the
+smallest and the largest value of the result. The program checks a loose
+bound on each L2 error, the moments each constrained row asks for to
+round-off, whether each transfer reports itself `bounded`, and that the
+results of those that do stay within the source's range.
+
+The program's steps, as the sections of
+[main.cpp](https://github.com/SCOREC/pcms/blob/develop/examples/transfer/compare/main.cpp)
+and
+[main.py](https://github.com/SCOREC/pcms/blob/develop/examples/transfer/compare/main.py):
+
+1. **The meshes, the spaces and the source**: the two meshes, a linear
+   Lagrange space on each, and the source set from the closed form.
+2. **Interpolation**: the baseline. Each transfer is made once and kept in a
+   list of rows, with what its result is checked against. Making an
+   operator locates the points where it evaluates the source, and a
+   projection also sets up its mass matrix and solver; applying it later
+   only evaluates and solves.
+3. **Projection with the default options**: Gauss integration and the
+   consistent mass matrix.
+4. **Exact integration**: `Intersection`.
+5. **Monte Carlo integration**: `MonteCarlo` with no control variate, the
+   default one (the interpolation), an operator (the Gauss projection) and
+   `CrossFit`; a sampled mass matrix with 4 and with 1 sample per cell; and a
+   `Quadrature` built from the same Monte Carlo rule.
+6. **Exact moments**: `CreateConstrained` around the operators made above,
+   the Gauss projection and every Monte Carlo variant, and the total alone
+   around the interpolation.
+7. **The lumped mass matrix**: with `Intersection`, alone and with exact 1st
+   moments.
+8. **Another target order**: the projection onto order 0, one value per
+   triangle.
+9. **Applying and measuring**: each row applies its transfer to the source,
+   prints the L2 error against the closed form and the errors of the 0th and
+   1st moments against the source, and the result's range, and checks them.
+   All rows measure the L2 error with the same Gauss rule on the target mesh.
+
+## Running
+
+Needs PCMS with Omega_h. Runs on one rank.
+
+```console
+ctest -R example_transfer_compare
+python3 examples/transfer/compare/main.py
+```
+
+## Results
+
+Output:
+
+```
+method                                      L2 error  0th mom.  1st mom.     min     max
+source                                                                    0.0000  2.7183
+interpolation                                1.2e-02   8.1e-03   2.2e-03  0.0000  2.7183
+projection (Gauss)                           3.6e-03   6.5e-05   2.0e-05 -0.0046  2.7327
+Intersection                                 3.5e-03   < 1e-13   < 1e-13 -0.0048  2.7345
+MonteCarlo, no control var.                  3.6e-01   6.2e-03   7.8e-03 -0.2062  4.9528
+MonteCarlo                                   4.5e-03   1.1e-04   2.8e-04 -0.0057  2.7426
+MonteCarlo, Gauss control var.               4.1e-03   3.6e-05   2.6e-04 -0.0075  2.7432
+MonteCarlo, CrossFit                         2.2e-02   3.8e-04   2.4e-03 -0.3360  2.7318
+MonteCarlo, sampled mass                     4.2e-03   2.2e-04   3.5e-04 -0.0047  2.7436
+MonteCarlo 1/cell, sampled mass              9.0e-03   1.0e-03   2.2e-04 -0.0735  2.7499
+Quadrature (MonteCarlo rule)                 4.5e-03   1.1e-04   2.8e-04 -0.0057  2.7426
+projection (Gauss) + moments                 3.6e-03   < 1e-13   < 1e-13 -0.0047  2.7326
+MonteCarlo, no control var. + moments        3.6e-01   < 1e-13   < 1e-13 -0.2145  4.9480
+MonteCarlo + moments                         4.5e-03   < 1e-13   < 1e-13 -0.0063  2.7418
+MonteCarlo, Gauss control var. + moments     4.1e-03   < 1e-13   < 1e-13 -0.0083  2.7425
+MonteCarlo, CrossFit + moments               2.2e-02   < 1e-13   < 1e-13 -0.3309  2.7311
+MonteCarlo, sampled mass + moments           4.3e-03   < 1e-13   < 1e-13 -0.0056  2.7425
+MonteCarlo 1/cell, sampled mass + moments    8.8e-03   < 1e-13   < 1e-13 -0.0725  2.7504
+interpolation + total                        7.3e-03   < 1e-13   2.2e-03  0.0081  2.7264
+Intersection, lumped                         5.5e-02   < 1e-13   4.1e-03  0.0793  2.6052
+Intersection, lumped + moments               5.5e-02   < 1e-13   < 1e-13  0.0742  2.6153
+order 0, Intersection                        9.8e-02   < 1e-13   2.4e-04  0.1063  2.6046
+```
+
+`< 1e-13` is round-off.
+
+## APIs
+
+| C++ | Python |
+|---|---|
+| `CreateInterpolator` | `pcms.create_interpolator` |
+| `CreateProjection` with `ProjectionOptions` | `pcms.create_projection(source, target_space, integration=, control_variate=, mass=)` |
+| `Intersection`, `MonteCarlo`, `CreateMonteCarloQuadrature` | `pcms.Intersection`, `pcms.MonteCarlo`, `pcms.create_monte_carlo_quadrature` |
+| `NoControlVariate`, `CrossFit`, a `TransferOperator` as control variate | `pcms.NoControlVariate`, `pcms.CrossFit`, a transfer as `control_variate` |
+| `MassMatrix`, `MassMatrixType::Lumped` | `pcms.MassMatrix`, `pcms.MassMatrixType.Lumped` |
+| `CreateConstrained` with `Moments` | `pcms.create_constrained(transfer, [pcms.Moments(degree)])` |
+| `TransferOperator::GetProperties`, `GetTargetSpace` | `transfer.properties`, `transfer.get_target_space()` |
+| `L2Integral` with `CreateGaussQuadrature`, `CreateAnalyticFunction` | `pcms.L2Integral`, `pcms.create_gauss_quadrature`, `pcms.create_analytic_space` |
+| `MomentResiduals` | `pcms.moment_residuals` |

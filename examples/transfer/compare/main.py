@@ -1,29 +1,11 @@
 #!/usr/bin/env python3
 """compare: every way PCMS transfers a field onto another mesh, side by side.
 
-A smooth field, linear Lagrange on a fine triangle mesh of the unit square, is
-transferred onto linear Lagrange on a coarser mesh whose vertices do not line
-up with the fine one. Interpolation reads the source at the target's vertices.
-A projection is the best approximation in the L2 norm: it solves M x = b, b_i
-the integral of the source times the target's basis function i, and the
-options choose how those integrals are taken:
-
-  - integration: Gauss on the target's cells (the default), the exact
-    Intersection of the two meshes, MonteCarlo samples, or any Quadrature;
-  - control_variate: a cheap transfer g subtracted from the source before a
-    sampled integration and added back after, so that the samples see only
-    the small residual;
-  - mass: the mass matrix M, consistent or lumped, and its integration.
-
-Any transfer, interpolation or projection, can then be wrapped by
-create_constrained, which makes its result hold the source's moments, the
-integrals of the source times 1, x and y, exactly: the L2-orthogonal
-projection of the result onto the fields with those moments.
-
-Each row prints the L2 error against the closed form and the errors of the 0th
-and 1st moments. main.cpp next to this file is the same program in C++.
+README.md explains the transfers and how to read the output; main.cpp next to
+this file is the same program in C++.
 """
 import sys
+from dataclasses import dataclass
 
 import numpy as np
 import pcms
@@ -37,9 +19,30 @@ TARGET_DIVISIONS = 10
 SAMPLES = 4
 SEED = 2026
 
-# A preserved moment is exact to round-off; below this it prints as such.
+# A moment held exactly is held to round-off; below this it prints as such.
 ROUND_OFF = 1e-13
 MOMENT_TOLERANCE = 1e-12
+
+
+@dataclass
+class Row:
+    """A row of the table: a transfer and what to check of its result."""
+    method: str
+    transfer: pcms.TransferOperator
+    # a loose bound on the L2 error
+    l2_bound: float
+    # the highest degree of the moments held to round-off, -1: none
+    exact_degree: int
+    # whether the transfer reports `bounded`: its result stays within the
+    # source's range
+    bounded: bool = False
+
+
+def check(passed, what):
+    """Prints FAILED: <what> to stderr unless passed; returns passed."""
+    if not passed:
+        print(f"FAILED: {what}", file=sys.stderr)
+    return passed
 
 
 def exact(x):
@@ -47,29 +50,33 @@ def exact(x):
 
 
 def moment_errors(source, target):
-    """The moment errors of `target` against `source`: the 0th, and the
-    largest of the 1st."""
+    """The moment errors of target against source: the 0th, and the largest
+    of the 1st."""
     # moment_residuals integrates u (1, x, y) over each function's own
     # quadrature, the source's on the source mesh and the target's on the
     # target mesh, and returns the differences [monomial][component].
-    residuals = np.abs(
-        pcms.moment_residuals(source, target).residuals.get_values()[:, 0])
+    residuals = np.abs(pcms.moment_residuals(
+        source, target, pcms.Moments(1)).residuals.get_values()[:, 0])
     return residuals[0], residuals[1:].max()
 
 
 def fmt(value):
-    return "< 1e-13" if value < ROUND_OFF else "%.2e" % value
+    return "< 1e-13" if value < ROUND_OFF else f"{value:.2e}"
+
+
+def bounds(u):
+    """The smallest and the largest value of u."""
+    values = u.get_dof_holder_data().get_values()[:, 0]
+    return values.min(), values.max()
 
 
 def main():
     # ## The meshes, the spaces and the source
     #
-    # Both spaces are Omega_h's own linear Lagrange spaces: a projection
-    # integrates against the target's basis functions, which needs the
-    # transpose of the target's evaluation, and Intersection needs Omega_h
-    # meshes on both sides.
-    cartesian = pcms.csys.create_cartesian(2)
+    # Both spaces are Omega_h's own linear Lagrange spaces: Intersection needs
+    # Omega_h meshes on both sides.
     library = omega_h.OmegaHLibrary()
+    cartesian = pcms.csys.create_cartesian(2)
     source_mesh = omega_h.build_box(
         library.world(), omega_h.Family.SIMPLEX, 1.0, 1.0, 0.0,
         SOURCE_DIVISIONS, SOURCE_DIVISIONS, 0, False)
@@ -86,208 +93,169 @@ def main():
 
     source = source_space.create_function("u")
     pcms.interpolate(exact, source)
+    analytic_space = pcms.create_analytic_space(cartesian)
+    exact_function = analytic_space.create_function("exact", exact)
 
-    # ## The table
+    # ## Interpolation
     #
-    # Each row applies a transfer operator, made once, to the source and
-    # measures the result. `l2_bound` is a loose bound on the row's L2 error;
-    # `exact_degree` is the highest moment degree the row must hold to
-    # round-off (-1: none).
-    failures = []
-    print("%-42s %9s %9s %9s  %s"
-          % ("method", "L2 error", "0th mom.", "1st mom.", "notes"))
-
-    def row(method, transfer, l2_bound, exact_degree, notes):
-        target = target_space.create_function("u")
-        transfer.apply(source, target)
-        l2 = pcms.l2_norm_difference(target, exact)
-        zeroth, first = moment_errors(source, target)
-        print("%-42s %9s %9s %9s  %s"
-              % (method, fmt(l2), fmt(zeroth), fmt(first), notes))
-        if not l2 < l2_bound:
-            failures.append("%s: L2 error %.2e above %.0e"
-                            % (method, l2, l2_bound))
-        if ((exact_degree >= 0 and not zeroth < MOMENT_TOLERANCE)
-                or (exact_degree >= 1 and not first < MOMENT_TOLERANCE)):
-            failures.append("%s: moments not exact" % method)
-        return target
-
-    # ## Interpolation, the baseline
-    #
-    # The source's values at the target's vertices: the cheapest transfer,
-    # and the moments are only as good as the target mesh resolves the field.
+    # Each transfer is made once and kept in rows, with what to check of its
+    # result. Making an operator does the work
+    # that depends only on the spaces: it locates the points where it
+    # evaluates the source on the source's geometry (the target's DOF holders
+    # for an interpolation, the integration points for a projection), and a
+    # projection sets up its mass matrix and its solver. Applying it, below,
+    # only evaluates the source and solves.
+    rows = []
     interpolation = pcms.create_interpolator(source_space, target_space)
-    row("interpolation", interpolation, 2e-2, -1,
-        "values at the target's vertices")
+    rows.append(Row("interpolation", interpolation, 2e-2, -1, True))
 
     # ## Projection with the default options
     #
     # Gauss quadrature on the target's cells and the consistent mass matrix.
-    # The Gauss rule does not see the kinks of the source inside the target's
-    # cells, so the moments are off by that much. The operator is kept: it is
-    # the control variate of a row below.
+    # The operator is kept: it is the control variate of a row below.
     gauss = pcms.create_projection(source_space, target_space)
-    row("projection (Gauss)", gauss, 2e-2, -1,
-        "Gauss misses the source's kinks")
+    rows.append(Row("projection (Gauss)", gauss, 2e-2, -1))
 
     # ## Exact integration
-    #
-    # Intersection integrates over the pieces the two meshes cut each other
-    # into, on which the source is a polynomial: the integrals are exact, and
-    # so are the moments, to the tolerance of the mass solve.
-    row("Intersection",
-        pcms.create_projection(source_space, target_space,
-                               integration=pcms.Intersection()),
-        2e-2, -1, "exact integrals over the cut cells")
+    rows.append(Row("Intersection",
+                 pcms.create_projection(source_space, target_space,
+                                        integration=pcms.Intersection()),
+                 2e-2, -1))
 
     # ## Monte Carlo integration
     #
-    # MonteCarlo(n, seed) takes n uniform random points in each target cell;
-    # a cell's points depend only on the seed and its global id, so on a
-    # partitioned mesh the result is the same on any number of ranks.
-    # Without a control variate the projection sees the sampling noise of
-    # the whole field.
+    # MonteCarlo(n, seed) takes n uniform random points in each target cell.
     monte_carlo = pcms.MonteCarlo(SAMPLES, seed=SEED)
-    no_control = pcms.create_projection(
-        source_space, target_space, integration=monte_carlo,
-        control_variate=pcms.NoControlVariate())
-    row("MonteCarlo, no control var.", no_control, 1.0, -1,
-        "sampling noise of the whole field")
+    rows.append(Row("MonteCarlo, no control var.",
+                 pcms.create_projection(
+                     source_space, target_space, integration=monte_carlo,
+                     control_variate=pcms.NoControlVariate()),
+                 1.0, -1))
 
-    # A sampled integration has a control variate by default: the
-    # interpolation onto the target, whose projection is exact, so that the
-    # samples integrate only the residual source - interpolant.
-    sampled = pcms.create_projection(source_space, target_space,
-                                     integration=monte_carlo)
-    row("MonteCarlo", sampled, 2e-2, -1,
-        "default control variate: interpolant")
+    # The default control variate: the interpolation onto the target.
+    rows.append(Row("MonteCarlo",
+                 pcms.create_projection(source_space, target_space,
+                                        integration=monte_carlo),
+                 2e-2, -1))
 
-    # Any transfer operator from the source onto the target space can be the
-    # control variate, here the Gauss projection made above.
-    gauss_control = pcms.create_projection(
-        source_space, target_space, integration=monte_carlo,
-        control_variate=gauss)
-    row("MonteCarlo, Gauss control var.", gauss_control, 2e-2, -1,
-        "control variate: an operator")
+    # Any transfer operator onto the target space, here the Gauss projection.
+    rows.append(Row("MonteCarlo, Gauss control var.",
+                 pcms.create_projection(
+                     source_space, target_space, integration=monte_carlo,
+                     control_variate=gauss),
+                 2e-2, -1))
 
-    # CrossFit fits the control variate to the samples themselves: those of
-    # each fold see a fit of the others, which keeps the integral unbiased
-    # with no transfer but the samples.
-    cross_fit = pcms.create_projection(
-        source_space, target_space, integration=monte_carlo,
-        control_variate=pcms.CrossFit())
-    row("MonteCarlo, CrossFit", cross_fit, 2e-1, -1,
-        "control variate fitted to the samples")
+    # A control variate fitted to the samples themselves.
+    rows.append(Row("MonteCarlo, CrossFit",
+                 pcms.create_projection(
+                     source_space, target_space, integration=monte_carlo,
+                     control_variate=pcms.CrossFit()),
+                 2e-1, -1))
 
-    # The mass matrix may be sampled too: with the right-hand side's
-    # MonteCarlo rule it is integrated on the same points, which makes the
-    # projection a least-squares fit to the samples. The fit reproduces the
-    # target's functions exactly, so a control variate changes nothing, and
-    # its bias, from inverting a sampled matrix, is small. It needs enough
-    # samples in each basis function's support: with one per cell the fit is
-    # poorly determined and some seeds give large errors.
-    sampled_mass = pcms.create_projection(
-        source_space, target_space, integration=monte_carlo,
-        mass=pcms.MassMatrix(integration=monte_carlo))
-    row("MonteCarlo, sampled mass", sampled_mass, 2e-2, -1,
-        "least squares on the samples")
+    # The mass matrix integrated on the right-hand side's samples, with 4 and
+    # with 1 sample per cell.
+    rows.append(Row("MonteCarlo, sampled mass",
+                 pcms.create_projection(
+                     source_space, target_space, integration=monte_carlo,
+                     mass=pcms.MassMatrix(integration=monte_carlo)),
+                 2e-2, -1))
     one_sample = pcms.MonteCarlo(1, seed=SEED)
-    sparse_mass = pcms.create_projection(
-        source_space, target_space, integration=one_sample,
-        mass=pcms.MassMatrix(integration=one_sample))
-    row("MonteCarlo 1/cell, sampled mass", sparse_mass, 1.0, -1,
-        "too few samples per basis function")
+    rows.append(Row("MonteCarlo 1/cell, sampled mass",
+                 pcms.create_projection(
+                     source_space, target_space, integration=one_sample,
+                     mass=pcms.MassMatrix(integration=one_sample)),
+                 1.0, -1))
 
-    # integration also takes a Quadrature: points bound on the target's
-    # geometry with their weights, e.g. a quasi-random rule or particles. Its
-    # degree says whether it is sampled (-1), and the defaults follow: this
-    # Monte Carlo rule gives the MonteCarlo row exactly.
-    row("Quadrature (MonteCarlo rule)",
-        pcms.create_projection(
-            source_space, target_space,
-            integration=pcms.create_monte_carlo_quadrature(
-                target_geometry, SAMPLES, seed=SEED)),
-        2e-2, -1, "same as the MonteCarlo row")
+    # A Quadrature of one's own: points bound on the target's geometry with
+    # their weights. This one is the MonteCarlo rule's.
+    rows.append(Row("Quadrature (MonteCarlo rule)",
+                 pcms.create_projection(
+                     source_space, target_space,
+                     integration=pcms.create_monte_carlo_quadrature(
+                         target_geometry, SAMPLES, seed=SEED)),
+                 2e-2, -1))
 
-    # ## Exact moments: create_constrained
+    # ## Exact moments
     #
-    # create_constrained wraps any transfer: its result, with the component
-    # along the moments replaced by that of the source, the smallest change in
-    # L2. The moments then hold to round-off whatever the integration, and the
-    # error of a Monte Carlo projection lies only in the rest: each Monte
-    # Carlo row above, constrained, keeps its L2 error.
+    # create_constrained wraps any transfer; Moments() asks for the moments of
+    # the degree the target reproduces, here 0 and 1. It wraps the operators
+    # made above, so their setup is shared: the Gauss projection and every
+    # Monte Carlo row, with the same L2 bound.
     moments = [pcms.Moments()]
-    row("Gauss + moments", pcms.create_constrained(gauss, moments), 2e-2, 1,
-        "create_constrained(projection)")
-    for method, transfer, l2_bound in (
-            ("MonteCarlo, no control var. + moments", no_control, 1.0),
-            ("MonteCarlo + moments", sampled, 2e-2),
-            ("MonteCarlo, Gauss control var. + moments", gauss_control, 2e-2),
-            ("MonteCarlo, CrossFit + moments", cross_fit, 2e-1),
-            ("MonteCarlo, sampled mass + moments", sampled_mass, 2e-2),
-            ("MonteCarlo 1/cell, sampled mass + moments", sparse_mass, 1.0)):
-        row(method, pcms.create_constrained(transfer, moments), l2_bound, 1,
-            "")
+    rows += [Row(f"{row.method} + moments",
+                 pcms.create_constrained(row.transfer, moments), row.l2_bound, 1)
+             for row in list(rows)
+             if row.transfer is gauss or row.method.startswith("MonteCarlo")]
 
-    # On an interpolation, the total alone (Moments(0)) is the classic global
-    # fix-up: one constant shift.
-    row("interpolation + total",
-        pcms.create_constrained(interpolation, [pcms.Moments(0)]), 2e-2, 0,
-        "global fix-up: a constant shift")
+    # The total alone, Moments(0), on an interpolation.
+    rows.append(Row("interpolation + total",
+                 pcms.create_constrained(interpolation, [pcms.Moments(0)]),
+                 2e-2, 0))
 
-    # ## The lumped mass matrix and bounds
+    # ## The lumped mass matrix
     #
-    # The lumped mass matrix is the diagonal of its row sums: each value is a
-    # weighted mean of the source over its basis function's support, so the
-    # result stays within the source's bounds and, with exact integrals, keeps
-    # the total; it smears the field. The operator says so: its properties
-    # hold Moments(0) and `bounded`, so constraining it to the total is a
-    # no-op. Asking for the 1st moments too moves the result along x and y,
-    # which can leave the bounds: bounds and exact 1st moments are a
-    # trade-off.
-    lumped_operator = pcms.create_projection(
+    # The lumped projection's properties already hold the total and
+    # `bounded`, so constraining it to the total skips that stage.
+    lumped = pcms.create_projection(
         source_space, target_space, integration=pcms.Intersection(),
         mass=pcms.MassMatrix(pcms.MassMatrixType.Lumped))
-    lumped_total = pcms.create_constrained(lumped_operator, [pcms.Moments(0)])
-    lumped = row("Intersection, lumped", lumped_total, 1e-1, 0,
-                 "the total stage is skipped")
-    row("Intersection, lumped + moments",
-        pcms.create_constrained(lumped_operator, moments), 1e-1, 1,
-        "exact 1st moments, bounds not guaranteed")
-    if not lumped_total.properties.bounded:
-        failures.append("the lumped projection is not bounded")
-
-    def bounds(u):
-        values = u.get_dof_holder_data().get_values()[:, 0]
-        return values.min(), values.max()
-
-    source_low, source_high = bounds(source)
-    lumped_low, lumped_high = bounds(lumped)
-    print("\nsource in [%.4f, %.4f], lumped target in [%.4f, %.4f]"
-          % (source_low, source_high, lumped_low, lumped_high))
-    if lumped_low < source_low or lumped_high > source_high:
-        failures.append("the lumped projection leaves the bounds")
+    rows.append(Row("Intersection, lumped",
+                    pcms.create_constrained(lumped, [pcms.Moments(0)]), 1e-1, 0,
+                    True))
+    rows.append(Row("Intersection, lumped + moments",
+                 pcms.create_constrained(lumped, moments), 1e-1, 1))
 
     # ## Another target order
     #
-    # The target may be of another order: onto order 0, one value per
-    # triangle, the projection gives the cell averages, and preserves the 0th
-    # moment, the only one order 0 reproduces.
+    # Onto order 0, one value per triangle: the cell averages.
     cells = pcms.create_lagrange_space(target_geometry, 0, 1, backend=native)
-    averages = cells.create_function("u")
-    pcms.create_projection(source_space, cells,
-                           integration=pcms.Intersection()).apply(
-                               source, averages)
-    average_l2 = pcms.l2_norm_difference(averages, exact)
-    average_moment = pcms.moment_error(source, averages)
-    print("order 0 target (Intersection): L2 error %s, 0th mom. %s"
-          % (fmt(average_l2), fmt(average_moment)))
-    if not (average_l2 < 2e-1 and average_moment < MOMENT_TOLERANCE):
-        failures.append("the order 0 projection")
+    rows.append(Row("order 0, Intersection",
+                 pcms.create_projection(source_space, cells,
+                                        integration=pcms.Intersection()),
+                 2e-1, 0))
 
-    for failure in failures:
-        print("FAILED: " + failure, file=sys.stderr)
-    return 1 if failures else 0
+    # ## Applying and measuring
+    #
+    # Each row applies its transfer to the source, prints the L2 error of the
+    # result against the closed form, its moment errors and its range, and
+    # checks them: the L2 error against a loose bound, the moments of degree
+    # up to exact_degree (-1: none) to round-off, and, for a transfer that
+    # reports `bounded`, the range within the source's. Every row measures its
+    # L2 error with the same Gauss rule on the target mesh: each space has a
+    # quadrature of its own, but the order 0 one is the centroid rule, where
+    # cell averages are second-order accurate.
+    quadrature = pcms.create_gauss_quadrature(target_geometry, 2)
+    source_low, source_high = bounds(source)
+    print(f"{'method':<42} {'L2 error':>9} {'0th mom.':>9} {'1st mom.':>9} "
+          f"{'min':>7} {'max':>7}")
+    print(f"{'source':<42} {'':>9} {'':>9} {'':>9} "
+          f"{source_low:7.4f} {source_high:7.4f}")
+    # Every check runs: `check(...) and ok`, not `ok and check(...)`.
+    ok = True
+    for row in rows:
+        method = row.method
+        target = row.transfer.get_target_space().create_function("u")
+        row.transfer.apply(source, target)
+        error_of = pcms.L2Integral(row.transfer.get_target_space(),
+                                   analytic_space, quadrature)
+        l2 = error_of.norm_difference(target, exact_function)
+        zeroth, first = moment_errors(source, target)
+        low, high = bounds(target)
+        print(f"{method:<42} {fmt(l2):>9} {fmt(zeroth):>9} {fmt(first):>9} "
+              f"{low:7.4f} {high:7.4f}")
+        ok = check(l2 < row.l2_bound, f"{method}: the L2 error") and ok
+        if row.exact_degree >= 0:
+            ok = check(zeroth < MOMENT_TOLERANCE,
+                       f"{method}: the 0th moment") and ok
+        if row.exact_degree >= 1:
+            ok = check(first < MOMENT_TOLERANCE,
+                       f"{method}: the 1st moments") and ok
+        ok = check(row.transfer.properties.bounded == row.bounded,
+                   f"{method}: the bounded property") and ok
+        if row.bounded:
+            ok = check(low >= source_low and high <= source_high,
+                       f"{method}: the bounds") and ok
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

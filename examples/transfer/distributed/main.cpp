@@ -1,21 +1,8 @@
 // distributed: transfers between two meshes partitioned over several MPI
 // ranks.
 //
-// The source and the target are triangle meshes of the unit square at
-// different resolutions, each partitioned over all ranks, and differently:
-// the target is turned half a turn, so that the part of the square a rank
-// holds of the target lies mostly in source cells other ranks own. The
-// transfer code is the same as for serial meshes: PCMS sees that the meshes
-// are partitioned, and finds and asks the rank that owns each point itself.
-// Every call below is collective over the ranks.
-//
-// The program interpolates a field that changes in time, with the operators
-// built once, and projects a field P1 does not reproduce with exact moments.
-// The results are the same, to round-off, on any number of ranks: run it on
-// 1 and on 4 and compare. main.py next to this file is the same program in
-// Python.
-//
-//   mpiexec -n 4 ./transfer_distributed
+// README.md explains the program and its output; main.py next to this file
+// is the same program in Python.
 
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/field/analytic_function.hpp>
@@ -83,6 +70,15 @@ struct Wave
   }
 };
 
+// Prints "FAILED: <what>" to stderr unless `passed`; returns `passed`.
+bool Check(bool passed, const std::string& what)
+{
+  if (!passed) {
+    std::fprintf(stderr, "FAILED: %s\n", what.c_str());
+  }
+  return passed;
+}
+
 std::string Format(Real value)
 {
   if (value < RoundOff) {
@@ -106,6 +102,8 @@ void TurnHalf(Omega_h::Mesh& mesh)
 
 bool Run(Omega_h::Library& library)
 {
+  // Every call below is collective over the ranks. The results are the same
+  // on every rank: rank 0 prints them and checks them.
   const auto world = library.world();
   const bool root = world->rank() == 0;
 
@@ -134,7 +132,7 @@ bool Run(Omega_h::Library& library)
   auto target = target_space->CreateFunction<Real>("u");
 
   if (root) {
-    std::printf("on %d rank(s)\n", world->size());
+    std::printf("ranks: %d\n", world->size());
   }
 
   // ## Interpolation in a time loop
@@ -161,7 +159,7 @@ bool Run(Omega_h::Library& library)
       std::max(interpolation_error, error_of.NormDifference(target, linear));
   }
   if (root) {
-    std::printf("interpolation, %d steps: L2 error %s\n", NumSteps,
+    std::printf("interpolation, largest L2 error over %d steps: %s\n", NumSteps,
                 Format(interpolation_error).c_str());
   }
 
@@ -179,20 +177,23 @@ bool Run(Omega_h::Library& library)
   const Real moment_error = pcms::MomentError(source, target);
   const Real integral = pcms::L2Integral(target_space).Apply(target);
   if (root) {
-    std::printf("projection: L2 error %.6e, moment error %s\n",
-                projection_error, Format(moment_error).c_str());
-    std::printf("integral of the projection: %.12f\n", integral);
+    std::printf("projection, L2 error: %.2e\n", projection_error);
+    std::printf("projection, moment error: %s\n", Format(moment_error).c_str());
+    std::printf("projection, integral: %.12f\n", integral);
   }
 
+  // Every check runs: `Check(...) && ok`, not `ok && Check(...)`.
   bool ok = true;
-  if (!(interpolation_error < RoundOff)) {
-    std::fprintf(stderr, "FAILED: the interpolation is not exact\n");
-    ok = false;
-  }
-  if (!(projection_error < ProjectionTolerance) ||
-      !(moment_error < MomentTolerance)) {
-    std::fprintf(stderr, "FAILED: the projection's error or moments\n");
-    ok = false;
+  if (root) {
+    ok =
+      Check(interpolation_error < RoundOff, "the interpolation's L2 error") &&
+      ok;
+    ok = Check(projection_error < ProjectionTolerance,
+               "the projection's L2 error") &&
+         ok;
+    ok =
+      Check(moment_error < MomentTolerance, "the projection's moment error") &&
+      ok;
   }
   return ok;
 }
@@ -201,7 +202,6 @@ bool Run(Omega_h::Library& library)
 
 int main(int argc, char** argv)
 {
-  // MPI, Kokkos and PETSc
   const pcms::ScopeGuard guard(argc, argv);
   try {
     Omega_h::Library library;

@@ -2,20 +2,8 @@
 """distributed: transfers between two meshes partitioned over several MPI
 ranks.
 
-The source and the target are triangle meshes of the unit square at different
-resolutions, each partitioned over all ranks, and differently: the target is
-turned half a turn, so that the part of the square a rank holds of the target
-lies mostly in source cells other ranks own. The transfer code is the same as
-for serial meshes: PCMS sees that the meshes are partitioned, and finds and
-asks the rank that owns each point itself. Every call below is collective over
-the ranks.
-
-The program interpolates a field that changes in time, with the operators
-built once, and projects a field P1 does not reproduce with exact moments. The
-results are the same, to round-off, on any number of ranks: run it on 1 and on
-4 and compare. main.cpp next to this file is the same program in C++.
-
-    mpiexec -n 4 python3 main.py
+README.md explains the program and its output; main.cpp next to this file is
+the same program in C++.
 """
 import sys
 
@@ -54,12 +42,21 @@ def wave(x):
     return np.sin(6.0 * x[:, 0]) * np.cos(4.0 * x[:, 1]) + x[:, 0] * x[:, 1]
 
 
+def check(passed, what):
+    """Prints FAILED: <what> to stderr unless passed; returns passed."""
+    if not passed:
+        print(f"FAILED: {what}", file=sys.stderr)
+    return passed
+
+
 def fmt(value):
-    return "< 1e-13" if value < ROUND_OFF else "%.2e" % value
+    return "< 1e-13" if value < ROUND_OFF else f"{value:.2e}"
 
 
 def main():
     library = omega_h.OmegaHLibrary()
+    # Every call below is collective over the ranks. The results are the same
+    # on every rank: rank 0 prints them and checks them.
     world = library.world()
     root = world.rank() == 0
 
@@ -94,7 +91,7 @@ def main():
     target = target_space.create_function("u")
 
     if root:
-        print("on %d rank(s)" % world.size())
+        print(f"ranks: {world.size()}")
 
     # ## Interpolation in a time loop
     #
@@ -118,34 +115,36 @@ def main():
             interpolation_error,
             error_of.norm_difference(target, linear_function))
     if root:
-        print("interpolation, %d steps: L2 error %s"
-              % (NUM_STEPS, fmt(interpolation_error)))
+        print(f"interpolation, largest L2 error over {NUM_STEPS} steps: "
+              f"{fmt(interpolation_error)}")
 
     # ## Projection with exact moments
     #
     # The same calls as in serial: a projection, constrained to the source's
     # moments, the integrals of u, x u and y u, which then hold to round-off.
     # moment_error compares them, each by the quadrature of its own mesh.
-    pcms.interpolate(wave, source)
+    wave_function = closed_forms.create_function("wave", wave)
+    pcms.interpolate(wave_function, source)
     projection = pcms.create_constrained(
         pcms.create_projection(source_space, target_space), [pcms.Moments()])
     projection.apply(source, target)
-    projection_error = pcms.l2_norm_difference(target, wave)
+    projection_error = pcms.l2_norm_difference(target, wave_function)
     moment_error = pcms.moment_error(source, target)
     integral = pcms.L2Integral(target_space).apply(target)
     if root:
-        print("projection: L2 error %.6e, moment error %s"
-              % (projection_error, fmt(moment_error)))
-        print("integral of the projection: %.12f" % integral)
+        print(f"projection, L2 error: {projection_error:.2e}")
+        print(f"projection, moment error: {fmt(moment_error)}")
+        print(f"projection, integral: {integral:.12f}")
 
+    # Every check runs: `check(...) and ok`, not `ok and check(...)`.
     ok = True
-    if not interpolation_error < ROUND_OFF:
-        print("FAILED: the interpolation is not exact", file=sys.stderr)
-        ok = False
-    if not (projection_error < PROJECTION_TOLERANCE
-            and moment_error < MOMENT_TOLERANCE):
-        print("FAILED: the projection's error or moments", file=sys.stderr)
-        ok = False
+    if root:
+        ok = check(interpolation_error < ROUND_OFF,
+                   "the interpolation's L2 error") and ok
+        ok = check(projection_error < PROJECTION_TOLERANCE,
+                   "the projection's L2 error") and ok
+        ok = check(moment_error < MOMENT_TOLERANCE,
+                   "the projection's moment error") and ok
     return 0 if ok else 1
 
 

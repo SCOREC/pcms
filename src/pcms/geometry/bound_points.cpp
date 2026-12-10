@@ -8,6 +8,7 @@
 #include <numeric>
 #include <ranges>
 #include <string>
+#include <utility>
 
 namespace pcms
 {
@@ -115,9 +116,9 @@ void BoundPoints::Reset(const BindRequest& request)
   const auto coords = request.query_coords.GetValues();
   num_points_ = static_cast<LO>(coords.extent(0));
   detail::ReserveRows(points_, "bound_points", num_points_, coords.extent(1));
-  CopyPoints(Kokkos::subview(points_, Kokkos::make_pair(LO{0}, num_points_),
-                             Kokkos::ALL),
-             coords);
+  CopyPoints(
+    Kokkos::subview(points_, std::make_pair(LO{0}, num_points_), Kokkos::ALL),
+    coords);
   // the points, reduced into the geometry's domain
   const auto& system = *geometry_->GetCoordinateSystem();
   const Rank2View<Real, DeviceMemorySpace> located(points_.data(), num_points_,
@@ -129,7 +130,7 @@ void BoundPoints::Reset(const BindRequest& request)
   detail::ReserveRows(point_indices_, "bound_point_indices", num_points_);
   num_found_ = num_points_;
   const auto all =
-    Kokkos::subview(point_indices_, Kokkos::make_pair(LO{0}, num_points_));
+    Kokkos::subview(point_indices_, std::make_pair(LO{0}, num_points_));
   if (pcms::detail::IsSmallHostBatch(num_points_)) {
     std::iota(all.data(), all.data() + num_points_, LO{0});
   } else {
@@ -161,7 +162,7 @@ CoordinateView<DeviceMemorySpace> BoundPoints::LocatedPoints() const
 Kokkos::View<const Real**, DeviceMemorySpace> BoundPoints::LocatedPointValues()
   const noexcept
 {
-  return Kokkos::subview(points_, Kokkos::make_pair(LO{0}, num_points_),
+  return Kokkos::subview(points_, std::make_pair(LO{0}, num_points_),
                          Kokkos::ALL);
 }
 
@@ -191,8 +192,8 @@ void BoundPoints::SetFound(Kokkos::View<const bool*, DeviceMemorySpace> found)
   }
   // the found points first, then the missing ones, in the storage Reset sized
   SplitPoints(
-    found, Kokkos::subview(point_indices_, Kokkos::make_pair(0, num_found)),
-    Kokkos::subview(point_indices_, Kokkos::make_pair(num_found, num_points_)));
+    found, Kokkos::subview(point_indices_, std::make_pair(0, num_found)),
+    Kokkos::subview(point_indices_, std::make_pair(num_found, num_points_)));
   num_found_ = num_found;
 }
 

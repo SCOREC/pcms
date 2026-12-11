@@ -55,6 +55,13 @@ template <typename T>
   return x.MinLocal();
 }
 
+/// @return the largest coefficient this rank owns
+template <typename T>
+[[nodiscard]] T MaxLocal(const FieldData<T>& x)
+{
+  return x.MaxLocal();
+}
+
 /// @return the largest coefficient magnitude this rank owns
 template <typename T>
 [[nodiscard]] T MaxNormLocal(const FieldData<T>& x)

@@ -34,6 +34,7 @@
 #include "pcms/field/field_data.hpp"
 #include "pcms/field/field_factory.hpp"
 #include "pcms/field/field_layout.hpp"
+#include "pcms/field/field_ops.hpp"
 #include "pcms/field/function_space.hpp"
 #include "pcms/field/function_spaces.hpp"
 #include "pcms/field/derivative_source.hpp"

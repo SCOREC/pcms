@@ -2,6 +2,7 @@
 #define PCMS_FIELD_DETAIL_FIELD_OPS_HPP
 
 #include "pcms/field/field.hpp"
+#include "pcms/field/field_ops.hpp"
 #include "pcms/field/function_space.hpp"
 #include "pcms/utility/assert.hpp"
 #include <cmath>
@@ -86,15 +87,6 @@ template <typename T>
   T sum = DotProdLocal(x.GetData(), y.GetData());
   SumOverRanks(x.GetData(), std::span<T>(&sum, 1));
   return sum;
-}
-
-/// @return the smallest owned coefficient over every rank
-template <typename T>
-[[nodiscard]] T Min(const Field<T>& x)
-{
-  T negated = -MinLocal(x.GetData());
-  MaxOverRanks(x.GetData(), std::span<T>(&negated, 1));
-  return -negated;
 }
 
 /// @return the largest owned coefficient magnitude over every rank

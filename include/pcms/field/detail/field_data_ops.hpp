@@ -124,6 +124,20 @@ T MinValues(const CoefficientView<T>& x)
   return min;
 }
 
+/// @return the largest x_i; the lowest T for no coefficients
+template <typename T>
+T MaxValues(const CoefficientView<T>& x)
+{
+  T max{};
+  Kokkos::parallel_reduce(
+    "pcms::FieldData::MaxLocal", CoefficientPolicy(x),
+    KOKKOS_LAMBDA(const int64_t i, const int64_t c, T& partial) {
+      partial = x(i, c) > partial ? x(i, c) : partial;
+    },
+    Kokkos::Max<T>(max));
+  return max;
+}
+
 /// @return the largest |x_i|; 0 for no coefficients
 template <typename T>
 T MaxNormValues(const CoefficientView<T>& x)

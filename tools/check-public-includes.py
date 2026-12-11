@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check the includes and the detail namespaces of PCMS's public headers.
+"""Check the includes and the detail namespaces of PCMS's public headers,
+and that the examples use only the public API.
 
 Usage: tools/check-public-includes.py [<repository root>]
 
@@ -21,6 +22,11 @@ Every header is installed as part of a header file set of its library (CMake
 compiles each one on its own through the file sets, see
 public_headers_self_contained), so each must be named in a CMake file below
 src/ outside an install() call.
+
+The sources below examples/ include only public PCMS headers (none below a
+detail/ folder), third-party headers and files of their own directory (no
+test helpers), and name no detail:: or impl:: namespace and no unchecked
+setter (SetDOFHolderDataUnchecked, set_dof_holder_data_unchecked).
 """
 
 import os
@@ -151,17 +157,55 @@ def check(root):
     return bad
 
 
+EXAMPLE_SOURCES = (".cpp", ".hpp", ".h", ".c", ".py")
+NOT_PUBLIC = re.compile(r'\b(?:detail|impl)::|Unchecked|_unchecked')
+
+
+def check_examples(root):
+    """The public-API rule for the examples (see the module comment)."""
+    base = os.path.join(root, "include", "pcms")
+    bad = []
+    for dirpath, dirs, files in os.walk(os.path.join(root, "examples")):
+        if "CMakeCache.txt" in files:  # a build directory
+            dirs[:] = []
+            continue
+        for name in sorted(files):
+            if not name.endswith(EXAMPLE_SOURCES):
+                continue
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            for m in NOT_PUBLIC.finditer(text):
+                bad.append(f"{rel}: names {m.group(0)} (not public API)")
+            if name.endswith(".py"):
+                continue
+            for inc in INCLUDE.findall(text):
+                if inc.startswith("pcms/"):
+                    if ("/detail/" in inc or not (
+                            os.path.exists(os.path.join(base, inc[len("pcms/"):]))
+                            or inc in GENERATED)):
+                        bad.append(f"{rel}: includes <{inc}> (not a public "
+                                   "header)")
+                elif (re.search(rf'#\s*include\s*"{re.escape(inc)}"', text)
+                      and not os.path.exists(os.path.join(dirpath, inc))):
+                    bad.append(f'{rel}: includes "{inc}" (not a file of the '
+                               "example)")
+    return bad
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
         os.path.dirname(__file__), "..")
-    bad = check(os.path.abspath(root))
+    bad = check(os.path.abspath(root)) + check_examples(os.path.abspath(root))
     for line in bad:
         print(line)
     if bad:
-        print(f"{len(bad)} problem(s) in public headers")
+        print(f"{len(bad)} problem(s) in public headers and examples")
         return 1
     print("public headers: all in header file sets, no disallowed includes, "
-          "detail namespaces only in detail/ headers")
+          "detail namespaces only in detail/ headers; examples use only the "
+          "public API")
     return 0
 
 

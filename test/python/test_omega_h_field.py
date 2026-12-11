@@ -48,6 +48,22 @@ class TestOmegaHField:
         np.testing.assert_allclose(field.get_dof_holder_data().get_values(),
                                    expected_data)
 
+    @pytest.mark.parametrize("order, num_components", [(1, 1), (2, 1), (1, 2)])
+    def test_min_max(self, world, order, num_components):
+        """min, max and min_max are those of the owned coefficients, all
+        components together."""
+        mesh = self._build_mesh(world, 2)
+        field = pcms.create_lagrange_space(
+            pcms.omega_h.create_geometry(mesh), order,
+            num_components).create_function()
+        shape = field.get_dof_holder_data().get_values().shape
+        values = np.sin(np.arange(shape[0] * shape[1], dtype=np.float64)
+                        ).reshape(shape)
+        field.set_dof_holder_data(values)
+        assert pcms.min(field) == values.min()
+        assert pcms.max(field) == values.max()
+        assert pcms.min_max(field) == (values.min(), values.max())
+
     @pytest.mark.parametrize("dim, order, num_components", [
         (2, 1, 1), (2, 2, 1),
     ])

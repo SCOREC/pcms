@@ -90,16 +90,12 @@ struct MomentResidualValues
   ValueArray<Real, HostMemorySpace> residuals;
   /// [monomial][coordinate]: the exponent of each coordinate in each monomial
   Kokkos::View<int**, HostMemorySpace> exponents;
-  /// the monomials are of (x - centre) / scale
-  std::vector<Real> centre;
-  Real scale = 1;
 };
 
 /// @return the differences of the moments of the source and the target: the
 ///         integrals of each component of u times each monomial of
 ///         `moments`, the source's by its space's quadrature and the target's
-///         by its own. The monomials are of (x - centre) / scale, with the
-///         centroid of the target's domain and its RMS distance from it.
+///         by its own.
 ///         Interpolated monomials of a degree the target space does not
 ///         reproduce are evaluated at the source's quadrature points, which
 ///         must lie in the target's geometry. Collective over the ranks of

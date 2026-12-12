@@ -17,7 +17,6 @@
 namespace pcms
 {
 
-using transfer::detail::CentredMonomials;
 using transfer::detail::CreateMonomials;
 using transfer::detail::Integrals;
 using transfer::detail::MonomialValues;
@@ -180,13 +179,12 @@ MomentResidualValues MomentResiduals(const Function<Real>& source,
 
   const auto set = CreateMonomials(dim, degree);
   const auto count = static_cast<int>(set.degrees.size());
-  auto all = CentredMonomials(target_form, set);
-  MomentResidualValues out{
-    ValueArray<Real, HostMemorySpace>(u.GetBasis(),
-                                      static_cast<std::size_t>(count),
-                                      static_cast<std::size_t>(components)),
-    set.exponents,
-    std::vector<Real>(all.centre.data(), all.centre.data() + dim), all.scale};
+  const MonomialValues all{
+    Kokkos::create_mirror_view_and_copy(DeviceMemorySpace{}, set.exponents)};
+  MomentResidualValues out{ValueArray<Real, HostMemorySpace>(
+                             u.GetBasis(), static_cast<std::size_t>(count),
+                             static_cast<std::size_t>(components)),
+                           set.exponents};
   const auto residuals = out.residuals.GetValues();
 
   // every monomial itself, which interpolates to itself up to the reproduced

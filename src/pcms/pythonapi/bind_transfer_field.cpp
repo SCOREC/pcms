@@ -372,10 +372,7 @@ void bind_transfer_field_module(py::module& m)
         return ToNumpy(MakeConstRank2View(self.exponents));
       },
       "[monomial][coordinate]: the exponent of each coordinate in each "
-      "monomial")
-    .def_readonly("centre", &MomentResidualValues::centre,
-                  "The monomials are of (x - centre) / scale")
-    .def_readonly("scale", &MomentResidualValues::scale);
+      "monomial");
 
   m.def("moment_residuals", &MomentResiduals, py::arg("source"),
         py::arg("target"), py::arg("moments") = Moments{},

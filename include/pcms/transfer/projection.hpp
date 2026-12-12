@@ -88,7 +88,9 @@ struct MassMatrix
 struct ProjectionOptions
 {
   /// the rule of the right-hand side, on the target's geometry; Gauss order
-  /// -1: max(2, source degree + target degree), or 2 if either is unknown
+  /// -1: max(2, s + t) for source and target degrees s and t, max(2, 2 t + 2)
+  /// if the source reproduces no polynomials (an analytic function), 2 if
+  /// the target reproduces none; at most the highest the geometry has
   Integration integration = Gauss{};
   /// unset: for a sampled integration (Quadrature::degree < 0), the
   /// interpolation of the source onto a nodal target, or else its projection

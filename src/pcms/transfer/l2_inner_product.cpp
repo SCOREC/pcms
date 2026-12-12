@@ -2,6 +2,7 @@
 #include "pcms/geometry/detail/quadrature.hpp"
 #include "pcms/field/analytic_function.hpp"
 #include "pcms/transfer/forms.hpp"
+#include "pcms/transfer/galerkin_projection.hpp"
 #include "pcms/transfer/interpolator.hpp"
 #include "pcms/transfer/moments.hpp"
 #include "pcms/utility/assert.hpp"
@@ -80,6 +81,10 @@ L2Integral::L2Integral(std::shared_ptr<const FunctionSpace> space,
     throw pcms_error("L2Integral: `other` must have a geometry");
   }
   auto trial = other != nullptr ? std::move(other) : space;
+  if (!quadrature && space->ReproducedPolynomialDegree() >= 0) {
+    quadrature = transfer::detail::GaussOfDegree(
+      *space, transfer::detail::ProductDegree(*trial, *space));
+  }
   form_ = std::make_unique<const Form>(
     std::move(space), std::move(trial),
     transfer::detail::FormOptions{.quadrature = std::move(quadrature),

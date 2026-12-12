@@ -28,8 +28,11 @@ public:
   /// @param space the space of u, whose geometry the quadrature is on
   /// @param other the evaluator source of v (a space, or an operator on one),
   ///        with as many components as `space`; null for `space` itself
-  /// @param quadrature a quadrature of the space's geometry in place of the
-  ///        space's own
+  /// @param quadrature a quadrature of the space's geometry; unset: the Gauss
+  ///        rule of the degree of the product of u and v, as a projection's
+  ///        Gauss{} (exact if both reproduce polynomials, 2 p + 2 for a v that
+  ///        does not, such as an analytic function), or the space's own if
+  ///        the space reproduces none
   /// @throws pcms_error if no quadrature is given and the space has none, the
   ///         quadrature is not on the space's geometry, or the evaluators
   ///         cannot be created

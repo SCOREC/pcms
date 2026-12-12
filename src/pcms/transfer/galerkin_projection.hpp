@@ -19,10 +19,22 @@ namespace pcms::transfer
 namespace detail
 {
 
+/// @return the degree of a rule for the product of a function of `source`
+///         and one of `target`: the sum of the degrees they reproduce, or
+///         2 t + 2 if the source reproduces none, at least 2; -1 if the
+///         target reproduces none
+[[nodiscard]] int ProductDegree(const PointEvaluatorFactory& source,
+                                const FunctionSpace& target);
+
+/// @return the target's own rule if it integrates `degree`, else the Gauss
+///         rule of `degree` on its geometry, or of the highest degree below
+///         it the geometry has, else the target's own rule
+/// @throws pcms_error if there is no such rule
+[[nodiscard]] Quadrature GaussOfDegree(const FunctionSpace& target, int degree);
+
 /// @return the quadrature of `integration` on the target's geometry; Gauss
-///         order -1: the target's own rule if it has the degree of the
-///         product of the source and the target, else the Gauss rule of that
-///         degree
+///         order -1: GaussOfDegree(ProductDegree), of degree 2 if the target
+///         reproduces no polynomials
 [[nodiscard]] Quadrature MakeQuadrature(const Integration& integration,
                                         const PointEvaluatorFactory& source,
                                         const FunctionSpace& target);

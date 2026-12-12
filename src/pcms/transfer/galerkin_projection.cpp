@@ -16,14 +16,42 @@ namespace pcms::transfer
 namespace detail
 {
 
+int ProductDegree(const PointEvaluatorFactory& source,
+                  const FunctionSpace& target)
+{
+  const int s = source.ReproducedPolynomialDegree();
+  const int t = target.ReproducedPolynomialDegree();
+  if (t < 0) {
+    return -1;
+  }
+  return std::max(2, s < 0 ? 2 * t + 2 : s + t);
+}
+
+Quadrature GaussOfDegree(const FunctionSpace& target, int degree)
+{
+  const int own = target.HasQuadrature() ? target.GetQuadrature().degree : -1;
+  if (target.HasQuadrature() && own >= degree) {
+    return target.GetQuadrature();
+  }
+  for (int d = degree; d > std::max(own, 1); --d) {
+    try {
+      return CreateGaussQuadrature(target.GetGeometry(), d);
+    } catch (const pcms_error&) {
+      continue; // the geometry has no rule of this degree
+    }
+  }
+  return target.HasQuadrature()
+           ? target.GetQuadrature()
+           : CreateGaussQuadrature(target.GetGeometry(), std::max(own, 1));
+}
+
 Quadrature MakeQuadrature(const Integration& integration,
                           const PointEvaluatorFactory& source,
                           const FunctionSpace& target)
 {
   const auto& geometry = target.GetGeometry();
-  const int s = source.ReproducedPolynomialDegree();
-  const int t = target.ReproducedPolynomialDegree();
-  const int degree = s < 0 || t < 0 ? 2 : std::max(2, s + t);
+  const int product = ProductDegree(source, target);
+  const int degree = product < 0 ? 2 : product;
   return std::visit(
     [&](const auto& rule) -> Quadrature {
       using Rule = std::decay_t<decltype(rule)>;
@@ -31,10 +59,7 @@ Quadrature MakeQuadrature(const Integration& integration,
         if (rule.order >= 0) {
           return CreateGaussQuadrature(geometry, rule.order);
         }
-        const auto& natural = target.GetQuadrature();
-        return natural.degree >= degree
-                 ? natural
-                 : CreateGaussQuadrature(geometry, degree);
+        return GaussOfDegree(target, degree);
       } else if constexpr (std::is_same_v<Rule, MonteCarlo>) {
         return CreateMonteCarloQuadrature(geometry, rule.samples_per_cell,
                                           rule.seed);

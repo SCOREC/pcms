@@ -15,8 +15,11 @@ Omega_h meshes run unchanged on any number of ranks.
 | [fields/hello-field](fields/hello-field) | geometry, space and function; a closed form; evaluation at points |
 | [fields/mesh-fields](fields/mesh-fields) | Lagrange spaces of order 0, 1 and 2 on an Omega_h mesh; convergence of the interpolation error; the same code and results on any number of ranks |
 | [fields/coordinate-systems](fields/coordinate-systems) | one function in Cartesian and cylindrical coordinates; mapped spaces; operators built once in a time loop |
+| [transfer/vector-fields](transfer/vector-fields) | vectors and covectors; natural and physical components; transfers between coordinate systems |
+| [transfer/compare](transfer/compare) | interpolation and every projection option side by side: Gauss, Intersection, MonteCarlo, control variates, mass matrices, CreateConstrained (exact moments, global fix-up, bounds); L2 and moment errors; the same code and results on any number of ranks |
 
-hello-field comes first. mesh-fields and coordinate-systems each build on it.
+hello-field comes first. mesh-fields and coordinate-systems each build on it,
+vector-fields builds on coordinate-systems, and compare on mesh-fields.
 
 ## Building and running
 
@@ -35,9 +38,9 @@ for those on Omega_h meshes): `python3 examples/fields/hello-field/main.py`.
 `pytest test/python/test_examples.py` runs them all.
 
 An example that needs a capability PCMS was built without (Omega_h for
-mesh-fields) is not built; in Python it is skipped by the test. mesh-fields
-runs as a test on 1 and on 4 ranks; `pytest` runs its Python twin on one
-rank, and `mpiexec -n 4 python3 main.py` on four.
+mesh-fields and compare) is not built; in Python it is skipped by the test.
+mesh-fields and compare run as tests on 1 and on 4 ranks; `pytest` runs their
+Python twins on one rank, and `mpiexec -n 4 python3 main.py` on four.
 
 ## Using PCMS from your project
 

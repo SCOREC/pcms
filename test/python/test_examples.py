@@ -28,6 +28,7 @@ EXAMPLES = sorted(
     for p in (REPO_ROOT / "examples").glob("*/*/main.py"))
 REQUIRES = {
     "fields/mesh-fields": ["omega_h"],
+    "transfer/compare": ["omega_h"],
 }
 
 

@@ -36,6 +36,8 @@ endfunction()
 
 add_subdirectory(fields/hello-field)
 add_subdirectory(fields/coordinate-systems)
+add_subdirectory(transfer/vector-fields)
 if(TARGET Omega_h::omega_h)
   add_subdirectory(fields/mesh-fields)
+  add_subdirectory(transfer/compare)
 endif()

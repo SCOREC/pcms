@@ -1,6 +1,7 @@
 #include "pcms/transfer/linear_solver.hpp"
 #include "pcms/configuration.hpp"
 #include "pcms/field/detail/field_ops.hpp"
+#include "pcms/field/field_ops.hpp"
 #include "pcms/field/point_rows.hpp"
 #ifdef PCMS_ENABLE_PETSC
 #include "pcms/transfer/petsc_solver.hpp"
@@ -24,8 +25,7 @@ constexpr Real RowSumTolerance = 1e-12;
 // fraction of the largest magnitude (collective)
 bool AllPositive(const Field<Real>& values)
 {
-  return pcms::detail::Min(values) >
-         RowSumTolerance * pcms::detail::MaxNorm(values);
+  return pcms::Min(values) > RowSumTolerance * pcms::detail::MaxNorm(values);
 }
 
 // whether the form's rule is sampled: a basis function may have no point
@@ -46,7 +46,7 @@ bool Lump(const BilinearForm& form, const ValueBasis& basis,
   if (!Sampled(form)) {
     return AllPositive(lumped);
   }
-  const bool positive = pcms::detail::Min(lumped) >= 0;
+  const bool positive = pcms::Min(lumped) >= 0;
   if (mask != nullptr) {
     mask->emplace(InfinityOnZeros(lumped, true));
   }

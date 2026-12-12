@@ -96,6 +96,9 @@ protected:
   /// @return the smallest coefficient this rank owns
   [[nodiscard]] virtual T MinLocal() const { NoCoefficientOperations(); }
 
+  /// @return the largest coefficient this rank owns
+  [[nodiscard]] virtual T MaxLocal() const { NoCoefficientOperations(); }
+
   /// @return the largest coefficient magnitude this rank owns
   [[nodiscard]] virtual T MaxNormLocal() const { NoCoefficientOperations(); }
 
@@ -122,6 +125,8 @@ private:
   friend U detail::DotProdLocal(const FieldData<U>& x, const FieldData<U>& y);
   template <typename U>
   friend U detail::MinLocal(const FieldData<U>& x);
+  template <typename U>
+  friend U detail::MaxLocal(const FieldData<U>& x);
   template <typename U>
   friend U detail::MaxNormLocal(const FieldData<U>& x);
   template <typename U>

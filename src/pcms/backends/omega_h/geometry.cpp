@@ -234,8 +234,9 @@ std::unique_ptr<localization::DistributedLocalization> RankBoxes(
         0.5 * (bounds.max[d] - bounds.min[d]) + options.tolerance;
     }
   }
-  return std::make_unique<localization::BoxLocalization<Dim>>(
-    mesh.comm()->get_impl(), box);
+  return std::make_unique<localization::DistributedLocalization>(
+    std::make_shared<const localization::BoxRankMap<Dim>>(
+      mesh.comm()->get_impl(), box));
 }
 
 // rows `rows` of `coords` and `results` into `points` and `selected` from row

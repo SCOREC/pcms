@@ -10,5 +10,6 @@ simulation codes by transferring fields between them.
 
    readme
    approach
+   examples/README
    python_api
    api/library_root

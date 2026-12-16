@@ -1,9 +1,3 @@
-// coupling/distributed, the server: on 4 ranks, projects the client's field
-// onto a mesh of its own and back, keeping its moments.
-//
-// README.md explains the two programs and their output; client.cpp next to
-// this file is the client.
-
 #include <pcms/backends/omega_h/omega_h.hpp>
 #include <pcms/coupler/coupler.hpp>
 #include <pcms/field/function_spaces.hpp>
@@ -32,28 +26,17 @@ namespace
 
 using pcms::Real;
 
-// the number of exchanges; the client runs as many
 constexpr int NumSteps = 3;
 
-// cells per side of the client's mesh (the client's own number) and of the
-// server's
 constexpr int ClientDivisions = 16;
 constexpr int ServerDivisions = 24;
 
-// the server's ranks, one per quadrant of the square
 constexpr int NumRanks = 4;
 
-// the client's transport parameters
 const adios2::Params Transport{{"Streaming", "On"},
                                {"OpenTimeoutSecs", "60"},
                                {"BeginStepPollingFrequencySecs", "0.05"}};
 
-// ## The partition of the exchange
-//
-// The quadrant of (x, y), split at 1/2: the server rank its values go to.
-// redev's recursive coordinate bisection says the same: a cut at x = 1/2,
-// then at y = 1/2 on either side, the leaves ranks 0 to 3 from left to right;
-// a point on a cut goes to its upper side.
 int Quadrant(Real x, Real y)
 {
   return 2 * (x >= 0.5 ? 1 : 0) + (y >= 0.5 ? 1 : 0);
@@ -62,24 +45,13 @@ int Quadrant(Real x, Real y)
 redev::Partition QuadrantPartition()
 {
   std::vector<int> ranks{0, 1, 2, 3};
-  // the cut of each tree node, breadth first from index 1
   std::vector<Real> cuts{0.0, 0.5, 0.5, 0.5};
   return redev::Partition{redev::RCBPtn{2, ranks, cuts}};
 }
 
-// ## The client's mesh, partitioned by quadrant
-//
-// The coupler matches the vertices the client sends to those each server
-// rank owns, by their global ids, so the server's copy of the client's mesh
-// must own on each rank exactly the vertices of its quadrant. build_box
-// numbers the vertices the same way on the client and here. Each rank holds
-// the cells whose centroid is in its quadrant, and owns the vertices in it:
-// every vertex is a corner of such a cell, since the cuts lie on the lines
-// of the mesh.
 Omega_h::Mesh ClientMeshByQuadrant(Omega_h::Library& library)
 {
   const auto world = library.world();
-  // the whole mesh, on every rank, to pick the cells of this rank's quadrant
   auto whole = Omega_h::build_box(library.self(), OMEGA_H_SIMPLEX, 1.0, 1.0,
                                   0.0, ClientDivisions, ClientDivisions, 0);
   const Omega_h::HostRead<Real> coords(whole.coords());
@@ -98,7 +70,6 @@ Omega_h::Mesh ClientMeshByQuadrant(Omega_h::Library& library)
     }
   }
 
-  // Rank 0's copy is partitioned: each rank takes its cells from it.
   Omega_h::Mesh mesh(&library);
   if (world->rank() == 0) {
     mesh = std::move(whole);
@@ -113,7 +84,7 @@ Omega_h::Mesh ClientMeshByQuadrant(Omega_h::Library& library)
                                Omega_h::LOs(indices.write()));
   mesh.migrate(from_rank_0);
 
-  // Each vertex is owned by the rank of its quadrant.
+  // Cells migrate by centroid. Set vertex owners to match the coupler's routing.
   const Omega_h::HostRead<Real> vertex_coords(mesh.coords());
   Omega_h::HostWrite<Omega_h::I32> owner(mesh.nverts());
   for (Omega_h::LO v = 0; v < mesh.nverts(); ++v) {
@@ -134,14 +105,8 @@ bool Run(Omega_h::Library& library)
     throw std::runtime_error("the server needs " + std::to_string(NumRanks) +
                              " ranks, not " + std::to_string(world->size()));
   }
-  // The integral is collective over the server's ranks: rank 0 prints it.
   const bool root = world->rank() == 0;
 
-  // ## The client's function and the server's mesh
-  //
-  // The copy of the client's space has the client's layout name; the
-  // server's own mesh is finer and partitioned by build_box, otherwise than
-  // by quadrant.
   const auto cartesian = pcms::csys::CreateCartesian(2);
   const pcms::LagrangeOptions native{.backend = pcms::LagrangeBackend::OmegaH};
   auto client_mesh = ClientMeshByQuadrant(library);
@@ -153,11 +118,6 @@ bool Run(Omega_h::Library& library)
   const auto mesh_space = pcms::CreateLagrangeSpace(
     pcms::omega_h::CreateGeometry(mesh, cartesian), 1, 1, native);
 
-  // ## Accepting the client
-  //
-  // The server's CouplerComm takes the partition of the exchange. The
-  // server adds u too, on its copy of the client's space: Setup checks that
-  // it is the client's.
   pcms::CouplerComm coupler("server", world->get_impl(), true,
                             QuadrantPartition());
   auto* app = coupler.AddApplication("coupling_distributed", "",
@@ -165,7 +125,6 @@ bool Run(Omega_h::Library& library)
   const auto u = app->AddFunction(client_space->CreateFunction<Real>("u"));
   app->Setup();
 
-  // ## The operators, once
   auto on_mesh = mesh_space->CreateFunction<Real>("u");
   const auto to_mesh = pcms::CreateConstrained(
     pcms::CreateProjection(client_space, mesh_space), {pcms::Moments{}});
@@ -173,12 +132,6 @@ bool Run(Omega_h::Library& library)
     pcms::CreateProjection(mesh_space, client_space), {pcms::Moments{}});
   const pcms::L2Integral integral(mesh_space);
 
-  // ## The exchange loop
-  //
-  // Each step receives u, projects it onto the mesh and back into u, and
-  // sends u to the client, which checks it. The projections keep the
-  // integral: the one printed on the server's mesh is the one the client
-  // sent.
   if (root) {
     std::printf("ranks: %d\n\n", world->size());
     std::printf("%4s %20s\n", "step", "integral on the mesh");
@@ -196,7 +149,7 @@ bool Run(Omega_h::Library& library)
   return true;
 }
 
-} // namespace
+}
 
 int main(int argc, char** argv)
 {

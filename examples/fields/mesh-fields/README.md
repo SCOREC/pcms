@@ -1,43 +1,21 @@
-# fields/mesh-fields
+# Interpolate on a triangular mesh
 
-Lagrange functions of order 0, 1 and 2 on an unstructured triangle mesh, and
-how fast their interpolation error falls with the mesh size.
+Refine a mesh of the unit square and measure how the interpolation error falls.
 
-## Introduction
+## Setup
 
-The geometry is an Omega_h mesh of triangles. On one geometry, spaces of
-different orders put their DOF holders on different entities: order 0 on the
-cells (one value per triangle), order 1 on the vertices, order 2 on the
-vertices and the edges.
+We build Omega_h meshes with 4, 8, 16, and 32 subdivisions along each side
+and interpolate $u = \sin(2\pi x) \sin(\pi y)$ on each mesh. Order 0 uses
+one degree of freedom per triangle. Order 1 uses the vertices. Order 2 uses
+the vertices and edges.
 
-The program interpolates the closed form $u = \sin(2\pi x) \sin(\pi y)$ into
-Lagrange spaces of order 0, 1 and 2 on meshes of the unit square with 4, 8, 16
-and 32 cells per side, partitioned over all ranks, and prints the L2 error on
-each mesh with its convergence rate. It checks that the rate between the two
-finest meshes is within 0.2 of $p + 1$ for order $p$. The code is the same on
-any number of ranks; rank 0 prints the results and checks them. Order 2 needs
-PCMS with MeshFields (`PCMS_ENABLE_OMEGA_H_MESHFIELDS`) and is left out
-otherwise.
-
-The program's steps, as the sections of
-[main.cpp](https://github.com/SCOREC/pcms/blob/develop/examples/fields/mesh-fields/main.cpp)
-and
-[main.py](https://github.com/SCOREC/pcms/blob/develop/examples/fields/mesh-fields/main.py):
-
-1. **The closed form, as a function**: the closed form as a Function of an
-   analytic space, the source the error integrals evaluate.
-2. **The mesh and its geometry**: for each mesh size, an Omega_h mesh of the
-   unit square and its geometry.
-3. **One space per order, on the same geometry**: a Lagrange space of each
-   order, the closed form interpolated into it, and its L2 error, by the
-   Gauss rule `L2NormDifference` chooses: of degree 2 p + 2 for order p.
-4. **The convergence table**: the errors and the rates between consecutive
-   meshes, and the checks.
+See the [C++ example](./main.cpp) or the [Python example](./main.py).
 
 ## Running
 
-Needs PCMS with Omega_h; order 2 also needs MeshFields. Runs on any number of
-ranks; ctest runs it on 1 and on 4.
+Enable Omega_h in PCMS. Enable MeshFields with
+`PCMS_ENABLE_OMEGA_H_MESHFIELDS=ON` to include order 2. CTest runs the C++
+example on one and four MPI ranks.
 
 ```console
 ctest -R example_mesh_fields
@@ -47,9 +25,10 @@ mpiexec -n 4 python3 examples/fields/mesh-fields/main.py
 
 ## Results
 
-Output on 1 rank:
+The last two mesh sizes should give rates within 0.2 of $p+1$ for order $p$.
+Rank zero prints the table.
 
-```
+```text
 ranks: 1
 
 order     n  L2 error  rate
@@ -67,9 +46,7 @@ order     n  L2 error  rate
     2    32  3.27e-05  3.00
 ```
 
-On 4 ranks only the first line differs.
-
-## APIs
+## API used
 
 | C++ | Python |
 |---|---|

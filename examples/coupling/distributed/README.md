@@ -1,90 +1,50 @@
-# coupling/distributed
+# Couple programs on multiple MPI ranks
 
-Two programs coupled through PCMS, each an MPI job on several ranks with its
-own partition: a client on 2 ranks and a server on 4.
+Exchange a field between a two-rank client and a four-rank server. Each
+program partitions the mesh differently.
 
-## Introduction
+## Setup
 
-The client has a function $u$, linear Lagrange on a 16 × 16 triangle mesh of
-the unit square, partitioned over its 2 ranks by `build_box`. The server
-splits the exchange by quadrant (a redev recursive coordinate bisection, one
-quadrant per rank), holds a copy of the client's mesh partitioned by those
-quadrants, and a finer mesh of its own (24 × 24 cells) partitioned otherwise.
-It builds two projections once, from the client's mesh onto its own and
-back, both constrained to the moments of their source (the integrals of
-$u$, $xu$ and $yu$).
+The [client](./client.cpp) defines a piecewise-linear field $u$ on a triangular
+mesh with 16 subdivisions along each side of the unit square. The
+[server](./server.cpp) divides the exchange by quadrant. It provides its own
+copy of the client mesh with the same global vertex IDs and owns each
+vertex on the rank assigned to that quadrant. The coupler routes values
+by position and matches them to degrees of freedom by global ID. If the
+receiving rank does not own a vertex, its value is dropped.
 
-For $t = 0, 0.5, 1$ the client sets $u$ from the closed form
-$\cos t \, \sin(\pi x) \sin(\pi y) + \sin t \, xy$ and sends it; every client
-rank sends the values it owns to the server ranks that own them. The server
-projects $u$ onto its mesh and back, prints the integral on its mesh, and
-sends $u$ back. The client checks that the L2 error of the round trip against
-the closed form is within a factor 2 of the error of $u$ as sent, and that
-the moments of the round trip are those of $u$ as sent to round-off. On each
-side, rank 0 prints the results and checks them.
-
-The programs' steps, as the sections of
-[client.cpp](https://github.com/SCOREC/pcms/blob/develop/examples/coupling/distributed/client.cpp):
-
-1. **The closed form**: the client's field, with the time as a parameter;
-   each time gets a function of its own.
-2. **The client's mesh and space**: the partitioned mesh and a linear
-   Lagrange space on it, with a layout name for the coupler.
-3. **Connecting to the server**: the client's coupler, its application and
-   $u$, and `Setup`.
-4. **The exchange loop**: set, send, receive and check $u$ at each time.
-
-and of
-[server.cpp](https://github.com/SCOREC/pcms/blob/develop/examples/coupling/distributed/server.cpp):
-
-1. **The partition of the exchange**: the quadrant of a point and the redev
-   partition that says the same.
-2. **The client's mesh, partitioned by quadrant**: the server's copy of the
-   client's mesh, each rank owning the vertices of its quadrant.
-3. **The client's function and the server's mesh**: the copy of the client's
-   space, and the server's own mesh and space.
-4. **Accepting the client**: the server's coupler with the partition, and
-   $u$ added on the copy of the client's space, and `Setup`.
-5. **The operators, once**: the two constrained projections.
-6. **The exchange loop**: receive $u$, project it there and back, and send
-   it.
+The server projects $u$ onto its own finer mesh and back. Both projections
+preserve the integrals of $u$, $xu$, and $yu$ by applying an explicit moment
+constraint.
 
 ## Running
 
-C++ only: the coupler has no Python binding. Needs PCMS with the coupler and
-Omega_h, and redev with the fix of `RCBPtn::Broadcast` (SCOREC/redev 7331d7c
-or later): with an older redev the client ranks other than 0 do not receive
-the partition's dimension. The server runs on 4 ranks and the client on 2.
-`run.sh` starts both in the current directory, where the coupler writes its
-ADIOS2 streams (`coupling_distributed_c2s.bp` and
-`coupling_distributed_s2c.bp`, removed first if an earlier run left them), and
-prints both outputs.
+Build PCMS with the coupler and Omega_h. Use redev 7331d7c or later so that
+all client ranks receive the dimension of the server partition during
+`Setup`. Run the script in a directory where it can write the ADIOS2
+streams. It replaces the `coupling_distributed_c2s.bp` and
+`coupling_distributed_s2c.bp` streams from an earlier run.
 
 ```console
 ctest -R example_coupling_distributed
-sh examples/coupling/distributed/run.sh <server> <client> [mpiexec [-n flag]]
 ```
 
-What a partitioned server needs today, beyond client-server:
+CTest runs the script in a separate directory. To run it directly from the
+repository root after building with the `full` preset, use the built client
+and server paths.
 
-- The server adds the client's function itself, on a copy of the client's
-  mesh, since functions the server rebuilds from the client's description
-  need one rank on each side.
-- That copy must be partitioned to fit the redev partition: the coupler
-  matches the values a client rank sends to the DOF holders the receiving
-  server rank owns, by global id, so each server rank must own exactly the
-  vertices of its quadrant. A value no rank owns is dropped without an
-  error. PCMS has no helper for this; `ClientMeshByQuadrant` in server.cpp
-  migrates the cells and sets the vertex owners with Omega_h.
-- The coupler's API takes redev and ADIOS2 types: `redev::Partition`
-  (`redev::RCBPtn`, its cut tree breadth first from index 1),
-  `redev::TransportType` and `adios2::Params`.
+```console
+sh examples/coupling/distributed/run.sh \
+  build/full/examples/coupling/distributed/coupling_distributed_server \
+  build/full/examples/coupling/distributed/coupling_distributed_client
+```
 
 ## Results
 
-Output:
+The client checks that the round trip preserves the three moments to
+round-off and that its L2 error stays within twice the error before sending.
 
-```
+```text
 ---- server
 ranks: 4
 
@@ -101,9 +61,7 @@ ranks: 2
  1.00  0.428212260125   1.92e-03       1.96e-03      < 1e-13
 ```
 
-`< 1e-13` is round-off.
-
-## APIs
+## API used
 
 | C++ |
 |---|

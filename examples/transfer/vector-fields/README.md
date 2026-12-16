@@ -1,60 +1,34 @@
-# transfer/vector-fields
+# Transfer vectors and covectors
 
-Vectors and covectors transferred between Cartesian and cylindrical
-coordinates, in natural and physical components.
+Transfer the gradient of the angle $\theta$ between cylindrical and
+Cartesian grids.
 
-## Introduction
+## Setup
 
-The components of a vector depend on the basis they are written in, and PCMS
-keeps that basis with the values: a `ValueBasis` names the coordinate system,
-the variance (a vector, or a covector such as a gradient) and the scaling of
-the basis vectors:
+In a natural basis, the basis vectors are $\partial \mathbf{x}/\partial q^i$
+for a vector and $\nabla q^i$ for a covector. Their lengths depend on
+position. In a physical basis, the basis vectors have unit length.
+`ValueBasis` specifies how the field's components are expressed.
 
-- *natural*: the coordinate basis, $\partial \mathbf{x} / \partial q^i$ for a
-  vector and $\nabla q^i$ for a covector, whose lengths vary
-  ($|\partial \mathbf{x} / \partial \theta| = R$);
-- *physical*: the same directions scaled to unit length
-  ($\mathbf{e}_R, \mathbf{e}_\theta, \mathbf{e}_Z$).
+The field $\nabla \theta = \mathbf{e}_\theta/R$ has these cylindrical
+components.
 
-The field is the gradient of the toroidal angle,
-$\nabla \theta = \mathbf{e}_\theta / R$. In $(R, \theta, Z)$ it is
-
-| form | components |
+| Form | Components |
 |---|---|
-| physical vector | $(0, 1/R, 0)$ |
-| natural vector | $(0, 1/R^2, 0)$ |
-| physical covector | $(0, 1/R, 0)$ |
-| natural covector | $(0, 1, 0)$ |
+| Physical vector | $(0, 1/R, 0)$ |
+| Natural vector | $(0, 1/R^2, 0)$ |
+| Physical covector | $(0, 1/R, 0)$ |
+| Natural covector | $(0, 1, 0)$ |
 
-and in Cartesian coordinates $(-y, x, 0) / R^2$, as a vector or a covector.
+All four forms represent $(-y, x, 0)/R^2$ in Cartesian coordinates. The
+example transfers each form to a Cartesian grid, then transfers the
+Cartesian fields back as a physical vector and a natural covector.
 
-The program transfers each cylindrical form to a Cartesian grid,
-$[0.5, 1.5] \times [0, 1] \times [0, 1]$, and checks that each agrees with
-the Cartesian closed form to round-off. It then transfers the Cartesian
-fields back to a cylindrical grid ($R \in [0.6, 1.4]$,
-$\theta \in [0.1, 0.5]$, $Z \in [0, 1]$) as a physical vector and as a
-natural covector, and checks the L2 error against the closed forms in those
-bases against $10^{-2}$.
-
-The program's steps, as the sections of
-[main.cpp](https://github.com/SCOREC/pcms/blob/develop/examples/transfer/vector-fields/main.cpp)
-and
-[main.py](https://github.com/SCOREC/pcms/blob/develop/examples/transfer/vector-fields/main.py):
-
-1. **The four cylindrical forms and the Cartesian one**: the closed forms, each
-   writing all three components.
-2. **The Cartesian grid**: a linear Lagrange space with three components per
-   DOF holder.
-3. **Cylindrical to Cartesian**: each cylindrical form, seen from Cartesian
-   points through a mapped analytic space, interpolated onto the Cartesian
-   grid and compared with the Cartesian closed form.
-4. **Cartesian to cylindrical**: the Cartesian fields, seen from cylindrical
-   points through a mapped space, interpolated onto the cylindrical grid as a
-   physical vector and a natural covector, and their L2 errors.
+See the [C++ example](./main.cpp) or the [Python example](./main.py).
 
 ## Running
 
-Needs PCMS only. Runs on one rank.
+Run on one rank. This example only needs PCMS.
 
 ```console
 ctest -R example_vector_fields
@@ -63,9 +37,10 @@ python3 examples/transfer/vector-fields/main.py
 
 ## Results
 
-Output:
+The four transfers to Cartesian agree to round-off. The two transfers back
+to cylindrical have L2 errors below $10^{-2}$.
 
-```
+```text
 cylindrical form      difference
 physical vector          < 1e-13
 natural vector           < 1e-13
@@ -77,9 +52,7 @@ physical vector         1.63e-03
 natural covector        6.83e-04
 ```
 
-`< 1e-13` is round-off.
-
-## APIs
+## API used
 
 | C++ | Python |
 |---|---|

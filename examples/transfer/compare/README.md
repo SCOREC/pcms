@@ -22,10 +22,8 @@ bound on each L2 error, the moments each constrained row asks for to
 round-off, whether each transfer reports itself `bounded`, and that the
 results of those that do stay within the source's range.
 
-The program's steps, as the sections of
-[main.cpp](https://github.com/SCOREC/pcms/blob/develop/examples/transfer/compare/main.cpp)
-and
-[main.py](https://github.com/SCOREC/pcms/blob/develop/examples/transfer/compare/main.py):
+The [C++ example](./main.cpp) and [Python example](./main.py) run through
+these methods.
 
 1. **The meshes, the spaces and the source**: the two meshes, partitioned over
    all ranks, a linear Lagrange space on each, and the source set from the
@@ -58,8 +56,12 @@ and
 
 ## Running
 
-Needs PCMS with Omega_h. Runs on any number of ranks; ctest runs it on 1 and
-on 4.
+Build PCMS with Omega_h. Run on one rank to include the Intersection rows.
+CTest runs the C++ example on one and four ranks.
+
+The comparison keeps all transfer operators alive so they can share setup.
+On one rank, an assertion-enabled Omega_h build can hit its mesh tag limit
+as the operators allocate scratch fields.
 
 ```console
 ctest -R example_transfer_compare
@@ -109,7 +111,7 @@ left out: the Intersection rows, which need one rank
 and the table has every row but the four `Intersection` rows, with the same
 numbers.
 
-## APIs
+## API used
 
 | C++ | Python |
 |---|---|

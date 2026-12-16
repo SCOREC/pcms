@@ -1,9 +1,3 @@
-// client-server, the client: a code with a field on a uniform grid that a
-// coupling server transfers for it.
-//
-// README.md explains the two programs and their output; server.cpp next to
-// this file is the server.
-
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/coupler/coupler.hpp>
 #include <pcms/field/analytic_function.hpp>
@@ -27,21 +21,15 @@ namespace
 
 using pcms::Real;
 
-// the number of exchanges; the server runs as many
 constexpr int NumSteps = 3;
 constexpr Real TimeStep = 0.5;
 
-// The round trip adds the error of the server's mesh and of the projection
-// to the error of the grid itself, but keeps it within a small factor.
 constexpr Real RoundTripFactor = 2.0;
 
-// The coupler exchanges through ADIOS2 BP4 files, read as streams; a reader
-// checks for the next step every 50 ms (the ADIOS2 default is 1 s).
 const adios2::Params Transport{{"Streaming", "On"},
                                {"OpenTimeoutSecs", "60"},
                                {"BeginStepPollingFrequencySecs", "0.05"}};
 
-// Prints "FAILED: <what>" to stderr unless `passed`; returns `passed`.
 bool Check(bool passed, const std::string& what)
 {
   if (!passed) {
@@ -50,10 +38,6 @@ bool Check(bool passed, const std::string& what)
   return passed;
 }
 
-// ## The closed form
-//
-// A functor with the time as a member: a function of an analytic space
-// holds its functor, so each step gets a function of its own.
 struct Source
 {
   Real t;
@@ -67,10 +51,6 @@ struct Source
 
 bool Run()
 {
-  // ## The client's space
-  //
-  // A coupled function's layout needs a name, which identifies its DOF
-  // ordering to the coupler.
   const auto cartesian = pcms::csys::CreateCartesian(2);
   const auto space = pcms::CreateLagrangeSpace(
     pcms::uniform_grid::CreateGeometry(
@@ -83,26 +63,13 @@ bool Run()
   const auto set_u = pcms::CreateInterpolator<Real>(closed_forms, space);
   const pcms::L2Integral error_of(space, closed_forms);
 
-  // ## Connecting to the server
-  //
-  // The client's CouplerComm takes no partition; the server's decides it.
-  // The application's name and transport must be the same on both sides.
-  // AddFunction hands u to the coupler, which owns it from then on; the
-  // handle reaches it, sends and receives it. Setup is collective over the
-  // client and the server: here the client describes u.
   pcms::CouplerComm coupler("client", MPI_COMM_WORLD, false, {});
   auto* app = coupler.AddApplication("client_server", "",
                                      redev::TransportType::BP4, Transport);
   const auto u = app->AddFunction(space->CreateFunction<Real>("u"));
   app->Setup();
 
-  // ## The exchange loop
-  //
-  // Each step sets u from the closed form, sends it, and receives the
-  // server's result into u. The check: the round trip keeps the error within
-  // a small factor of the error of u on the grid.
   std::printf("%5s %10s %14s\n", "t", "error sent", "error received");
-  // Every check runs: `Check(...) && ok`, not `ok && Check(...)`.
   bool ok = true;
   for (int step = 0; step < NumSteps; ++step) {
     const Real t = step * TimeStep;
@@ -122,7 +89,7 @@ bool Run()
   return ok;
 }
 
-} // namespace
+}
 
 int main(int argc, char** argv)
 {

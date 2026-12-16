@@ -1,0 +1,3 @@
+add_executable(transfer_mesh_to_mesh main.cpp)
+target_link_libraries(transfer_mesh_to_mesh PRIVATE pcms::pcms Omega_h::omega_h)
+add_example_test_on_ranks(example_transfer_mesh_to_mesh transfer_mesh_to_mesh)

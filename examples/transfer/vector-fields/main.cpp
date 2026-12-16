@@ -1,9 +1,3 @@
-// vector-fields: vectors and covectors across Cartesian and cylindrical
-// coordinates.
-//
-// README.md explains the program and its output; main.py next to this file
-// is the same program in Python.
-
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/field/analytic_function.hpp>
 #include <pcms/field/coordinate_map.hpp>
@@ -30,16 +24,10 @@ using pcms::AnalyticValue;
 using pcms::Real;
 using pcms::ValueBasis;
 
-// Each cylindrical form, converted at the Cartesian DOF holders, gives the
-// same values as the Cartesian closed form to round-off; below RoundOff a
-// value prints as such.
 constexpr Real SameFieldTolerance = 1e-12;
 constexpr Real RoundOff = 1e-13;
-// Back on the cylindrical grid, the error is that of linear interpolation of
-// (-y, x, 0) / R^2 on the Cartesian grid, a few 1e-3.
 constexpr Real TransferTolerance = 1e-2;
 
-// Prints "FAILED: <what>" to stderr unless `passed`; returns `passed`.
 bool Check(bool passed, const std::string& what)
 {
   if (!passed) {
@@ -58,18 +46,12 @@ std::string Format(Real value)
   return text;
 }
 
-/// Transfers the function of `fn`, which writes components in `basis` of
-/// cylindrical coordinates, to a new function of the Cartesian
-/// `target_space` in `target_basis`.
 template <typename F>
 pcms::Function<Real> ToCartesian(
   const F& fn, const ValueBasis& basis,
   const std::shared_ptr<const pcms::FunctionSpace>& target_space,
   const ValueBasis& target_basis)
 {
-  // A space of closed forms in (R, theta, Z) whose values are in `basis`,
-  // seen from Cartesian points: the map carries the points to (R, theta, Z)
-  // and the values back to the target's basis.
   const auto space =
     pcms::CreateAnalyticSpace(pcms::csys::CreateCylindricalRThetaZ(), basis, 3);
   auto b = target_space->CreateFunction<Real>("B", target_basis);
@@ -82,10 +64,6 @@ pcms::Function<Real> ToCartesian(
 
 bool Run()
 {
-  // ## The four cylindrical forms and the Cartesian one
-  //
-  // A vector closed form writes every component: fn(x, v) sets v(c) at the
-  // point x.
   const auto physical =
     KOKKOS_LAMBDA(const AnalyticPoint& x, const AnalyticValue& v)
   {
@@ -116,11 +94,6 @@ bool Run()
     v(2) = 0.0;
   };
 
-  // ## The Cartesian grid
-  //
-  // A box away from the axis R = 0, with three components per DOF holder.
-  // Cartesian coordinates are orthonormal: natural and physical components
-  // are the same, so the Cartesian bases need only the variance.
   const auto cartesian = pcms::csys::CreateCartesian(3);
   const auto cartesian_space = pcms::CreateLagrangeSpace(
     pcms::uniform_grid::CreateGeometry(
@@ -132,10 +105,6 @@ bool Run()
   const ValueBasis cartesian_vector{.variance = pcms::values::Vector};
   const ValueBasis cartesian_covector{.variance = pcms::values::Covector};
 
-  // ## Cylindrical to Cartesian
-  //
-  // Each form is converted at the Cartesian DOF holders; the reference is the
-  // Cartesian closed form interpolated there.
   auto vector_reference =
     cartesian_space->CreateFunction<Real>("B", cartesian_vector);
   auto covector_reference =
@@ -162,7 +131,6 @@ bool Run()
   const char* names[] = {"physical vector", "natural vector",
                          "physical covector", "natural covector"};
   std::printf("%-21s %10s\n", "cylindrical form", "difference");
-  // Every check runs: `Check(...) && ok`, not `ok && Check(...)`.
   bool ok = true;
   for (int i = 0; i < 4; ++i) {
     std::printf("%-21s %10s\n", names[i], Format(differences[i]).c_str());
@@ -171,11 +139,6 @@ bool Run()
          ok;
   }
 
-  // ## Cartesian to cylindrical
-  //
-  // The reverse direction maps cylindrical points to Cartesian ones: the
-  // Cartesian space seen from (R, theta, Z). The target functions choose the
-  // form they receive; the closed form in the error is in their basis.
   const auto cylindrical_space = pcms::CreateLagrangeSpace(
     pcms::uniform_grid::CreateGeometry(
       pcms::UniformGrid<3>{.edge_length = {0.8, 0.4, 1.0},
@@ -208,7 +171,7 @@ bool Run()
   return ok;
 }
 
-} // namespace
+}
 
 int main(int argc, char** argv)
 {

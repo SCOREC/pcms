@@ -1,8 +1,3 @@
-// coordinate-systems: one function, two coordinate systems.
-//
-// README.md explains the program and its output; main.py next to this file
-// is the same program in Python.
-
 #include <pcms/backends/uniform_grid/geometry.hpp>
 #include <pcms/field/analytic_function.hpp>
 #include <pcms/field/coordinate_map.hpp>
@@ -28,15 +23,10 @@ using pcms::Real;
 constexpr int NumSteps = 4;
 constexpr Real TimeStep = 0.25;
 
-// The two closed forms of T agree to round-off; below RoundOff a value
-// prints as such.
 constexpr Real SameFunctionTolerance = 1e-12;
 constexpr Real RoundOff = 1e-13;
-// The transfer error is that of linear interpolation on the cylindrical
-// grid, below 1e-2.
 constexpr Real TransferTolerance = 1e-2;
 
-// Prints "FAILED: <what>" to stderr unless `passed`; returns `passed`.
 bool Check(bool passed, const std::string& what)
 {
   if (!passed) {
@@ -55,11 +45,6 @@ std::string Format(Real value)
   return text;
 }
 
-// ## The closed forms
-//
-// A closed form that changes in time is a functor with the time as a member;
-// a function of an analytic space holds its functor, so each time gets a
-// function of its own.
 struct TemperatureRThetaZ
 {
   Real t;
@@ -81,11 +66,6 @@ struct TemperatureXYZ
 
 bool Run()
 {
-  // ## Two grids in two coordinate systems
-  //
-  // The source grid's coordinates are (R, theta, Z), with R in [0.25, 2] and
-  // theta in [-0.5, 2]; the target is the Cartesian box [0.5, 1.5] x [0, 1]
-  // x [0, 1], which lies inside it.
   const auto cylindrical = pcms::csys::CreateCylindricalRThetaZ();
   const auto cartesian = pcms::csys::CreateCartesian(3);
   const auto source_space = pcms::CreateLagrangeSpace(
@@ -103,21 +83,9 @@ bool Run()
       cartesian),
     1, 1);
 
-  // ## Spaces seen from Cartesian points
-  //
-  // CreateCartesianToCylindrical maps (x, y, z) to (R, theta, Z).
-  // CreateMappedSpace(space, map) is `space` seen from the map's source
-  // system: its geometry locates Cartesian points by their images in
-  // cylindrical coordinates. A mapped space is the source of a transfer to
-  // any Cartesian target.
+  // The interpolator queries the source at Cartesian target points.
   const auto to_cylindrical = pcms::CreateCartesianToCylindrical();
 
-  // ## The same function in both systems
-  //
-  // An analytic space holds the functions of closed forms in one coordinate
-  // system. The cylindrical closed form, interpolated through its mapped
-  // space, and the Cartesian closed form, interpolated directly, give the
-  // same values at the target's DOF holders.
   const auto in_cylindrical = pcms::CreateAnalyticSpace(cylindrical);
   const auto in_cartesian = pcms::CreateAnalyticSpace(cartesian);
   const auto t_rtz =
@@ -133,17 +101,9 @@ bool Run()
   const Real difference = pcms::L2NormDifference(from_rtz, from_xyz);
   std::printf("difference of the two closed forms: %s\n",
               Format(difference).c_str());
-  // Every check runs: `Check(...) && ok`, not `ok && Check(...)`.
   bool ok = Check(difference < SameFunctionTolerance,
                   "the difference of the two closed forms");
 
-  // ## A transfer in a time loop
-  //
-  // Operators are built once and applied every step: setting the source from
-  // the closed form, the transfer from the cylindrical grid to the Cartesian
-  // one, and the error integral on the target's quadrature. Building them
-  // locates the points, which is the expensive part; applying them only
-  // evaluates.
   auto source = source_space->CreateFunction<Real>("T");
   auto target = target_space->CreateFunction<Real>("T");
   const auto set_source =
@@ -168,7 +128,7 @@ bool Run()
   return ok;
 }
 
-} // namespace
+}
 
 int main(int argc, char** argv)
 {

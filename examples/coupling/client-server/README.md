@@ -1,67 +1,46 @@
-# coupling/client-server
+# Couple a client and server
 
-Two programs coupled through PCMS: a server transfers a client's field that
-it knows only by its description.
+Send a field to a server, transfer it onto the server's mesh, and return it
+to the client.
 
-## Introduction
+## Setup
 
-The client and the server are two programs, each its own MPI job, connected
-through the PCMS coupler. The client has a function $u$, linear Lagrange on an
-8 × 8 uniform grid of the unit square. It adds $u$ to the coupler, which
-describes it to the server at `Setup`: its coordinate system, its geometry and
-its space. The server rebuilds a mirror of $u$ from that description, with no
-code of its own for the client's grid, and builds two operators once: an
-interpolator from the client's grid onto its own Omega_h mesh (12 × 12
-cells), and a projection from the mesh back onto the grid.
+The [client](./client.cpp) defines a piecewise-linear field $u$ on an 8 × 8
+uniform grid of the unit square. During `Setup`, the server uses the
+description sent by the client to construct its copy of $u$.
 
-For $t = 0, 0.5, 1$ the client sets $u$ from the closed form
-$\cos t \, \sin(\pi x) \sin(\pi y) + \sin t \, xy$ and sends it; the server
-receives it, carries it onto its mesh and projects it back into $u$, prints
-the integral of the mesh field, and sends $u$ back. The client receives it and
-checks that the L2 error of the round trip against the closed form is within
-a factor 2 of the error of $u$ as sent.
-
-The programs' steps, as the sections of
-[client.cpp](https://github.com/SCOREC/pcms/blob/develop/examples/coupling/client-server/client.cpp):
-
-1. **The closed form**: the client's field, with the time as a parameter; each
-   time gets a function of its own.
-2. **The client's space**: a linear Lagrange space on the uniform grid, with
-   a layout name for the coupler.
-3. **Connecting to the server**: the client's coupler, its application and
-   $u$, and `Setup`.
-4. **The exchange loop**: set, send, receive and check $u$ at each time.
-
-and of
-[server.cpp](https://github.com/SCOREC/pcms/blob/develop/examples/coupling/client-server/server.cpp):
-
-1. **The server's mesh**: a linear Lagrange space on an Omega_h mesh of the
-   square.
-2. **Accepting the client**: the server's coupler, with the partition of the
-   exchanged data over its ranks, and `Setup`.
-3. **The mirror of u and the operators**: the mirror rebuilt from the
-   client's description, the interpolator onto the mesh and the projection
-   back.
-4. **The exchange loop**: receive $u$, transfer it there and back, and send
-   it.
+The [server](./server.cpp) builds an interpolator from the client grid onto its
+own triangular mesh and a projection back to the client grid. It reuses
+both operators for each exchange.
 
 ## Running
 
-C++ only. Needs PCMS with the coupler and Omega_h. Each program runs on one
-rank. `run.sh` starts both in the current directory, where the coupler
-writes its ADIOS2 streams (`client_server_c2s.bp` and `client_server_s2c.bp`,
-removed first if an earlier run left them), and prints both outputs.
+Build PCMS with the coupler and Omega_h. The client and server each run on one
+MPI rank. The run script starts both jobs and prints their output. Run it in
+a directory where it can write the ADIOS2 streams. It replaces the
+`client_server_c2s.bp` and `client_server_s2c.bp` streams from an earlier run.
 
 ```console
 ctest -R example_client_server
-sh examples/coupling/client-server/run.sh <server> <client> [mpiexec]
+```
+
+CTest runs the script in a separate directory. To run it directly from the
+repository root after building with the `full` preset, use the built client
+and server paths.
+
+```console
+sh examples/coupling/client-server/run.sh \
+  build/full/examples/coupling/client-server/client_server_server \
+  build/full/examples/coupling/client-server/client_server_client
 ```
 
 ## Results
 
-Output:
+The client compares the field before and after the round trip with the
+analytic function. The round-trip L2 error must be within a factor of two
+of the error before sending.
 
-```
+```text
 ---- server
 step integral on the mesh
    0             0.391444
@@ -74,7 +53,7 @@ step integral on the mesh
  1.00   7.20e-03       9.48e-03
 ```
 
-## APIs
+## API used
 
 | C++ |
 |---|

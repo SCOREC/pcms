@@ -6,8 +6,6 @@ add_executable(coupling_distributed_server server.cpp)
 target_link_libraries(coupling_distributed_server PRIVATE pcms::pcms
                                                           Omega_h::omega_h)
 
-# run.sh starts the server on 4 ranks and the client on 2 as two MPI jobs, in
-# a directory of their own for the coupler's ADIOS2 files.
 set(preflags "")
 if(MPIEXEC_PREFLAGS AND NOT MPIEXEC_PREFLAGS STREQUAL "none")
   set(preflags ${MPIEXEC_PREFLAGS})

@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""coordinate-systems: one function, two coordinate systems.
-
-README.md explains the program and its output; main.cpp next to this file is
-the same program in C++.
-"""
 import sys
 
 import numpy as np
@@ -12,16 +7,11 @@ import pcms
 NUM_STEPS = 4
 TIME_STEP = 0.25
 
-# The two closed forms of T agree to round-off; below ROUND_OFF a value prints
-# as such.
 SAME_FUNCTION_TOLERANCE = 1e-12
 ROUND_OFF = 1e-13
-# The transfer error is that of linear interpolation on the cylindrical grid,
-# below 1e-2.
 TRANSFER_TOLERANCE = 1e-2
 
 def check(passed, what):
-    """Prints FAILED: <what> to stderr unless passed; returns passed."""
     if not passed:
         print(f"FAILED: {what}", file=sys.stderr)
     return passed
@@ -31,11 +21,6 @@ def fmt(value):
     return "< 1e-13" if value < ROUND_OFF else f"{value:.2e}"
 
 
-# ## The closed forms
-#
-# A closed form that changes in time takes the time as a parameter; a
-# function of an analytic space holds its callable, so each time gets a
-# function of its own.
 def temperature_r_theta_z(x, t):
     return x[:, 0] ** 2 * np.cos(2 * (x[:, 1] - t)) + x[:, 2]
 
@@ -54,11 +39,6 @@ def uniform_grid(bot_left, edge_length, divisions):
 
 
 def main():
-    # ## Two grids in two coordinate systems
-    #
-    # The source grid's coordinates are (R, theta, Z), with R in [0.25, 2] and
-    # theta in [-0.5, 2]; the target is the Cartesian box [0.5, 1.5] x [0, 1]
-    # x [0, 1], which lies inside it.
     cylindrical = pcms.csys.create_cylindrical_r_theta_z()
     cartesian = pcms.csys.create_cartesian(3)
     source_space = pcms.create_lagrange_space(
@@ -70,21 +50,9 @@ def main():
             uniform_grid([0.5, 0.0, 0.0], [1.0, 1.0, 1.0], [10, 10, 2]),
             cartesian), 1, 1)
 
-    # ## Spaces seen from Cartesian points
-    #
-    # create_cartesian_to_cylindrical maps (x, y, z) to (R, theta, Z).
-    # create_mapped_space(space, map) is `space` seen from the map's source
-    # system: its geometry locates Cartesian points by their images in
-    # cylindrical coordinates. A mapped space is the source of a transfer to
-    # any Cartesian target.
+    # The interpolator queries the source at Cartesian target points.
     to_cylindrical = pcms.create_cartesian_to_cylindrical()
 
-    # ## The same function in both systems
-    #
-    # An analytic space holds the functions of closed forms in one coordinate
-    # system. The cylindrical closed form, interpolated through its mapped
-    # space, and the Cartesian closed form, interpolated directly, give the
-    # same values at the target's DOF holders.
     in_cylindrical = pcms.create_analytic_space(cylindrical)
     in_cartesian = pcms.create_analytic_space(cartesian)
     t_rtz = in_cylindrical.create_function(
@@ -100,17 +68,9 @@ def main():
     pcms.interpolate(t_xyz, from_xyz)
     difference = pcms.l2_norm_difference(from_rtz, from_xyz)
     print(f"difference of the two closed forms: {fmt(difference)}")
-    # Every check runs: `check(...) and ok`, not `ok and check(...)`.
     ok = check(difference < SAME_FUNCTION_TOLERANCE,
                "the difference of the two closed forms")
 
-    # ## A transfer in a time loop
-    #
-    # Operators are built once and applied every step: setting the source
-    # from the closed form, the transfer from the cylindrical grid to the
-    # Cartesian one, and the error integral on the target's quadrature.
-    # Building them locates the points, which is the expensive part; applying
-    # them only evaluates.
     source = source_space.create_function("T")
     target = target_space.create_function("T")
     set_source = pcms.create_interpolator(in_cylindrical, source_space)

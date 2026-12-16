@@ -1,5 +1,4 @@
 #include "pcms/transfer/projection.hpp"
-#include "pcms/transfer/constrained.hpp"
 #include "pcms/transfer/galerkin_projection.hpp"
 #include "pcms/utility/assert.hpp"
 
@@ -20,12 +19,7 @@ std::unique_ptr<TransferOperator<Real>> CreateProjection(
 
 void Project(const Function<Real>& source, Function<Real>& target)
 {
-  Moments moments;
-  if (!source.GetSpace().HasQuadrature()) {
-    moments.source_integration = Gauss{};
-  }
-  CreateConstrained(
-    CreateProjection(source.GetSpacePtr(), target.GetSpacePtr()), {moments})
+  CreateProjection(source.GetSpacePtr(), target.GetSpacePtr())
     ->Apply(source, target);
 }
 

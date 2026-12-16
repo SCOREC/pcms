@@ -5,8 +5,6 @@ add_executable(client_server_server server.cpp)
 target_link_libraries(client_server_server PRIVATE pcms::pcms Omega_h::omega_h
                                                    MPI::MPI_CXX)
 
-# run.sh starts the server and the client as two MPI jobs, in a directory of
-# their own for the coupler's ADIOS2 files.
 set(preflags "")
 if(MPIEXEC_PREFLAGS AND NOT MPIEXEC_PREFLAGS STREQUAL "none")
   set(preflags ${MPIEXEC_PREFLAGS})

@@ -1,43 +1,22 @@
-# fields/hello-field
+# Evaluate a field on a grid
 
-The smallest end-to-end program with PCMS: a function on a uniform grid,
-evaluated at a few points.
+Interpolate a function onto a uniform grid and evaluate it at five points.
 
-## Introduction
+## Setup
 
-PCMS describes a field in three layers:
+We use a 16 × 16 grid of the unit square. The geometry locates points on the
+grid. The linear Lagrange space places degrees of freedom at the vertices,
+and the field holds a value at each vertex.
 
-- a *geometry*: entities (cells, vertices, points) with coordinates in a
-  coordinate system, and a search that locates points among them;
-- a *function space* on the geometry: which functions it holds and where
-  their degrees of freedom (DOFs) live, the DOF holders;
-- a *Function*: one member of the space, with values at its DOF holders.
+Interpolate $u = \sin(\pi x) \cos(\pi y)$, then compare the interpolated field
+with the analytic function at the same five points. The example checks both
+the largest pointwise error and the L2 error over the square against $10^{-2}$.
 
-The program builds a linear Lagrange space on a 16 × 16 uniform grid of the
-unit square, sets a function in it from the closed form
-$u = \sin(\pi x) \cos(\pi y)$, evaluates it at 5 points and compares the
-values with the closed form's. It checks the largest error at the points and
-the L2 error over the square against $10^{-2}$, the accuracy of linear
-interpolation on cells of width $1/16$ for this function.
-
-The program's steps, as the sections of
-[main.cpp](https://github.com/SCOREC/pcms/blob/develop/examples/fields/hello-field/main.cpp)
-and
-[main.py](https://github.com/SCOREC/pcms/blob/develop/examples/fields/hello-field/main.py):
-
-1. **The geometry**: a Cartesian coordinate system and a uniform grid in it.
-2. **The space and a function in it**: linear Lagrange functions with one
-   component, whose DOF holders are the grid's vertices.
-3. **A closed form**: a function of a point's coordinates, interpolated into
-   the space.
-4. **Evaluate at points**: the function and the closed form evaluated at the
-   same points, printed side by side.
-5. **The error over the whole square**: the L2 error, integrated with the
-   space's quadrature.
+See the [C++ example](./main.cpp) or the [Python example](./main.py).
 
 ## Running
 
-Needs PCMS only. Runs on one rank.
+Run on one rank. This example only needs PCMS.
 
 ```console
 ctest -R example_hello_field
@@ -46,9 +25,10 @@ python3 examples/fields/hello-field/main.py
 
 ## Results
 
-Output:
+The last two lines give the largest error at the sample points and the L2
+error over the grid.
 
-```
+```text
       x       y        u    exact
   0.100   0.990  -0.3067  -0.3089
   0.300   0.910  -0.7709  -0.7769
@@ -60,7 +40,7 @@ max error at the points: 5.99e-03
 L2 error: 3.36e-03
 ```
 
-## APIs
+## API used
 
 | C++ | Python |
 |---|---|

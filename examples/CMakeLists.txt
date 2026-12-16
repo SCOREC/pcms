@@ -1,11 +1,3 @@
-# The PCMS examples: a project of its own that builds in-tree
-# (PCMS_ENABLE_EXAMPLES) or against an installed PCMS:
-#
-#   cmake -S examples -B build-examples -Dpcms_DIR=<prefix>/lib/cmake/pcms
-#   cmake --build build-examples && ctest --test-dir build-examples
-#
-# Every example is a test. Those that need a capability PCMS was built
-# without are skipped.
 cmake_minimum_required(VERSION 3.23)
 project(pcms_examples LANGUAGES CXX)
 
@@ -14,8 +6,6 @@ if(PROJECT_IS_TOP_LEVEL)
   enable_testing()
 endif()
 
-# The example `target` as the tests <name>_1p and <name>_4p, each an MPI job
-# of its own: mpiexec -n <ranks> [<preflags>] <target>
 function(add_example_test_on_ranks name target)
   find_package(MPI REQUIRED)
   set(preflags "")
@@ -39,6 +29,7 @@ add_subdirectory(fields/coordinate-systems)
 add_subdirectory(transfer/vector-fields)
 if(TARGET Omega_h::omega_h)
   add_subdirectory(fields/mesh-fields)
+  add_subdirectory(transfer/mesh-to-mesh)
   add_subdirectory(transfer/compare)
   if(TARGET pcms::coupler)
     add_subdirectory(coupling/client-server)

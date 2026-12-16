@@ -1,50 +1,27 @@
-# fields/coordinate-systems
+# Transfer a field between coordinate systems
 
-One function written in two coordinate systems, and a transfer from a
-cylindrical grid to a Cartesian one in a time loop.
+Transfer a rotating temperature from a cylindrical grid to a Cartesian grid.
 
-## Introduction
+## Setup
 
-Every geometry has a coordinate system, and the points of a transfer are in
-the coordinate system of the target. A field stored in cylindrical
-coordinates $(R, \theta, Z)$ reaches a target in Cartesian coordinates
-$(x, y, z)$ through a mapped space: the source space seen from Cartesian
-points, which a coordinate map carries to $(R, \theta, Z)$ first.
-
-The function is a rotating temperature, written once in each system:
+The same temperature has two analytic forms.
 
 $$
 T = R^2 \cos(2 (\theta - t)) + Z
   = (x^2 - y^2) \cos 2t + 2 x y \sin 2t + z.
 $$
 
-The program interpolates both closed forms onto a Cartesian grid, the
-cylindrical one through a mapped space, and checks that they agree to
-round-off. Then, for $t = 0, 0.25, 0.5, 0.75$, it sets $T$ on a cylindrical
-grid ($R \in [0.25, 2]$, $\theta \in [-0.5, 2]$, $Z \in [0, 1]$) and
-transfers it to the Cartesian grid $[0.5, 1.5] \times [0, 1] \times [0, 1]$,
-with the operators built once before the loop, and checks the L2 error
-against the Cartesian closed form against $10^{-2}$.
+To evaluate the cylindrical field on the Cartesian grid, the mapped space
+converts each target point from $(x, y, z)$ to $(R, \theta, Z)$ before
+evaluating the source. The example first checks that both formulas give the
+same field on the Cartesian grid. It then transfers the discrete cylindrical
+field at four times using one interpolator built before the time loop.
 
-The program's steps, as the sections of
-[main.cpp](https://github.com/SCOREC/pcms/blob/develop/examples/fields/coordinate-systems/main.cpp)
-and
-[main.py](https://github.com/SCOREC/pcms/blob/develop/examples/fields/coordinate-systems/main.py):
-
-1. **The closed forms**: $T$ in each system, with the time as a parameter; each
-   time gets a function of its own.
-2. **Two grids in two coordinate systems**: a linear Lagrange space on a
-   cylindrical grid and one on a Cartesian grid.
-3. **Spaces seen from Cartesian points**: the map from $(x, y, z)$ to
-   $(R, \theta, Z)$.
-4. **The same function in both systems**: both closed forms on the Cartesian
-   grid, and their difference.
-5. **A transfer in a time loop**: the interpolations and the error integral
-   built once, then applied at each time.
+See the [C++ example](./main.cpp) or the [Python example](./main.py).
 
 ## Running
 
-Needs PCMS only. Runs on one rank.
+Run on one rank. This example only needs PCMS.
 
 ```console
 ctest -R example_coordinate_systems
@@ -53,9 +30,10 @@ python3 examples/fields/coordinate-systems/main.py
 
 ## Results
 
-Output:
+The analytic forms agree to round-off. The grid-to-grid transfer has an L2
+error below $10^{-2}$ at each time.
 
-```
+```text
 difference of the two closed forms: < 1e-13
 
     t  L2 error
@@ -65,9 +43,7 @@ difference of the two closed forms: < 1e-13
  0.75  5.00e-03
 ```
 
-`< 1e-13` is round-off.
-
-## APIs
+## API used
 
 | C++ | Python |
 |---|---|

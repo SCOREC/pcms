@@ -88,7 +88,8 @@ private:
   LO total_verts_{0};
 };
 
-ReverseClassificationVertex ReadReverseClassificationVertex(std::string);
+ReverseClassificationVertex ReadReverseClassificationVertex(
+  std::string classification_file);
 ReverseClassificationVertex ReadReverseClassificationVertex(std::istream&);
 ReverseClassificationVertex ReadReverseClassificationVertex(std::istream&,
                                                             MPI_Comm,

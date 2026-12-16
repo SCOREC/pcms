@@ -25,6 +25,7 @@ set(PCMS_FIELD_HEADERS
         ../../../include/pcms/field/detail/field_data.hpp
         ../../../include/pcms/field/detail/field_data_ops.hpp
         ../../../include/pcms/field/detail/field_ops.hpp
+        ../../../include/pcms/field/field_ops.hpp
         ../../../include/pcms/field/field_factory.hpp
         ../../../include/pcms/field/function_space.hpp
         ../../../include/pcms/field/point_evaluator.hpp

@@ -2,6 +2,7 @@
 #include "pcms/geometry/detail/quadrature.hpp"
 #include "pcms/field/analytic_function.hpp"
 #include "pcms/transfer/forms.hpp"
+#include "pcms/transfer/galerkin_projection.hpp"
 #include "pcms/transfer/interpolator.hpp"
 #include "pcms/transfer/moments.hpp"
 #include "pcms/utility/assert.hpp"
@@ -17,7 +18,6 @@
 namespace pcms
 {
 
-using transfer::detail::CentredMonomials;
 using transfer::detail::CreateMonomials;
 using transfer::detail::Integrals;
 using transfer::detail::MonomialValues;
@@ -81,6 +81,10 @@ L2Integral::L2Integral(std::shared_ptr<const FunctionSpace> space,
     throw pcms_error("L2Integral: `other` must have a geometry");
   }
   auto trial = other != nullptr ? std::move(other) : space;
+  if (!quadrature && space->ReproducedPolynomialDegree() >= 0) {
+    quadrature = transfer::detail::GaussOfDegree(
+      *space, transfer::detail::ProductDegree(*trial, *space));
+  }
   form_ = std::make_unique<const Form>(
     std::move(space), std::move(trial),
     transfer::detail::FormOptions{.quadrature = std::move(quadrature),
@@ -180,13 +184,12 @@ MomentResidualValues MomentResiduals(const Function<Real>& source,
 
   const auto set = CreateMonomials(dim, degree);
   const auto count = static_cast<int>(set.degrees.size());
-  auto all = CentredMonomials(target_form, set);
-  MomentResidualValues out{
-    ValueArray<Real, HostMemorySpace>(u.GetBasis(),
-                                      static_cast<std::size_t>(count),
-                                      static_cast<std::size_t>(components)),
-    set.exponents,
-    std::vector<Real>(all.centre.data(), all.centre.data() + dim), all.scale};
+  const MonomialValues all{
+    Kokkos::create_mirror_view_and_copy(DeviceMemorySpace{}, set.exponents)};
+  MomentResidualValues out{ValueArray<Real, HostMemorySpace>(
+                             u.GetBasis(), static_cast<std::size_t>(count),
+                             static_cast<std::size_t>(components)),
+                           set.exponents};
   const auto residuals = out.residuals.GetValues();
 
   // every monomial itself, which interpolates to itself up to the reproduced

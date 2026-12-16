@@ -47,11 +47,14 @@ struct Simplex
 };
 
 /**
- * The spatial dimension of a shape type. A shape type other than the ones
- * here defines a static `dimension`.
+ * The spatial dimension of a shape type. Point, Segment, Simplex, and AABBox
+ * use their dimension template argument. Other shapes define a static
+ * `dimension`.
  */
 template <typename S>
 inline constexpr int ShapeDimension = S::dimension;
+
+/// @cond
 template <int Dim>
 inline constexpr int ShapeDimension<Point<Dim>> = Dim;
 template <int Dim>
@@ -60,6 +63,7 @@ template <int Dim>
 inline constexpr int ShapeDimension<Simplex<Dim>> = Dim;
 template <int Dim>
 inline constexpr int ShapeDimension<AABBox<Dim>> = Dim;
+/// @endcond
 
 /**
  * The elements of a simplex mesh as simplices.

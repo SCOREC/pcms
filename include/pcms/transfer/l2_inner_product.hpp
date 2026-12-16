@@ -28,8 +28,11 @@ public:
   /// @param space the space of u, whose geometry the quadrature is on
   /// @param other the evaluator source of v (a space, or an operator on one),
   ///        with as many components as `space`; null for `space` itself
-  /// @param quadrature a quadrature of the space's geometry in place of the
-  ///        space's own
+  /// @param quadrature a quadrature of the space's geometry; unset: the Gauss
+  ///        rule of the degree of the product of u and v, as a projection's
+  ///        Gauss{} (exact if both reproduce polynomials, 2 p + 2 for a v that
+  ///        does not, such as an analytic function), or the space's own if
+  ///        the space reproduces none
   /// @throws pcms_error if no quadrature is given and the space has none, the
   ///         quadrature is not on the space's geometry, or the evaluators
   ///         cannot be created
@@ -90,16 +93,12 @@ struct MomentResidualValues
   ValueArray<Real, HostMemorySpace> residuals;
   /// [monomial][coordinate]: the exponent of each coordinate in each monomial
   Kokkos::View<int**, HostMemorySpace> exponents;
-  /// the monomials are of (x - centre) / scale
-  std::vector<Real> centre;
-  Real scale = 1;
 };
 
 /// @return the differences of the moments of the source and the target: the
 ///         integrals of each component of u times each monomial of
 ///         `moments`, the source's by its space's quadrature and the target's
-///         by its own. The monomials are of (x - centre) / scale, with the
-///         centroid of the target's domain and its RMS distance from it.
+///         by its own.
 ///         Interpolated monomials of a degree the target space does not
 ///         reproduce are evaluated at the source's quadrature points, which
 ///         must lie in the target's geometry. Collective over the ranks of

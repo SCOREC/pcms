@@ -88,7 +88,9 @@ struct MassMatrix
 struct ProjectionOptions
 {
   /// the rule of the right-hand side, on the target's geometry; Gauss order
-  /// -1: max(2, source degree + target degree), or 2 if either is unknown
+  /// -1: max(2, s + t) for source and target degrees s and t, max(2, 2 t + 2)
+  /// if the source reproduces no polynomials (an analytic function), 2 if
+  /// the target reproduces none; at most the highest the geometry has
   Integration integration = Gauss{};
   /// unset: for a sampled integration (Quadrature::degree < 0), the
   /// interpolation of the source onto a nodal target, or else its projection
@@ -125,14 +127,9 @@ std::unique_ptr<TransferOperator<Real>> CreateProjection(
   std::shared_ptr<const FunctionSpace> target_space,
   ProjectionOptions options = {});
 
-/// @brief Projects `source` onto `target`'s space with its moments of the
-///        target's order, as CreateConstrained(CreateProjection(source's
-///        space, target's space), {Moments{}})->Apply does; a source space
-///        without a quadrature integrates them by Gauss{} on the target's
-///        geometry. A convenience for a one-off transfer: build the operator
-///        once for repeated use.
-/// @throws pcms_error as CreateProjection, CreateConstrained and
-///         TransferOperator::Apply
+/// @brief Projects `source` onto `target`'s space using the defaults of
+///        CreateProjection. Build the operator once for repeated transfers.
+/// @throws pcms_error as CreateProjection and TransferOperator::Apply
 void Project(const Function<Real>& source, Function<Real>& target);
 
 /// @brief Projects the analytic function `fn` onto `target`'s space. fn takes

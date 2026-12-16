@@ -8,6 +8,7 @@
 #include "distributed_test_utils.hpp"
 #include "pcms/backends/omega_h/omega_h.hpp"
 #include "pcms/field/detail/field_ops.hpp"
+#include "pcms/field/field_ops.hpp"
 #include "pcms/field/function_spaces.hpp"
 #include "pcms/transfer/forms.hpp"
 #include "pcms/transfer/interpolator.hpp"
@@ -16,10 +17,13 @@
 #include "pcms/transfer/projection.hpp"
 #include "pcms/utility/arrays.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 using pcms::GO;
@@ -120,7 +124,28 @@ Real GlobalDot(const pcms::Field<Real>& x, const pcms::Field<Real>& y)
   return SumOverRanks(sum);
 }
 
-// DotProd, Apply and EuclideanNorm of the coefficients reduce over the ranks.
+// the smallest and the largest owned coefficient over the ranks, by hand: the
+// reference for Min, Max and MinMax
+std::pair<Real, Real> GlobalMinMax(const pcms::Field<Real>& x)
+{
+  const auto a = x.GetDOFHolderDataHost().GetValues();
+  Real low = std::numeric_limits<Real>::max();
+  Real high = std::numeric_limits<Real>::lowest();
+  for (size_t h = 0; h < a.extent(0); ++h) {
+    for (size_t k = 0; k < a.extent(1); ++k) {
+      low = std::min(low, a(h, k));
+      high = std::max(high, a(h, k));
+    }
+  }
+  Real global_low = 0;
+  Real global_high = 0;
+  MPI_Allreduce(&low, &global_low, 1, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+  MPI_Allreduce(&high, &global_high, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+  return {global_low, global_high};
+}
+
+// DotProd, Apply and EuclideanNorm of the coefficients reduce over the ranks,
+// and so do Min, Max and MinMax.
 void CheckVectorOps(const pcms::Function<Real>& v,
                     const pcms::Function<Real>& w, const std::string& name)
 {
@@ -134,6 +159,12 @@ void CheckVectorOps(const pcms::Function<Real>& v,
   CheckClose(pcms::detail::EuclideanNorm(v), std::sqrt(vv),
              1e-12 * std::max(1.0, vv),
              name + ": EuclideanNorm over the ranks");
+  const auto [low, high] = GlobalMinMax(v);
+  CheckClose(pcms::Min(v), low, 0.0, name + ": Min over the ranks");
+  CheckClose(pcms::Max(v), high, 0.0, name + ": Max over the ranks");
+  const auto [min, max] = pcms::MinMax(v);
+  CheckClose(min, low, 0.0, name + ": MinMax's min over the ranks");
+  CheckClose(max, high, 0.0, name + ": MinMax's max over the ranks");
 }
 
 Space Lagrange(const std::shared_ptr<const pcms::Geometry>& geometry, int order,

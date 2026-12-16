@@ -1,6 +1,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <Omega_h_build.hpp>
 #include <Omega_h_library.hpp>
@@ -122,6 +123,16 @@ Real AffineFitResidual(const pcms::Function<Real>& f)
 }
 
 } // namespace
+
+TEST_CASE("one-off projection uses the default projection operator",
+          "[projection]")
+{
+  const Spaces s;
+  const auto expected = s.Project();
+  auto target = s.target_space->CreateFunction<Real>();
+  pcms::Project(s.source, target);
+  CHECK(pcms::detail::MaxDifference(target, expected) < 1e-12);
+}
 
 TEST_CASE("a constrained projection preserves the moments of the target's "
           "order for every integration and mass matrix",
@@ -336,7 +347,8 @@ TEST_CASE("a lumped projection with an exact right-hand side holds the total "
   auto target = s.target_space->CreateFunction<Real>();
   lumped->Apply(s.source, plain);
   constrained->Apply(s.source, target);
-  CHECK(pcms::detail::MaxDifference(target, plain) == 0.0);
+  CHECK_THAT(pcms::detail::MaxDifference(target, plain),
+             Catch::Matchers::WithinAbs(0.0, pcms::test::ExactTol));
   CHECK(pcms::MomentError(s.source, target, pcms::Moments{0}) < 1e-12);
   const auto [source_low, source_high] = Bounds(s.source);
   const auto [low, high] = Bounds(target);

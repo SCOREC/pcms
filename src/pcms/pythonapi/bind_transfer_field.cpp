@@ -153,6 +153,12 @@ void bind_transfer_field_module(py::module& m)
     m, "TransferOperator")
     .def("apply", &TransferOperator<Real>::Apply, py::arg("source"),
          py::arg("target"), "Transfer the source field onto the target")
+    .def(
+      "get_target_space",
+      [](const TransferOperator<Real>& self) {
+        return Immutable<FunctionSpace>{self.GetTargetSpace()};
+      },
+      "The space of the functions this operator transfers onto")
     .def_property_readonly(
       "properties",
       [](const TransferOperator<Real>& self) { return self.GetProperties(); },
@@ -272,13 +278,12 @@ void bind_transfer_field_module(py::module& m)
     .def("inner", &L2Integral::Inner, py::arg("u"), py::arg("v"),
          "The integral of u . v")
     .def("norm_difference", &L2Integral::NormDifference, py::arg("u"),
-         py::arg("v"), "sqrt of the integral of |u - v|^2")
-    .def("norm", &L2Integral::Norm, py::arg("u"),
-         "sqrt of the integral of |u|^2")
+         py::arg("v"), "The L2 norm of the difference between u and v")
+    .def("norm", &L2Integral::Norm, py::arg("u"), "The L2 norm of u")
     .def("measure", &L2Integral::Measure,
          "The measure of the domain by the quadrature, in the physical measure")
     .def("rms", &L2Integral::RMS, py::arg("u"), py::arg("v"),
-         "sqrt of the integral of |u - v|^2 over the measure");
+         "The root mean square of the difference between u and v");
 
   py::class_<Gauss>(m, "Gauss", "The Gauss rule of each cell of a geometry")
     .def(py::init([](int order) { return Gauss{order}; }),
@@ -372,10 +377,7 @@ void bind_transfer_field_module(py::module& m)
         return ToNumpy(MakeConstRank2View(self.exponents));
       },
       "[monomial][coordinate]: the exponent of each coordinate in each "
-      "monomial")
-    .def_readonly("centre", &MomentResidualValues::centre,
-                  "The monomials are of (x - centre) / scale")
-    .def_readonly("scale", &MomentResidualValues::scale);
+      "monomial");
 
   m.def("moment_residuals", &MomentResiduals, py::arg("source"),
         py::arg("target"), py::arg("moments") = Moments{},

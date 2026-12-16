@@ -167,6 +167,11 @@ protected:
     return pcms::detail::MinValues(device_data_);
   }
 
+  [[nodiscard]] T MaxLocal() const override
+  {
+    return pcms::detail::MaxValues(device_data_);
+  }
+
   [[nodiscard]] T MaxNormLocal() const override
   {
     return pcms::detail::MaxNormValues(device_data_);

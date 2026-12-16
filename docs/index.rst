@@ -1,14 +1,23 @@
 PCMS
 ====
 
-PCMS (Parallel Coupler for Multimodel Simulations) couples parallel
-simulation codes by transferring fields between them.
+Parallel Coupler for Multimodel Simulations
+
+.. include:: ../README.md
+   :start-after: # PCMS: Parallel Coupler For Multimodel Simulations
+   :end-before: ## Versions
+
+To see how a transfer works, start with
+:doc:`examples/transfer/mesh-to-mesh/README`. It creates a scalar field,
+projects it from a fine mesh to a coarse mesh, and measures the error.
 
 .. toctree::
-   :maxdepth: 2
-   :caption: Contents
+   :maxdepth: 1
+   :caption: Documentation
 
-   readme
-   approach
+   installation
+   Examples <examples/README>
+   methods/index
    python_api
-   api/library_root
+   public_api/library_root
+   adding-a-backend

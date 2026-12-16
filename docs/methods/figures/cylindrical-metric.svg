@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 422 230" width="422" height="230">
+  <title>Equal angular steps at two radii</title>
+  <desc>Two arcs centered at the same point span the same angle. The outer arc is longer.</desc>
+  <rect width="422" height="230" fill="white"/>
+  <g fill="none" stroke="#788b9a" stroke-width="1.5">
+    <path d="M75 190 162.5 38.45 M75 190 239.45 130.15"/>
+    <path d="M91.5 161.42 A33 33 0 0 1 106.01 178.71"/>
+  </g>
+  <g fill="none" stroke="#2775a8" stroke-width="3">
+    <path d="M112.5 125.05 A75 75 0 0 1 145.48 164.35"/>
+    <path d="M152.5 55.77 A155 155 0 0 1 220.65 136.99"/>
+  </g>
+  <circle cx="75" cy="190" r="3" fill="#202b34"/>
+  <g fill="none" stroke="#526472">
+    <path d="M195 92 278 80 M139 151 278 160"/>
+  </g>
+  <g fill="#202b34" font-family="sans-serif" font-size="16">
+    <text x="111" y="186">Δθ</text>
+    <text x="285" y="85">Outer arc: R₂ Δθ</text>
+    <text x="285" y="165">Inner arc: R₁ Δθ</text>
+    <text x="37" y="214">Axis</text>
+  </g>
+</svg>

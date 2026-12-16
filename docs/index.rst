@@ -17,5 +17,7 @@ projects it from a fine mesh to a coarse mesh, and measures the error.
 
    installation
    Examples <examples/README>
+   methods/index
    python_api
    public_api/library_root
+   adding-a-backend

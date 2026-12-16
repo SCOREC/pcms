@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 464 266" width="464" height="266">
+  <title>Point localization on a triangle mesh</title>
+  <rect width="464" height="266" fill="white"/>
+  <path d="M166 106H240V168H166Z" fill="#cce7fa"/>
+  <path d="M18 44H314 M18 106H314 M18 168H314 M18 230H314 M18 44V230 M92 44V230 M166 44V230 M240 44V230 M314 44V230"
+        stroke="#9bb1c1" fill="none"/>
+  <path d="M40 220 137 196 296 192 263 61 197 57 86 37Z M40 220 197 57 137 196 M197 57 296 192"
+        stroke="#66727a" stroke-width="1.6" fill="none"/>
+  <path d="M137 196 197 57 296 192Z" fill="#f8c166" fill-opacity=".38" stroke="#8e570e" stroke-width="2"/>
+  <rect x="166" y="106" width="74" height="62" fill="none" stroke="#2775a8" stroke-width="2.5"/>
+  <path d="M241 108 327 70 M270 171 327 202" stroke="#526472" fill="none"/>
+  <circle cx="218" cy="137" r="5" fill="#bd2935"/>
+  <path d="M225 137H327" stroke="#bd2935"/>
+  <g fill="#202b34" font-family="sans-serif" font-size="14">
+    <text x="333" y="74">Search grid cell</text>
+    <text x="333" y="142">Query point</text>
+    <text x="333" y="206">Containing triangle</text>
+  </g>
+</svg>

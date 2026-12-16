@@ -121,7 +121,7 @@ bool Run(Omega_h::Library& library)
   return ok;
 }
 
-}
+} // namespace
 
 int main(int argc, char** argv)
 {

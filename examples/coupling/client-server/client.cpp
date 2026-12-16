@@ -89,7 +89,7 @@ bool Run()
   return ok;
 }
 
-}
+} // namespace
 
 int main(int argc, char** argv)
 {

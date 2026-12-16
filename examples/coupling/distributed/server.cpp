@@ -84,7 +84,8 @@ Omega_h::Mesh ClientMeshByQuadrant(Omega_h::Library& library)
                                Omega_h::LOs(indices.write()));
   mesh.migrate(from_rank_0);
 
-  // Cells migrate by centroid. Set vertex owners to match the coupler's routing.
+  // Cells migrate by centroid. Set vertex owners to match the coupler's
+  // routing.
   const Omega_h::HostRead<Real> vertex_coords(mesh.coords());
   Omega_h::HostWrite<Omega_h::I32> owner(mesh.nverts());
   for (Omega_h::LO v = 0; v < mesh.nverts(); ++v) {
@@ -149,7 +150,7 @@ bool Run(Omega_h::Library& library)
   return true;
 }
 
-}
+} // namespace
 
 int main(int argc, char** argv)
 {

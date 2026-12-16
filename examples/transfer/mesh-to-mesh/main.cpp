@@ -12,9 +12,10 @@
 #include <Omega_h_library.hpp>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 
 int main(int argc, char** argv)
-{
+try {
   const pcms::ScopeGuard guard(argc, argv);
   Omega_h::Library library;
   const auto world = library.world();
@@ -49,4 +50,7 @@ int main(int argc, char** argv)
     std::printf("L2 transfer error = %.3e\n", error);
   }
   return error < 0.02 ? EXIT_SUCCESS : EXIT_FAILURE;
+} catch (const std::exception& e) {
+  std::fprintf(stderr, "error: %s\n", e.what());
+  return EXIT_FAILURE;
 }

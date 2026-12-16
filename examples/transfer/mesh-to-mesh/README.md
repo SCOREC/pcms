@@ -36,7 +36,7 @@ L2 transfer error = 2.134e-03
 | C++ | Python |
 |---|---|
 | `Omega_h::build_box`, `pcms::omega_h::CreateGeometry` | `PyOmega_h.build_box`, `pcms.omega_h.create_geometry` |
-| `pcms::CreateLagrangeSpace`, `FunctionSpace::CreateFunction` | `pcms.create_lagrange_space`, `space.create_function` |
+| `pcms::CreateLagrangeSpace`, `FunctionSpace::CreateFunction` | `pcms.create_lagrange_space`, `pcms.FunctionSpace.create_function` |
 | `pcms::Interpolate` | `pcms.interpolate` |
 | `pcms::Project` | `pcms.project` |
 | `pcms::L2NormDifference` | `pcms.l2_norm_difference` |

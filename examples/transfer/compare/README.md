@@ -116,12 +116,12 @@ numbers.
 | C++ | Python |
 |---|---|
 | `CreateInterpolator` | `pcms.create_interpolator` |
-| `CreateProjection` with `ProjectionOptions` | `pcms.create_projection(source, target_space, integration=, control_variate=, mass=)` |
+| `CreateProjection` with `ProjectionOptions` | `pcms.create_projection` |
 | `Intersection`, `MonteCarlo`, `CreateMonteCarloQuadrature` | `pcms.Intersection`, `pcms.MonteCarlo`, `pcms.create_monte_carlo_quadrature` |
 | `NoControlVariate`, `CrossFit`, a `TransferOperator` as control variate | `pcms.NoControlVariate`, `pcms.CrossFit`, a transfer as `control_variate` |
 | `MassMatrix`, `MassMatrixType::Lumped` | `pcms.MassMatrix`, `pcms.MassMatrixType.Lumped` |
-| `CreateConstrained` with `Moments` | `pcms.create_constrained(transfer, [pcms.Moments(degree)])` |
-| `TransferOperator::GetProperties`, `GetTargetSpace` | `transfer.properties`, `transfer.get_target_space()` |
+| `CreateConstrained` with `Moments` | `pcms.create_constrained` with `pcms.Moments` |
+| `TransferOperator::GetProperties`, `TransferOperator::GetTargetSpace` | `pcms.TransferOperator.properties`, `pcms.TransferOperator.get_target_space` |
 | `MinMax` | `pcms.min_max` |
 | `L2NormDifference`, `CreateAnalyticFunction` | `pcms.l2_norm_difference`, `pcms.create_analytic_function` |
 | `MomentResiduals` | `pcms.moment_residuals` |

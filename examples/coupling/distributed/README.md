@@ -65,10 +65,10 @@ ranks: 2
 
 | C++ |
 |---|
-| `CouplerComm` with a `redev::Partition` (`redev::RCBPtn`), `AddApplication` |
-| `ApplicationComm::AddFunction`, `Setup` |
-| `FunctionHandle::Send`, `Receive`, `GetFunction` |
-| `SendPhase`, `ReceivePhase` |
+| `CouplerComm` with a `redev::Partition` (`redev::RCBPtn`), `CouplerComm::AddApplication` |
+| `ApplicationComm::AddFunction`, `ApplicationComm::Setup` |
+| `FieldHandle::Send`, `FieldHandle::Receive`, `FunctionHandle::GetFunction` |
+| `ApplicationComm::SendPhase`, `ApplicationComm::ReceivePhase` |
 | `omega_h::CreateGeometry` on a partitioned mesh, `LagrangeOptions::layout_name` |
 | `CreateProjection`, `CreateConstrained` with `Moments` |
 | `CreateInterpolator`, `L2Integral`, `MomentError` |

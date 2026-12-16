@@ -49,6 +49,6 @@ difference of the two closed forms: < 1e-13
 |---|---|
 | `csys::CreateCylindricalRThetaZ`, `csys::CreateCartesian` | `pcms.csys.create_cylindrical_r_theta_z`, `pcms.csys.create_cartesian` |
 | `CreateCartesianToCylindrical`, `CreateMappedSpace` | `pcms.create_cartesian_to_cylindrical`, `pcms.create_mapped_space` |
-| `CreateAnalyticSpace`, `AnalyticSpace::CreateFunction` (one per time) | `pcms.create_analytic_space`, `space.create_function(name, fn)` (one per time) |
-| `CreateInterpolator`, `TransferOperator::Apply`, `Interpolate` | `pcms.create_interpolator`, `transfer.apply`, `pcms.interpolate` |
+| `CreateAnalyticSpace`, `AnalyticSpace::CreateFunction` (one per time) | `pcms.create_analytic_space`, `pcms.FunctionSpace.create_function` (one per time) |
+| `CreateInterpolator`, `TransferOperator::Apply`, `Interpolate` | `pcms.create_interpolator`, `pcms.TransferOperator.apply`, `pcms.interpolate` |
 | `L2Integral::NormDifference`, `L2NormDifference` | `pcms.L2Integral.norm_difference`, `pcms.l2_norm_difference` |

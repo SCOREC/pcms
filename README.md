@@ -1,16 +1,25 @@
 # PCMS: Parallel Coupler For Multimodel Simulations
- PCMS provides infrastructure to couple multiple simulation codes at scale on exascale systems. It uses scalable methodologies for transferring data between distributed applications. PCMS takes a hierarchical approach to field transfer using as much information as possible, such as mesh topology, to accommodate conservation and other physical constraints. In the context of limited information, alternative strategies, such as radial basis functions, are used to support field transfer. PCMS has been demonstrated on coupled fusion simulations that make use of volume coupling of high-dimensional data and complex coordinate systems.
+
+PCMS provides infrastructure to couple multiple simulation codes at scale on
+exascale systems. It uses scalable methodologies for transferring data between
+distributed applications. PCMS takes a hierarchical approach to field transfer
+using as much information as possible, such as mesh topology, to accommodate
+conservation and other physical constraints. In the context of limited
+information, alternative strategies, such as radial basis functions, are used
+to support field transfer. PCMS has been demonstrated on coupled fusion
+simulations that make use of volume coupling of high-dimensional data and
+complex coordinate systems.
 
 ## Versions
 
-Released versions are on the `main` branch, tagged `vX.Y.Z`; their changes are
-in [docs/release-notes](docs/release-notes). `develop` is the development
+Released versions are tagged `vX.Y.Z` on the `main` branch.
+`develop` is the development
 branch: it has the latest features and may break APIs between releases. Pull
 requests go to `develop` (see [MAINTAINER.md](MAINTAINER.md)).
 
 ## Run PCMS in a container
 
-PCMS provides pre-built containers for x86\_64 and arm64. To use these containers, with docker you cand do the following:
+PCMS provides pre-built containers for x86\_64 and arm64. To run a container with Docker:
 
 ```console
 $ docker pull ghcr.io/scorec/pcms:develop
@@ -55,11 +64,11 @@ optional capability (Omega_h, MeshFields, the PETSc projection solve, unit
 checks with [LLNL units](https://github.com/LLNL/units), polynomial
 reconstruction, XGC, MFEM, the coupler, the C and Fortran APIs, Python, examples) is
 a `PCMS_ENABLE_<NAME>` flag that is off by default; see
-[MIGRATION.md](MIGRATION.md#building-and-linking) for the list.
+[MIGRATION.md](https://github.com/SCOREC/pcms/blob/develop/MIGRATION.md#building-and-linking) for the list.
 
 ### Build configurations
 
-[`CMakePresets.json`](CMakePresets.json) names the configurations CI builds
+[`CMakePresets.json`](https://github.com/SCOREC/pcms/blob/develop/CMakePresets.json) names the configurations CI builds
 and tests (Ninja, Release, tests and examples on):
 
 | Preset | Capabilities |
@@ -85,7 +94,7 @@ $ cmake --preset unstructured -DCMAKE_PREFIX_PATH="<dependency prefixes>"
 
 ## Build with Spack
 
-The environment in [`spack/spack.yaml`](spack/spack.yaml) builds PCMS from
+The environment in [`spack/spack.yaml`](https://github.com/SCOREC/pcms/blob/develop/spack/spack.yaml) builds PCMS from
 your checkout. It fetches the PCMS
 recipes from [scorec-spack-packages](https://github.com/SCOREC/scorec-spack-packages),
 pins the version of the Spack package repository, and installs prebuilt
@@ -123,30 +132,12 @@ run `spack concretize -f` before `spack install`. For example:
 
 `spack info pcms` lists available variants.
 
+## Build on SCOREC systems
+
 On the SCOREC RHEL9 machines, PCMS and its dependencies are built with the
 system modules and the scripts in
 [laces-lab/software-dependencies](https://github.com/laces-lab/software-dependencies).
 Follow the instructions there.
-
-## Python API
-
-```python
-source_space = pcms.create_lagrange_space(
-    pcms.omega_h.create_geometry(source_mesh), 1, 1)
-target_space = pcms.create_lagrange_space(
-    pcms.omega_h.create_geometry(target_mesh), 1, 1)
-source = source_space.create_function()
-target = target_space.create_function()
-
-bound = source_space.get_geometry().bind(pcms.CoordinateView(eval_coords))
-values = source_space.create_point_evaluator(bound)
-# for sources that evaluate derivatives
-gradient = source_space.create_point_evaluator(
-    bound, op=pcms.DifferentialOperator.CovariantDerivative)
-
-bound = source_space.get_geometry().bind(target_space)
-pcms.create_interpolator(source_space, target_space, bound).apply(source, target)
-```
 
 ## Creating Archive for Release
 `git archive --format=tar.gz -o /tmp/pcms.tar.gz --prefix=pcms/ develop`

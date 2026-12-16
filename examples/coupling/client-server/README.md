@@ -57,10 +57,10 @@ step integral on the mesh
 
 | C++ |
 |---|
-| `CouplerComm`, `AddApplication` with `redev::TransportType::BP4` |
-| `ApplicationComm::AddFunction`, `Setup`, `GetFunctionHandle` |
-| `FunctionHandle::Send`, `Receive`, `GetFunction`, `GetSpacePtr` |
-| `SendPhase`, `ReceivePhase` |
+| `CouplerComm`, `CouplerComm::AddApplication` with `redev::TransportType::BP4` |
+| `ApplicationComm::AddFunction`, `ApplicationComm::Setup`, `ApplicationComm::GetFunctionHandle` |
+| `FieldHandle::Send`, `FieldHandle::Receive`, `FunctionHandle::GetFunction`, `FunctionHandle::GetSpacePtr` |
+| `ApplicationComm::SendPhase`, `ApplicationComm::ReceivePhase` |
 | `LagrangeOptions::layout_name` |
 | `CreateInterpolator`, `CreateProjection`, `L2Integral` |
 | `CreateAnalyticSpace`, `AnalyticSpace::CreateFunction` (one per time) |

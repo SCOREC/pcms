@@ -56,8 +56,8 @@ natural covector        6.83e-04
 
 | C++ | Python |
 |---|---|
-| `ValueBasis::PhysicalVector`, `NaturalVector`, `PhysicalCovector`, `NaturalCovector` | `pcms.ValueBasis.physical_vector` and the other three |
-| `ValueBasis{.variance = values::Vector}`, `FunctionSpace::CreateFunction(name, basis)` | `pcms.ValueBasis(variance=pcms.values.Vector)`, `space.create_function(name, basis)` |
+| `ValueBasis::PhysicalVector`, `ValueBasis::NaturalVector`, `ValueBasis::PhysicalCovector`, `ValueBasis::NaturalCovector` | `pcms.ValueBasis.physical_vector`, `pcms.ValueBasis.natural_vector`, `pcms.ValueBasis.physical_covector`, `pcms.ValueBasis.natural_covector` |
+| `ValueBasis` with vector variance, `FunctionSpace::CreateFunction` | `pcms.ValueBasis` with vector variance, `pcms.FunctionSpace.create_function` |
 | a vector closed form `fn(x, v)` with `AnalyticValue` | a callable returning an (n, 3) array |
 | `CreateAnalyticSpace` with a basis | `pcms.create_analytic_space(system, basis, num_components)` |
 | `CreateCartesianToCylindrical`, `CreateCylindricalToCartesian`, `CreateMappedSpace` | `pcms.create_cartesian_to_cylindrical`, `pcms.create_cylindrical_to_cartesian`, `pcms.create_mapped_space` |

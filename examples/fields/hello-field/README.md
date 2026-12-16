@@ -46,7 +46,7 @@ L2 error: 3.36e-03
 |---|---|
 | `csys::CreateCartesian` | `pcms.csys.create_cartesian` |
 | `UniformGrid`, `uniform_grid::CreateGeometry` | `pcms.UniformGrid2D`, `pcms.uniform_grid.create_geometry` |
-| `CreateLagrangeSpace`, `FunctionSpace::CreateFunction` | `pcms.create_lagrange_space`, `space.create_function` |
+| `CreateLagrangeSpace`, `FunctionSpace::CreateFunction` | `pcms.create_lagrange_space`, `pcms.FunctionSpace.create_function` |
 | `Interpolate` from a functor of `AnalyticPoint` | `pcms.interpolate` from a callable of an (n, dim) array |
 | `CoordinateView`, `Evaluate`, `CopyToHost` | `pcms.CoordinateView`, `pcms.evaluate` |
 | `CreateAnalyticFunction` | `pcms.create_analytic_function` |

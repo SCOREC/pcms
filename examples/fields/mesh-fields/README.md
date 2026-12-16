@@ -51,8 +51,8 @@ order     n  L2 error  rate
 | C++ | Python |
 |---|---|
 | `Omega_h::build_box`, `omega_h::CreateGeometry` | `PyOmega_h.build_box`, `pcms.omega_h.create_geometry` |
-| `CreateLagrangeSpace` with `LagrangeOptions::backend` | `pcms.create_lagrange_space(..., backend=)` |
+| `CreateLagrangeSpace` with `LagrangeOptions::backend` | `pcms.create_lagrange_space` with `backend` |
 | `PCMS_ENABLE_OMEGA_H_MESHFIELDS` | `pcms.features["omega_h_meshfields"]` |
-| `CreateAnalyticFunction`, `Function::GetSpacePtr` | `pcms.create_analytic_function`, `function.get_space()` |
+| `CreateAnalyticFunction`, `Function::GetSpacePtr` | `pcms.create_analytic_function`, `pcms.Function.get_space` |
 | `Interpolate` | `pcms.interpolate` |
 | `L2NormDifference` | `pcms.l2_norm_difference` |

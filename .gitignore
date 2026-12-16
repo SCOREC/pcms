@@ -11,4 +11,5 @@ testdata
 __pycache__/
 docs/_doxygen/
 docs/api/
+docs/public_api/
 spack/spack.lock

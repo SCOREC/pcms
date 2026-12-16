@@ -1,0 +1,11 @@
+.wy-table-responsive table.pcms-api-table {
+    width: 100%;
+    table-layout: fixed;
+}
+
+.wy-table-responsive table.pcms-api-table th,
+.wy-table-responsive table.pcms-api-table td,
+.wy-table-responsive table.pcms-api-table code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

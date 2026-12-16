@@ -278,13 +278,13 @@ void bind_transfer_field_module(py::module& m)
     .def("inner", &L2Integral::Inner, py::arg("u"), py::arg("v"),
          "The integral of u . v")
     .def("norm_difference", &L2Integral::NormDifference, py::arg("u"),
-         py::arg("v"), "sqrt of the integral of |u - v|^2")
+         py::arg("v"), "The L2 norm of the difference between u and v")
     .def("norm", &L2Integral::Norm, py::arg("u"),
-         "sqrt of the integral of |u|^2")
+         "The L2 norm of u")
     .def("measure", &L2Integral::Measure,
          "The measure of the domain by the quadrature, in the physical measure")
     .def("rms", &L2Integral::RMS, py::arg("u"), py::arg("v"),
-         "sqrt of the integral of |u - v|^2 over the measure");
+         "The root mean square of the difference between u and v");
 
   py::class_<Gauss>(m, "Gauss", "The Gauss rule of each cell of a geometry")
     .def(py::init([](int order) { return Gauss{order}; }),

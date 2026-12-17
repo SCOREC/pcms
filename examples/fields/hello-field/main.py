@@ -14,8 +14,11 @@ def check(passed, what):
     return passed
 
 
-def main():
-    cartesian = pcms.csys.create_cartesian(2)
+def exact(x):
+    return np.sin(np.pi * x[:, 0]) * np.cos(np.pi * x[:, 1])
+
+
+def create_field(cartesian):
     grid = pcms.UniformGrid2D()
     grid.edge_length = [1.0, 1.0]
     grid.bot_left = [0.0, 0.0]
@@ -25,13 +28,20 @@ def main():
     space = pcms.create_lagrange_space(geometry, 1, 1)
     u = space.create_function("u")
 
-    def exact(x):
-        return np.sin(np.pi * x[:, 0]) * np.cos(np.pi * x[:, 1])
-
     pcms.interpolate(exact, u)
+    return grid, u
+
+
+def query_points():
 
     s = (np.arange(NUM_POINTS) + 0.5) / NUM_POINTS
-    points = np.stack([s, 1.0 - s * s], axis=1)
+    return np.stack([s, 1.0 - s * s], axis=1)
+
+
+def main():
+    cartesian = pcms.csys.create_cartesian(2)
+    _, u = create_field(cartesian)
+    points = query_points()
     at = pcms.CoordinateView(cartesian, points)
     values = pcms.evaluate(u, at).get_values()[:, 0]
 

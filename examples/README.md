@@ -44,7 +44,7 @@ pytest test/python/test_examples.py
 ## Using PCMS from your project
 
 This directory is a CMake project that uses an installed PCMS, as yours
-would: [CMakeLists.txt](./CMakeLists.txt) finds the package and each example
+would: [CMakeLists.txt](https://github.com/SCOREC/pcms/blob/develop/examples/CMakeLists.txt) finds the package and each example
 links its target.
 
 ```cmake

@@ -53,7 +53,7 @@ declared units are incompatible. If either side leaves its units unset,
 transfer proceeds without unit conversion. Builds with units disabled retain
 the unit labels as text.
 
-The [units test](../../test/python/test_units.py) interpolates a constant field
+The [units test](https://github.com/SCOREC/pcms/blob/develop/test/python/test_units.py) interpolates a constant field
 from gauss to tesla. With unit conversion enabled, the target value is
 $2\times10^{-4}\,\mathrm{T}$.
 

@@ -20,14 +20,10 @@ def exact(x):
     return np.sin(2 * np.pi * x[:, 0]) * np.sin(np.pi * x[:, 1])
 
 
-def main():
+def interpolation_errors(world):
     orders = [(0, pcms.LagrangeBackend.OmegaH), (1, pcms.LagrangeBackend.OmegaH)]
     if pcms.features["omega_h_meshfields"]:
         orders.append((2, pcms.LagrangeBackend.MeshFields))
-
-    library = omega_h.OmegaHLibrary()
-    world = library.world()
-    root = world.rank() == 0
 
     cartesian = pcms.csys.create_cartesian(2)
     exact_function = pcms.create_analytic_function(exact, cartesian)
@@ -46,9 +42,17 @@ def main():
 
             errors[o].append(pcms.l2_norm_difference(u, exact_function))
 
-    ok = True
-    if not root:
+    return orders, errors
+
+
+def main():
+    library = omega_h.OmegaHLibrary()
+    world = library.world()
+    orders, errors = interpolation_errors(world)
+
+    if world.rank() != 0:
         return 0
+    ok = True
     print(f"ranks: {world.size()}\n")
     print(f"{'order':>5} {'n':>5} {'L2 error':>9} {'rate':>5}")
     for (order, _), e in zip(orders, errors):

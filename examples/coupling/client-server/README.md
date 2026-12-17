@@ -5,11 +5,11 @@ to the client.
 
 ## Setup
 
-The [client](./client.cpp) defines a piecewise-linear field $u$ on an 8 × 8
+The [client](https://github.com/SCOREC/pcms/blob/develop/examples/coupling/client-server/client.cpp) defines a piecewise-linear field $u$ on an 8 × 8
 uniform grid of the unit square. During `Setup`, the server uses the
 description sent by the client to construct its copy of $u$.
 
-The [server](./server.cpp) builds an interpolator from the client grid onto its
+The [server](https://github.com/SCOREC/pcms/blob/develop/examples/coupling/client-server/server.cpp) builds an interpolator from the client grid onto its
 own triangular mesh and a projection back to the client grid. It reuses
 both operators for each exchange.
 

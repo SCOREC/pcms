@@ -5,8 +5,7 @@ import pcms
 import PyOmega_h as omega_h
 
 
-def main():
-    library = omega_h.OmegaHLibrary()
+def transfer_fields(library):
     world = library.world()
     cartesian = pcms.csys.create_cartesian(2)
     source_mesh = omega_h.build_box(
@@ -27,9 +26,14 @@ def main():
 
     pcms.interpolate(lambda x: x[:, 0] ** 2 + x[:, 1] ** 2, source)
     pcms.project(source, target)
+    return source_mesh, target_mesh, source, target
 
+
+def main():
+    library = omega_h.OmegaHLibrary()
+    source_mesh, target_mesh, source, target = transfer_fields(library)
     error = pcms.l2_norm_difference(target, source)
-    if world.rank() == 0:
+    if library.world().rank() == 0:
         print(f"L2 transfer error = {error:.3e}")
     return 0 if error < 0.02 else 1
 

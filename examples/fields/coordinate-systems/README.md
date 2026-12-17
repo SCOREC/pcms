@@ -17,7 +17,7 @@ evaluating the source. The example first checks that both formulas give the
 same field on the Cartesian grid. It then transfers the discrete cylindrical
 field at four times using one interpolator built before the time loop.
 
-See the [C++ example](./main.cpp) or the [Python example](./main.py).
+See the [C++ example](https://github.com/SCOREC/pcms/blob/develop/examples/fields/coordinate-systems/main.cpp) or the [Python example](https://github.com/SCOREC/pcms/blob/develop/examples/fields/coordinate-systems/main.py).
 
 ## Running
 

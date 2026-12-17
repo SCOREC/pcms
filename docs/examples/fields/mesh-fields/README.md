@@ -3,6 +3,12 @@
 :end-before: '## Running'
 ```
 
+```{figure} mesh-fields.svg
+:alt: Interpolation error decreases as the mesh is refined, fastest for the highest order.
+
+Interpolation error on the four meshes. Dashed lines show the expected rate of $p+1$ for each Lagrange order $p$.
+```
+
 ## Key code
 
 Wrap the triangular mesh as a PCMS geometry, choose a Lagrange order and backend, then measure the interpolation error.

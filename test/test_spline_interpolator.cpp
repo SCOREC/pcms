@@ -199,8 +199,7 @@ void dotest1(int ns, Rank1View<double, TestMemorySpace> x,
                           BoundaryCondition::FIRST_DERIVATIVE_MATCH, 1);
   explicit_interpolator.evaluate(xt, splinv);
 
-  compare(splinv, ft, Kokkos::subview(res_1d, Kokkos::make_pair(0, 2)),
-          "cspline");
+  compare(splinv, ft, Kokkos::subview(res_1d, std::make_pair(0, 2)), "cspline");
   reset_2dspan(splinv);
 
   ExplicitCubicSplineInterpolator<double, TestMemorySpace>
@@ -208,7 +207,7 @@ void dotest1(int ns, Rank1View<double, TestMemorySpace> x,
                                    BoundaryCondition::PERIODIC, 0);
   explicit_interpolator_periodic.evaluate(xt, splinv);
 
-  compare(splinv, ft, Kokkos::subview(res_1d, Kokkos::make_pair(2, 4)),
+  compare(splinv, ft, Kokkos::subview(res_1d, std::make_pair(2, 4)),
           "cspline_periodic");
   reset_2dspan(splinv);
 
@@ -217,7 +216,7 @@ void dotest1(int ns, Rank1View<double, TestMemorySpace> x,
     BoundaryCondition::FIRST_DERIVATIVE_MATCH, 1);
   compact_interpolator.evaluate(xt, splinv);
 
-  compare(splinv, ft, Kokkos::subview(res_1d, Kokkos::make_pair(4, 6)),
+  compare(splinv, ft, Kokkos::subview(res_1d, std::make_pair(4, 6)),
           "compact_cubic");
 }
 
@@ -324,8 +323,8 @@ void dotest2(Rank1View<double, TestMemorySpace> x,
                           BoundaryCondition::FIRST_DERIVATIVE_MATCH, bcth2);
   explicit_interpolator.evaluate(xtest_grid, thtest_grid, splinv);
 
-  compare_2d(splinv, splinv_gt,
-             Kokkos::subview(res_2d, Kokkos::make_pair(0, 2)), "bcspline");
+  compare_2d(splinv, splinv_gt, Kokkos::subview(res_2d, std::make_pair(0, 2)),
+             "bcspline");
   reset_2dspan(splinv);
 
   CompactBiCubicSplineInterpolator<double, TestMemorySpace>
@@ -336,8 +335,8 @@ void dotest2(Rank1View<double, TestMemorySpace> x,
                          BoundaryCondition::FIRST_DERIVATIVE_MATCH, bcth2);
   compact_interpolator.evaluate(xtest_grid, thtest_grid, splinv);
 
-  compare_2d(splinv, splinv_gt,
-             Kokkos::subview(res_2d, Kokkos::make_pair(2, 4)), "mkbicub");
+  compare_2d(splinv, splinv_gt, Kokkos::subview(res_2d, std::make_pair(2, 4)),
+             "mkbicub");
 
   // CompactBiCubicSplineInterpolator<double, TestMemorySpace>
   //     test_interpolator(x, th, values);

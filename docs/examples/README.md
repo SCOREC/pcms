@@ -14,6 +14,6 @@ coupling/distributed/README
 ```
 
 ```{include} ../../examples/README.md
-:relative-docs: ./
+:relative-docs: ../docs/
 :start-after: '# PCMS examples'
 ```

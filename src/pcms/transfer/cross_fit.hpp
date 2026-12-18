@@ -30,9 +30,9 @@ public:
                          const CrossFit& options);
   ~CrossFitControlVariate();
 
-  /// @brief functional = E^T W (f - c) and mean = h
+  /// @brief functional = E^T W (f - scale c) and mean = h
   void Apply(const Field<Real>& u, Field<Real>& functional,
-             Field<Real>& mean) const;
+             Field<Real>& mean, Real scale) const;
 
 private:
   struct Fit;

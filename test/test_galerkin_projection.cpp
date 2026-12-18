@@ -737,13 +737,15 @@ TEST_CASE("ApplyTranspose of a projection is its adjoint, for both solve "
     pcms::CreateProjection(source_space, target_space, projection_options);
   const auto [lhs, rhs] = AdjointPair(*projection, source_space, target_space);
   CHECK(lhs == Catch::Approx(rhs).epsilon(1e-10));
-  // with a control variate: B_VS^T z + I^T (v - B_VV z), z = M^-1 v
-  const auto control_variate =
-    pcms::CreateProjection(source_space, target_space,
-                           {.integration = pcms::MonteCarlo{},
-                            .mass = {.type = projection_options.mass.type}});
-  REQUIRE(control_variate->SupportsTranspose());
-  const auto [cv_lhs, cv_rhs] =
-    AdjointPair(*control_variate, source_space, target_space);
-  CHECK(cv_lhs == Catch::Approx(cv_rhs).epsilon(1e-10));
+  for (const double scale : {1.0, 0.75}) {
+    CAPTURE(scale);
+    const auto control_variate = pcms::CreateProjection(
+      source_space, target_space,
+      {.integration = pcms::MonteCarlo{},
+       .control_variate = pcms::ControlVariateOptions{.scale = scale},
+       .mass = {.type = projection_options.mass.type}});
+    const auto [cv_lhs, cv_rhs] =
+      AdjointPair(*control_variate, source_space, target_space);
+    CHECK(cv_lhs == Catch::Approx(cv_rhs).epsilon(1e-10));
+  }
 }

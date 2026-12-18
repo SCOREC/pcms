@@ -48,7 +48,7 @@ namespace detail
 //   x = M^-1 B_VS u,   M = B(V) on the mass matrix's quadrature,
 // with B_VS the form of the source S on the right-hand side's quadrature.
 // With a control variate C, only the residual is projected:
-//   x = C u + M^-1 E^T W (f - c),
+//   x = alpha C u + M^-1 E^T W (f - alpha c),
 // with f the source and c = (C u) at the right-hand side's points, the
 // residual taken there before the one test transpose. A cross fit takes c
 // from the folds of the samples (CrossFitControlVariate).
@@ -64,8 +64,8 @@ public:
 
   /// Supported when the source's evaluators at the points (and the control
   /// variate) support the transpose:
-  /// P^T v = B_VS^T z + C^T (v - B_VV z), z = M^-1 v. `source` is data on the
-  /// target's layout, `target` a functional on the source space's layout.
+  /// P^T v = B_VS^T z + alpha C^T (v - B_VV z), z = M^-1 v.
+  /// `source` is on the target layout, `target` on the source layout.
   [[nodiscard]] bool SupportsTranspose() const noexcept override;
 
 private:
@@ -81,6 +81,7 @@ private:
   detail::BilinearForm mass_;
   // the solver of M x = b
   std::unique_ptr<detail::LinearSolver> solver_;
+  Real control_scale_ = 1;
   // the control variate: C, and B_VV on the right-hand side's points
   std::shared_ptr<const TransferOperator<Real>> control_;
   std::optional<detail::BilinearForm> control_variate_;

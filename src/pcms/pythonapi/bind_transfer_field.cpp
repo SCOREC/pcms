@@ -42,7 +42,7 @@ Function<Real> CreatePyAnalyticLike(py::function fn,
 namespace
 {
 
-ControlVariate ToControlVariate(const py::object& value)
+ControlVariateMethod ToControlVariateMethod(const py::object& value)
 {
   if (py::isinstance<NoControlVariate>(value)) {
     return NoControlVariate{};
@@ -318,6 +318,19 @@ void bind_transfer_field_module(py::module& m)
     .def_readwrite("seed", &CrossFit::seed)
     .def_readwrite("mls_degree", &CrossFit::mls_degree);
 
+  py::class_<ControlVariateOptions>(
+    m, "ControlVariateOptions",
+    "Scale the control field in the sampled residual and the correction "
+    "added after the solve. A scale of zero disables the control variate.")
+    .def(py::init([](std::optional<ControlVariateMethod> method, Real scale) {
+           return ControlVariateOptions{std::move(method), scale};
+         }),
+         py::arg("method") = py::none(), py::arg("scale") = 1.0,
+         "The method is None for automatic selection, NoControlVariate, "
+         "CrossFit, or a transfer operator.")
+    .def_readwrite("method", &ControlVariateOptions::method)
+    .def_readwrite("scale", &ControlVariateOptions::scale);
+
   py::class_<Moments>(m, "Moments",
                       "The moments of a function: the integrals of u m over "
                       "the monomials m of degree at most `degree` in the "
@@ -438,8 +451,11 @@ void bind_transfer_field_module(py::module& m)
       ProjectionOptions options{.integration = std::move(integration),
                                 .mass = std::move(mass),
                                 .policy = policy};
-      if (!control_variate.is_none()) {
-        options.control_variate = ToControlVariate(control_variate);
+      if (py::isinstance<ControlVariateOptions>(control_variate)) {
+        options.control_variate = control_variate.cast<ControlVariateOptions>();
+      } else if (!control_variate.is_none()) {
+        options.control_variate = ControlVariateOptions{
+          .method = ToControlVariateMethod(control_variate)};
       }
       return std::shared_ptr<TransferOperator<Real>>(
         CreateProjection(source.ptr, target_space.ptr, std::move(options)));
@@ -451,7 +467,8 @@ void bind_transfer_field_module(py::module& m)
     "`integration`: the right-hand side's rule on the target's geometry "
     "(Gauss, MonteCarlo, Intersection or a Quadrature). `control_variate`: "
     "None (the default: on for a sampled integration), NoControlVariate, "
-    "CrossFit or an operator from the source onto the target space. "
+    "CrossFit, an operator from the source onto the target space, or "
+    "ControlVariateOptions to set the method and its scale. "
     "`mass`: a "
     "MassMatrix. The source is evaluated in the target's coordinate system. "
     "Setup is cached; call apply() repeatedly.");

@@ -33,6 +33,55 @@ def _p1(geometry, num_components=1):
     return pcms.create_lagrange_space(geometry, 1, num_components)
 
 
+@pytest.mark.skipif(not hasattr(pcms, "create_intersection_quadrature"),
+                    reason="needs OMEGA_H")
+@pytest.mark.parametrize("choice", ["automatic", "interpolator", "cross_fit"])
+def test_control_variate_scale(world, choice):
+    def mesh(n):
+        return omega_h.build_box(
+            world, omega_h.Family.SIMPLEX, 1.0, 1.0, 0.0, n, n, 0, False)
+
+    def space(mesh):
+        return pcms.create_lagrange_space(
+            pcms.omega_h.create_geometry(mesh), 1, 1,
+            backend=pcms.LagrangeBackend.OmegaH)
+
+    source_mesh, target_mesh = mesh(5), mesh(3)
+    source_space, target_space = space(source_mesh), space(target_mesh)
+    source = _function(source_space, lambda x: 1 + x[:, 0] ** 2 + x[:, 1] ** 2)
+    if choice == "interpolator":
+        method = pcms.create_interpolator(source_space, target_space)
+    elif choice == "cross_fit":
+        method = pcms.CrossFit(folds=4, seed=7)
+    else:
+        method = None
+
+    def project(control):
+        target = target_space.create_function()
+        pcms.create_projection(
+            source_space, target_space,
+            integration=pcms.MonteCarlo(20, seed=42),
+            control_variate=control,
+        ).apply(source, target)
+        return np.array(target.get_dof_holder_data().get_values())
+
+    plain = project(pcms.NoControlVariate())
+    full = project(method)
+    assert np.linalg.norm(full - plain) > 1e-4
+    for scale in (0.0, 0.75, 1.0, 1.25):
+        scaled = project(pcms.ControlVariateOptions(method=method, scale=scale))
+        np.testing.assert_allclose(scaled, plain + scale * (full - plain),
+                                   rtol=0, atol=1e-10)
+
+
+def test_control_variate_scale_must_be_finite():
+    space = _p1(_grid_geometry())
+    with pytest.raises(RuntimeError, match="scale must be finite"):
+        pcms.create_projection(
+            space, space,
+            control_variate=pcms.ControlVariateOptions(scale=math.inf))
+
+
 def test_l2_integral():
     space = _p1(_grid_geometry())
     u = _function(space, lambda x: 1.0 + x[:, 0])

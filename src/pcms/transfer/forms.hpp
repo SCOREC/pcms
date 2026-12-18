@@ -64,19 +64,20 @@ public:
   void Assemble(ValueView<const Real, DeviceMemorySpace> samples,
                 Field<Real>& functional) const;
 
-  /// @brief functional = B u - C g, with `other` a form of this form's test
+  /// @brief functional = B u - scale C g, with `other` a form of this form's test
   ///        space and quadrature (e.g. WithTrial); the difference is taken
   ///        at the points, before the test transpose
   /// @throws pcms_error if the forms' points or components differ
   void ApplyDifference(const Field<Real>& u, const BilinearForm& other,
-                       const Field<Real>& g, Field<Real>& functional) const;
+                       const Field<Real>& g, Field<Real>& functional,
+                       Real scale = 1) const;
 
-  /// @brief functional = E_test^T W (E_trial u - c), c given at the points
+  /// @brief functional = E_test^T W (E_trial u - scale c), c given at the points
   ///        in the basis the trial writes for u
   /// @throws pcms_error if `c` is not of the points and components of E_trial u
   void ApplyDifference(const Field<Real>& u,
                        ValueView<const Real, DeviceMemorySpace> c,
-                       Field<Real>& functional) const;
+                       Field<Real>& functional, Real scale) const;
 
   /// @return v^T B u, over the ranks of the quadrature's geometry
   ///         (collective)

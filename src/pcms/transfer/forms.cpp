@@ -228,7 +228,7 @@ void BilinearForm::Apply(const Field<Real>& u, Field<Real>& functional) const
 void BilinearForm::ApplyDifference(const Field<Real>& u,
                                    const BilinearForm& other,
                                    const Field<Real>& g,
-                                   Field<Real>& functional) const
+                                   Field<Real>& functional, Real scale) const
 {
   const auto& evaluator = TrialEvaluator();
   const auto& other_evaluator = other.TrialEvaluator();
@@ -248,12 +248,12 @@ void BilinearForm::ApplyDifference(const Field<Real>& u,
   ApplyDifference(u,
                   ValueView<const Real, DeviceMemorySpace>(
                     basis, MakeConstRank2View(subtrahend)),
-                  functional);
+                  functional, scale);
 }
 
 void BilinearForm::ApplyDifference(const Field<Real>& u,
                                    ValueView<const Real, DeviceMemorySpace> c,
-                                   Field<Real>& functional) const
+                                   Field<Real>& functional, Real scale) const
 {
   const auto& evaluator = TrialEvaluator();
   ValueBasis basis =
@@ -275,7 +275,7 @@ void BilinearForm::ApplyDifference(const Field<Real>& u,
     Kokkos::MDRangePolicy<DeviceMemorySpace::execution_space, Kokkos::Rank<2>>(
       {0, 0}, {static_cast<int64_t>(n), static_cast<int64_t>(nc)}),
     KOKKOS_LAMBDA(const int64_t i, const int64_t k) {
-      values(i, k) -= subtrahend(i, k);
+      values(i, k) -= scale * subtrahend(i, k);
     });
   Assemble(
     ValueView<const Real, DeviceMemorySpace>(basis, MakeConstRank2View(values)),

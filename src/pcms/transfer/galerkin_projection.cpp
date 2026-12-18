@@ -6,6 +6,7 @@
 #include "pcms/transfer/omega_h_intersection_quadrature.hpp"
 #endif
 #include <algorithm>
+#include <cmath>
 #include <span>
 #include <type_traits>
 #include <variant>
@@ -98,6 +99,24 @@ bool SameRule(const Integration& a, const Integration& b)
 namespace
 {
 
+ControlVariateOptions ResolveControlVariate(
+  const std::optional<ControlVariate>& control_variate)
+{
+  if (!control_variate) {
+    return {};
+  }
+  return std::visit(
+    [](const auto& value) -> ControlVariateOptions {
+      if constexpr (std::is_same_v<std::decay_t<decltype(value)>,
+                                   ControlVariateOptions>) {
+        return value;
+      } else {
+        return {.method = value};
+      }
+    },
+    *control_variate);
+}
+
 // the quadrature of the mass matrix: the right-hand side's for the same rule
 std::optional<Quadrature> MassQuadrature(const ProjectionOptions& options,
                                          const Quadrature& right_hand_side,
@@ -183,10 +202,18 @@ GalerkinProjection::GalerkinProjection(
   }
   solver_ =
     detail::CreateLinearSolver(mass_, options.mass.type, options.mass.solve);
+  auto [method, scale] = ResolveControlVariate(options.control_variate);
+  if (!std::isfinite(scale)) {
+    throw pcms_error(
+      "CreateProjection: the control variate scale must be finite");
+  }
+  control_scale_ = scale;
+  if (scale == 0) {
+    method = NoControlVariate{};
+  }
   if (const auto* given =
-        options.control_variate
-          ? std::get_if<std::shared_ptr<const TransferOperator<Real>>>(
-              &*options.control_variate)
+        method
+          ? std::get_if<std::shared_ptr<const TransferOperator<Real>>>(&*method)
           : nullptr) {
     if (*given == nullptr || (*given)->GetSource() != source ||
         (*given)->GetTargetSpace() != target_space) {
@@ -195,13 +222,10 @@ GalerkinProjection::GalerkinProjection(
     }
     control_ = *given;
   } else if (const auto* cross_fit =
-               options.control_variate
-                 ? std::get_if<CrossFit>(&*options.control_variate)
-                 : nullptr) {
+               method ? std::get_if<CrossFit>(&*method) : nullptr) {
     cross_fit_ = std::make_unique<detail::CrossFitControlVariate>(
       right_hand_side_, *cross_fit);
-  } else if (!options.control_variate &&
-             right_hand_side_.GetQuadrature().degree < 0) {
+  } else if (!method && right_hand_side_.GetQuadrature().degree < 0) {
     if (target_space->HasNodalDOFs()) {
       control_ = std::make_shared<pcms::detail::Interpolator<Real>>(
         source, target_space, options.policy);
@@ -250,19 +274,21 @@ void GalerkinProjection::ApplyImpl(const Field<Real>& source,
   basis.units = target.GetData().GetValueBasis().units;
   auto& functional = InBasis(functional_, basis);
   if (control_variate_) {
-    // b = E^T W (f - c), the residual taken at the points
+    // Take the residual at the quadrature points before assembling it.
     auto& control = InBasis(coefficients_, basis);
     control_->Apply(source, control);
     right_hand_side_.ApplyDifference(source, *control_variate_, control,
-                                     functional);
+                                     functional, control_scale_);
   } else if (cross_fit_) {
-    cross_fit_->Apply(source, functional, InBasis(coefficients_, basis));
+    cross_fit_->Apply(source, functional, InBasis(coefficients_, basis),
+                      control_scale_);
   } else {
     right_hand_side_.Apply(source, functional);
   }
   solver_->Solve(functional, target);
   if (control_variate_ || cross_fit_) {
-    pcms::detail::LinearSum(Real(1), coefficients_, Real(1), target, target);
+    pcms::detail::LinearSum(control_scale_, coefficients_, Real(1), target,
+                            target);
   }
 }
 
@@ -292,11 +318,12 @@ void GalerkinProjection::ApplyTransposeImpl(const Field<Real>& source,
   solver_->Solve(source, z);
   right_hand_side_.ApplyTranspose(z, target, beta);
   if (control_variate_) {
-    // + C^T (v - B_VV z)
+    // + alpha C^T (v - B_VV z)
     auto& residual = InBasis(functional_, basis);
     auto& correction = InBasis(correction_, basis);
     control_variate_->Apply(z, correction);
-    pcms::detail::LinearSum(Real(1), source, Real(-1), correction, residual);
+    pcms::detail::LinearSum(control_scale_, source, -control_scale_, correction,
+                            residual);
     pcms::detail::ApplyTranspose(*control_, residual, target, Real(1));
   }
 }

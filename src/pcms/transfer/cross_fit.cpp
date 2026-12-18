@@ -216,7 +216,7 @@ CrossFitControlVariate::~CrossFitControlVariate() = default;
 
 void CrossFitControlVariate::Apply(const Field<Real>& u,
                                    Field<Real>& functional,
-                                   Field<Real>& mean) const
+                                   Field<Real>& mean, Real scale) const
 {
   const auto f = right_hand_side_.EvaluateTrial(u);
   Copy(f.GetValues(), samples_);
@@ -267,7 +267,7 @@ void CrossFitControlVariate::Apply(const Field<Real>& u,
   right_hand_side_.ApplyDifference(u,
                                    ValueView<const Real, DeviceMemorySpace>(
                                      basis, MakeConstRank2View(control_)),
-                                   functional);
+                                   functional, scale);
 }
 
 } // namespace pcms::transfer::detail

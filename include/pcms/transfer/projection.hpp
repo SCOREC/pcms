@@ -36,13 +36,26 @@ struct CrossFit
   int mls_degree = -1;
 };
 
-/// @brief The control variate g of a projection, subtracted from the source
-///        before integrating and added back after the solve: none, an
-///        operator C from the source onto the target space (g = C u), or a
-///        cross fit of the samples.
-using ControlVariate =
+/// @brief How the projection constructs its control field: none, an operator
+///        from the source onto the target space, or a cross fit of the samples.
+using ControlVariateMethod =
   std::variant<NoControlVariate, std::shared_ptr<const TransferOperator<Real>>,
                CrossFit>;
+
+/// @brief Scale the control field in both the sampled residual and the
+///        correction added after the solve.
+struct ControlVariateOptions
+{
+  /// Unset uses the projection's automatic choice.
+  std::optional<ControlVariateMethod> method;
+  /// A finite coefficient. Zero disables the control variate.
+  Real scale = 1;
+};
+
+/// @brief A control variate method with unit scale, or explicit options.
+using ControlVariate =
+  std::variant<NoControlVariate, std::shared_ptr<const TransferOperator<Real>>,
+               CrossFit, ControlVariateOptions>;
 
 /// @brief How the mass system of a projection is solved.
 struct LinearSolveOptions
@@ -102,10 +115,11 @@ struct ProjectionOptions
 };
 
 /// @brief Galerkin L2 projection of any evaluable source onto target_space,
-///        x = h + M^-1 E^T W (f - c): E is the target space at the points of
-///        the integration, W their weights, f the source there, and (h, c)
-///        the control variate and its values at the points. Fields of several
-///        components are projected componentwise, without the metric. The
+///        x = alpha h + M^-1 E^T W (f - alpha c): E is the target space at
+///        the integration points, W their weights, f the source there, and
+///        (h, c) the control variate and its values at the points. Alpha is
+///        the control variate scale. Fields of several components are
+///        projected componentwise, without the metric. The
 ///        source is evaluated at the target's points in the target's
 ///        coordinate system. The operator holds `source` and `target_space`.
 ///        A lumped projection without a control variate whose integration is
@@ -120,8 +134,8 @@ struct ProjectionOptions
 ///         integration or fewer than 2 folds, a cross fit by moving least
 ///         squares has a target that is not scalar or is partitioned over
 ///         several ranks, a control-variate operator is not from the
-///         source onto the target space, or the Assembled solve is asked for
-///         without PCMS_ENABLE_PETSC
+///         source onto the target space, the control variate scale is not
+///         finite, or the Assembled solve is asked for without PCMS_ENABLE_PETSC
 std::unique_ptr<TransferOperator<Real>> CreateProjection(
   std::shared_ptr<const PointEvaluatorFactory> source,
   std::shared_ptr<const FunctionSpace> target_space,

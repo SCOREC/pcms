@@ -1,5 +1,8 @@
 #include "pcms/localization/distributed_localization.hpp"
+#include "pcms/localization/overlap.hpp"
+#include "pcms/localization/shapes.hpp"
 #include "pcms/utility/arrays.hpp"
+#include "pcms/utility/assert.hpp"
 #include "pcms/utility/detail/arrays.hpp"
 #include "pcms/utility/detail/memory_spaces.hpp"
 #include "pcms/utility/mpi_type.hpp"
@@ -47,17 +50,58 @@ std::vector<char> FoundHost(const BoundPoints& bound)
   return found;
 }
 
-// whether `box` holds point i of `points`
-template <int Dim>
-KOKKOS_INLINE_FUNCTION bool Holds(
-  const AABBox<Dim>& box,
-  const Rank2View<const Real, DeviceMemorySpace>& points, LO i)
+// per shape i = rows(k), the ranks whose box it overlaps, ascending; none for
+// the other shapes. An empty part's box, with negative half widths, is
+// skipped.
+template <int Dim, typename Shapes>
+detail::Candidates OverlappingRanks(
+  Kokkos::View<const AABBox<Dim>*, DeviceMemorySpace> boxes, Shapes shapes,
+  Kokkos::View<const LO*, DeviceMemorySpace> rows)
 {
-  bool inside = true;
-  for (int d = 0; inside && d < Dim; ++d) {
-    inside = Kokkos::abs(points(i, d) - box.center[d]) <= box.half_width[d];
-  }
-  return inside;
+  const auto n = static_cast<LO>(shapes.extent(0));
+  const auto num_ranks = static_cast<int>(boxes.extent(0));
+  detail::Candidates candidates{
+    Kokkos::View<LO*, DeviceMemorySpace>("candidate_offsets", n + 1), {}};
+  const auto offsets = candidates.offsets;
+  const auto num_rows = static_cast<LO>(rows.extent(0));
+  Kokkos::parallel_for(
+    "pcms::localization::CountCandidates",
+    Kokkos::RangePolicy<ExecutionSpace>(0, num_rows), KOKKOS_LAMBDA(LO k) {
+      const LO i = rows(k);
+      LO count = 0;
+      for (int r = 0; r < num_ranks; ++r) {
+        const auto& box = boxes(r);
+        count += box.half_width[0] >= 0 && Overlaps(shapes(i), box) ? 1 : 0;
+      }
+      offsets(i + 1) = count;
+    });
+  LO total = 0;
+  Kokkos::parallel_scan(
+    "pcms::localization::CandidateOffsets",
+    Kokkos::RangePolicy<ExecutionSpace>(1, n + 1),
+    KOKKOS_LAMBDA(LO i, LO & sum, bool final) {
+      sum += offsets(i);
+      if (final) {
+        offsets(i) = sum;
+      }
+    },
+    total);
+  candidates.ranks =
+    Kokkos::View<int*, DeviceMemorySpace>("candidate_ranks", total);
+  const auto ranks = candidates.ranks;
+  Kokkos::parallel_for(
+    "pcms::localization::FillCandidates",
+    Kokkos::RangePolicy<ExecutionSpace>(0, num_rows), KOKKOS_LAMBDA(LO k) {
+      const LO i = rows(k);
+      LO next = offsets(i);
+      for (int r = 0; r < num_ranks; ++r) {
+        const auto& box = boxes(r);
+        if (box.half_width[0] >= 0 && Overlaps(shapes(i), box)) {
+          ranks(next++) = r;
+        }
+      }
+    });
+  return candidates;
 }
 
 // per point of `n`, whether it is in one of `lists`
@@ -73,15 +117,13 @@ Kokkos::View<bool*, DeviceMemorySpace> Listed(
   return listed;
 }
 
-} // namespace
-
+// the box of each rank of `comm`, gathered; an empty part's has negative half
+// widths, so it holds no point and overlaps nothing
 template <int Dim>
-BoxLocalization<Dim>::BoxLocalization(MPI_Comm comm,
-                                      std::optional<AABBox<Dim>> local)
-  : comm_(comm)
+Kokkos::View<AABBox<Dim>*, HostMemorySpace> GatherBoxes(
+  MPI_Comm comm, const std::optional<AABBox<Dim>>& local)
 {
-  MPI_Comm_rank(comm, &rank_);
-  // centre, then half widths; an empty part's holds no point
+  // centre, then half widths
   constexpr auto Stride = static_cast<size_t>(2 * Dim);
   std::array<Real, Stride> mine{};
   for (int d = 0; d < Dim; ++d) {
@@ -98,63 +140,68 @@ BoxLocalization<Dim>::BoxLocalization(MPI_Comm comm,
       boxes(r).half_width[d] = gathered[r * Stride + Dim + d];
     }
   }
-  boxes_ = Kokkos::create_mirror_view_and_copy(DeviceMemorySpace{}, boxes);
+  return boxes;
+}
+
+} // namespace
+
+template <int Dim>
+BoxRankMap<Dim>::BoxRankMap(MPI_Comm comm, std::optional<AABBox<Dim>> local)
+  : RankMap(comm),
+    boxes_(Kokkos::create_mirror_view_and_copy(DeviceMemorySpace{},
+                                               GatherBoxes(comm, local)))
+{
 }
 
 template <int Dim>
-DistributedBind BoxLocalization<Dim>::Localize(
+detail::Candidates BoxRankMap<Dim>::QueryByPoints(
+  Rank2View<const Real, DeviceMemorySpace> points,
+  Kokkos::View<const LO*, DeviceMemorySpace> rows) const
+{
+  const auto n = static_cast<LO>(points.extent(0));
+  Kokkos::View<Point<Dim>*, DeviceMemorySpace> as_points("points", n);
+  pcms::detail::ForEach(
+    "pcms::localization::AsPoints", n, KOKKOS_LAMBDA(const LO i) {
+      for (int d = 0; d < Dim; ++d) {
+        as_points(i).coords[d] = points(i, d);
+      }
+    });
+  return OverlappingRanks<Dim>(boxes_, as_points, rows);
+}
+
+template <int Dim>
+detail::Candidates BoxRankMap<Dim>::QueryBySimplices(
+  Kokkos::View<const Real*, DeviceMemorySpace> coords,
+  Kokkos::View<const LO*, DeviceMemorySpace> elem_verts) const
+{
+  const auto simplices = MeshSimplices<Dim>(coords, elem_verts);
+  const auto n = static_cast<LO>(simplices.extent(0));
+  Kokkos::View<LO*, DeviceMemorySpace> all("all_simplices", n);
+  pcms::detail::iota_view<LO>(all);
+  return OverlappingRanks<Dim>(boxes_, simplices, all);
+}
+
+template class BoxRankMap<1>;
+template class BoxRankMap<2>;
+template class BoxRankMap<3>;
+
+DistributedLocalization::DistributedLocalization(
+  std::shared_ptr<const RankMap> map)
+  : map_(std::move(map))
+{
+  if (map_ == nullptr) {
+    throw pcms_error("DistributedLocalization: the rank map must not be null");
+  }
+}
+
+DistributedBind DistributedLocalization::Localize(
   CoordinateView<DeviceMemorySpace> points, const LocalSearch& here) const
 {
   const auto own = here.Bind(std::move(points));
-  const auto located = own->LocatedPoints().GetValues();
-  const auto missing = own->MissingPoints();
-  const auto boxes = boxes_;
-  const int rank = rank_;
-  const auto num_missing = static_cast<LO>(missing.extent(0));
-  const auto num_boxes = static_cast<int>(boxes.extent(0));
-  detail::Candidates candidates{Kokkos::View<LO*, DeviceMemorySpace>(
-                                  "candidate_offsets", own->NumPoints() + 1),
-                                {}};
-  const auto offsets = candidates.offsets;
-  Kokkos::parallel_for(
-    "BoxLocalization::Count",
-    Kokkos::RangePolicy<ExecutionSpace>(0, num_missing), KOKKOS_LAMBDA(LO k) {
-      const LO i = missing(k);
-      for (int r = 0; r < num_boxes; ++r) {
-        offsets(i + 1) += r != rank && Holds(boxes(r), located, i) ? 1 : 0;
-      }
-    });
-  LO total = 0;
-  Kokkos::parallel_scan(
-    "BoxLocalization::Offsets",
-    Kokkos::RangePolicy<ExecutionSpace>(1, own->NumPoints() + 1),
-    KOKKOS_LAMBDA(LO i, LO & sum, bool final) {
-      sum += offsets(i);
-      if (final) {
-        offsets(i) = sum;
-      }
-    },
-    total);
-  candidates.ranks =
-    Kokkos::View<int*, DeviceMemorySpace>("candidate_ranks", total);
-  const auto ranks = candidates.ranks;
-  Kokkos::parallel_for(
-    "BoxLocalization::Ranks",
-    Kokkos::RangePolicy<ExecutionSpace>(0, num_missing), KOKKOS_LAMBDA(LO k) {
-      const LO i = missing(k);
-      LO next = offsets(i);
-      for (int r = 0; r < num_boxes; ++r) {
-        if (r != rank && Holds(boxes(r), located, i)) {
-          ranks(next++) = r;
-        }
-      }
-    });
-  return detail::RouteAndSelect(comm_, own, candidates, here);
+  const auto candidates =
+    map_->QueryByPoints(own->LocatedPoints().GetValues(), own->MissingPoints());
+  return detail::RouteAndSelect(map_->Comm(), own, candidates, here);
 }
-
-template class BoxLocalization<1>;
-template class BoxLocalization<2>;
-template class BoxLocalization<3>;
 
 DistributedBind detail::RouteAndSelect(MPI_Comm comm,
                                        std::shared_ptr<const BoundPoints> own,
@@ -183,10 +230,15 @@ DistributedBind detail::RouteAndSelect(MPI_Comm comm,
     Kokkos::create_mirror_view_and_copy(HostMemorySpace{}, candidates.offsets);
   const auto ranks =
     Kokkos::create_mirror_view_and_copy(HostMemorySpace{}, candidates.ranks);
+  int rank = 0;
+  MPI_Comm_rank(comm, &rank);
   std::vector<std::vector<LO>> sent(static_cast<size_t>(nranks));
   for (LO i = 0; i < own->NumPoints(); ++i) {
     for (LO k = offsets(i); k < offsets(i + 1); ++k) {
-      sent[static_cast<size_t>(ranks(k))].push_back(i);
+      // this rank's search has already missed the point
+      if (ranks(k) != rank) {
+        sent[static_cast<size_t>(ranks(k))].push_back(i);
+      }
     }
   }
   std::vector<int> send_counts(static_cast<size_t>(nranks));

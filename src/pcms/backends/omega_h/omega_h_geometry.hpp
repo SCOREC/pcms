@@ -383,6 +383,13 @@ public:
     const NeighbourhoodOptions& options,
     const OwnerHints& owners = {}) const override;
 
+  /// @return how the parts of the mesh lie over the ranks; null for a mesh
+  ///         on one rank
+  [[nodiscard]] const localization::RankMap* GetRankMap() const noexcept
+  {
+    return distributed_ == nullptr ? nullptr : &distributed_->Map();
+  }
+
 protected:
   /// @brief Binds over all ranks of a partitioned mesh (collective), else, or
   ///        with owner hints of this geometry, on this rank's part.

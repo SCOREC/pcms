@@ -72,39 +72,95 @@ struct DistributedBind
   PointRouting routing;
 };
 
-/// @brief Localization of points over the parts of a partitioned geometry.
+namespace detail
+{
+
+/// @brief Candidate ranks of each item: ranks(offsets(i)) to
+///        ranks(offsets(i + 1) - 1), ascending.
+struct Candidates
+{
+  Kokkos::View<LO*, DeviceMemorySpace> offsets;
+  Kokkos::View<int*, DeviceMemorySpace> ranks;
+};
+
+} // namespace detail
+
+/// @brief How the parts of a partitioned geometry lie over the ranks: the
+///        ranks whose part may hold a point or overlap a simplex.
+///
+/// The answers may include ranks that do not (that costs traffic only) but
+/// never miss one that does; which rank finds a point, or which elements a
+/// simplex really overlaps, is settled by the caller. The queries are
+/// collective: every rank calls them, with no items if it has none.
+class RankMap
+{
+public:
+  virtual ~RankMap() = default;
+
+  /// @brief Ranks, this one included, whose part may hold each point of
+  ///        `rows`; none for the other points. Collective.
+  /// @param points [point][axis]
+  [[nodiscard]] virtual detail::Candidates QueryByPoints(
+    Rank2View<const Real, DeviceMemorySpace> points,
+    Kokkos::View<const LO*, DeviceMemorySpace> rows) const = 0;
+
+  /// @brief Ranks, this one included, whose part may overlap each simplex.
+  ///        Collective.
+  /// @param coords vertex coordinates, the map's dimension per vertex
+  /// @param elem_verts the dimension + 1 vertices of each simplex
+  [[nodiscard]] virtual detail::Candidates QueryBySimplices(
+    Kokkos::View<const Real*, DeviceMemorySpace> coords,
+    Kokkos::View<const LO*, DeviceMemorySpace> elem_verts) const = 0;
+
+  /// @return the communicator of the ranks
+  [[nodiscard]] MPI_Comm Comm() const noexcept { return comm_; }
+
+protected:
+  explicit RankMap(MPI_Comm comm) : comm_(comm) {}
+
+private:
+  MPI_Comm comm_;
+};
+
+/// @brief The parts by a box of each rank: a query tests every rank's box.
+template <int Dim>
+class BoxRankMap final : public RankMap
+{
+public:
+  /// @brief Gathers the boxes of the ranks. Collective.
+  /// @param local a box holding this rank's part; none for an empty part
+  BoxRankMap(MPI_Comm comm, std::optional<AABBox<Dim>> local);
+
+  [[nodiscard]] detail::Candidates QueryByPoints(
+    Rank2View<const Real, DeviceMemorySpace> points,
+    Kokkos::View<const LO*, DeviceMemorySpace> rows) const override;
+
+  [[nodiscard]] detail::Candidates QueryBySimplices(
+    Kokkos::View<const Real*, DeviceMemorySpace> coords,
+    Kokkos::View<const LO*, DeviceMemorySpace> elem_verts) const override;
+
+private:
+  Kokkos::View<AABBox<Dim>*, DeviceMemorySpace> boxes_;
+};
+
+/// @brief Localization of points over the parts of a partitioned geometry:
+///        this rank's search, then the ranks `map` gives for the points it
+///        misses, then RouteAndSelect.
 class DistributedLocalization
 {
 public:
-  virtual ~DistributedLocalization() = default;
+  explicit DistributedLocalization(std::shared_ptr<const RankMap> map);
 
   /// @brief Classifies the points on the rank that finds them: this rank if
   ///        it does, else the lowest rank that does. Collective.
   /// @param here the search over this rank's part
-  [[nodiscard]] virtual DistributedBind Localize(
-    CoordinateView<DeviceMemorySpace> points,
-    const LocalSearch& here) const = 0;
-};
-
-/// @brief Localization that routes the points a rank misses to the ranks
-///        whose box holds them.
-template <int Dim>
-class BoxLocalization final : public DistributedLocalization
-{
-public:
-  /// @brief Gathers the boxes of the ranks. Collective.
-  /// @param local a box holding every point this rank's part finds; none for
-  ///        an empty part
-  BoxLocalization(MPI_Comm comm, std::optional<AABBox<Dim>> local);
-
   [[nodiscard]] DistributedBind Localize(
-    CoordinateView<DeviceMemorySpace> points,
-    const LocalSearch& here) const override;
+    CoordinateView<DeviceMemorySpace> points, const LocalSearch& here) const;
+
+  [[nodiscard]] const RankMap& Map() const noexcept { return *map_; }
 
 private:
-  MPI_Comm comm_;
-  int rank_ = 0;
-  Kokkos::View<AABBox<Dim>*, DeviceMemorySpace> boxes_;
+  std::shared_ptr<const RankMap> map_;
 };
 
 /// @brief Bound points of a partitioned geometry, each evaluated by the rank
@@ -139,19 +195,12 @@ private:
 namespace detail
 {
 
-/// @brief Ranks that may hold each query point: ranks(offsets(i)) to
-///        ranks(offsets(i + 1) - 1). None for a point found here; never this
-///        rank.
-struct Candidates
-{
-  Kokkos::View<LO*, DeviceMemorySpace> offsets;
-  Kokkos::View<int*, DeviceMemorySpace> ranks;
-};
-
 /// @brief Sends the points `own` misses to their candidate ranks, which bind
 ///        them with `here`; the lowest rank that finds a point evaluates it.
 ///        Collective.
 /// @param own this rank's query points bound with `here`
+/// @param candidates per point of `own`, the ranks that may hold it; none
+///        for a point found here; this rank is skipped
 [[nodiscard]] DistributedBind RouteAndSelect(
   MPI_Comm comm, std::shared_ptr<const BoundPoints> own,
   const Candidates& candidates, const LocalSearch& here);

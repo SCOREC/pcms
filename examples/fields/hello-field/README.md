@@ -12,7 +12,7 @@ Interpolate $u = \sin(\pi x) \cos(\pi y)$, then compare the interpolated field
 with the analytic function at the same five points. The example checks both
 the largest pointwise error and the L2 error over the square against $10^{-2}$.
 
-See the [C++ example](./main.cpp) or the [Python example](./main.py).
+See the [C++ example](https://github.com/SCOREC/pcms/blob/develop/examples/fields/hello-field/main.cpp) or the [Python example](https://github.com/SCOREC/pcms/blob/develop/examples/fields/hello-field/main.py).
 
 ## Running
 

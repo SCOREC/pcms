@@ -16,8 +16,8 @@ projects it from a fine mesh to a coarse mesh, and measures the error.
    :caption: Documentation
 
    installation
-   Examples <examples/README>
    methods/index
+   Examples <examples/README>
    python_api
    public_api/library_root
    adding-a-backend

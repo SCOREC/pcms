@@ -38,9 +38,7 @@ def uniform_grid(bot_left, edge_length, divisions):
     return grid
 
 
-def main():
-    cylindrical = pcms.csys.create_cylindrical_r_theta_z()
-    cartesian = pcms.csys.create_cartesian(3)
+def create_spaces(cylindrical, cartesian):
     source_space = pcms.create_lagrange_space(
         pcms.uniform_grid.create_geometry(
             uniform_grid([0.25, -0.5, 0.0], [1.75, 2.5, 1.0], [14, 20, 2]),
@@ -49,6 +47,13 @@ def main():
         pcms.uniform_grid.create_geometry(
             uniform_grid([0.5, 0.0, 0.0], [1.0, 1.0, 1.0], [10, 10, 2]),
             cartesian), 1, 1)
+    return source_space, target_space
+
+
+def main():
+    cylindrical = pcms.csys.create_cylindrical_r_theta_z()
+    cartesian = pcms.csys.create_cartesian(3)
+    source_space, target_space = create_spaces(cylindrical, cartesian)
 
     # The interpolator queries the source at Cartesian target points.
     to_cylindrical = pcms.create_cartesian_to_cylindrical()

@@ -22,7 +22,7 @@ bound on each L2 error, the moments each constrained row asks for to
 round-off, whether each transfer reports itself `bounded`, and that the
 results of those that do stay within the source's range.
 
-The [C++ example](./main.cpp) and [Python example](./main.py) run through
+The [C++ example](https://github.com/SCOREC/pcms/blob/develop/examples/transfer/compare/main.cpp) and [Python example](https://github.com/SCOREC/pcms/blob/develop/examples/transfer/compare/main.py) run through
 these methods.
 
 1. **The meshes, the spaces and the source**: the two meshes, partitioned over

@@ -3,6 +3,12 @@
 :end-before: '## Running'
 ```
 
+```{figure} client-server.svg
+:alt: The client sends a field on a uniform grid. The server interpolates onto its triangular mesh and projects back onto the client grid.
+
+One exchange. The server performs both transfers and returns the field on the client grid.
+```
+
 ## Key code
 
 After setup, the server receives the client field, transfers it onto its own mesh, and projects it back before sending the reply.

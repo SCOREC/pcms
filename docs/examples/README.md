@@ -1,6 +1,4 @@
-```{include} ../../examples/README.md
-:relative-docs: ./
-```
+# PCMS examples
 
 ```{toctree}
 :hidden:
@@ -13,4 +11,9 @@ transfer/vector-fields/README
 transfer/compare/README
 coupling/client-server/README
 coupling/distributed/README
+```
+
+```{include} ../../examples/README.md
+:relative-docs: ../docs/
+:start-after: '# PCMS examples'
 ```

@@ -9,7 +9,7 @@ and interpolate $u = \sin(2\pi x) \sin(\pi y)$ on each mesh. Order 0 uses
 one degree of freedom per triangle. Order 1 uses the vertices. Order 2 uses
 the vertices and edges.
 
-See the [C++ example](./main.cpp) or the [Python example](./main.py).
+See the [C++ example](https://github.com/SCOREC/pcms/blob/develop/examples/fields/mesh-fields/main.cpp) or the [Python example](https://github.com/SCOREC/pcms/blob/develop/examples/fields/mesh-fields/main.py).
 
 ## Running
 

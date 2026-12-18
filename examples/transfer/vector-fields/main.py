@@ -38,13 +38,22 @@ def to_cartesian(fn, basis, target_space, target_basis):
     return b
 
 
+def components(c0, c1, c2):
+    return np.stack(np.broadcast_arrays(c0, c1, c2), axis=1).astype(float)
+
+
+def physical(x):
+    return components(0.0, 1.0 / x[:, 0], 0.0)
+
+
+def create_cartesian_space(cartesian):
+    return pcms.create_lagrange_space(
+        pcms.uniform_grid.create_geometry(
+            uniform_grid([0.5, 0.0, 0.0], [1.0, 1.0, 1.0], [10, 10, 2]),
+            cartesian), 1, 3)
+
+
 def main():
-    def components(c0, c1, c2):
-        return np.stack(np.broadcast_arrays(c0, c1, c2), axis=1).astype(float)
-
-    def physical(x):
-        return components(0.0, 1.0 / x[:, 0], 0.0)
-
     def natural_vector(x):
         return components(0.0, 1.0 / x[:, 0] ** 2, 0.0)
 
@@ -56,10 +65,7 @@ def main():
         return components(-x[:, 1] / r2, x[:, 0] / r2, 0.0)
 
     cartesian = pcms.csys.create_cartesian(3)
-    cartesian_space = pcms.create_lagrange_space(
-        pcms.uniform_grid.create_geometry(
-            uniform_grid([0.5, 0.0, 0.0], [1.0, 1.0, 1.0], [10, 10, 2]),
-            cartesian), 1, 3)
+    cartesian_space = create_cartesian_space(cartesian)
     cartesian_vector = pcms.ValueBasis(variance=pcms.values.Vector)
     cartesian_covector = pcms.ValueBasis(variance=pcms.values.Covector)
 

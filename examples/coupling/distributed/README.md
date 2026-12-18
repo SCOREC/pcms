@@ -5,9 +5,9 @@ program partitions the mesh differently.
 
 ## Setup
 
-The [client](./client.cpp) defines a piecewise-linear field $u$ on a triangular
+The [client](https://github.com/SCOREC/pcms/blob/develop/examples/coupling/distributed/client.cpp) defines a piecewise-linear field $u$ on a triangular
 mesh with 16 subdivisions along each side of the unit square. The
-[server](./server.cpp) divides the exchange by quadrant. It provides its own
+[server](https://github.com/SCOREC/pcms/blob/develop/examples/coupling/distributed/server.cpp) divides the exchange by quadrant. It provides its own
 copy of the client mesh with the same global vertex IDs and owns each
 vertex on the rank assigned to that quadrant. The coupler routes values
 by position and matches them to degrees of freedom by global ID. If the

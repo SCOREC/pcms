@@ -24,7 +24,7 @@ All four forms represent $(-y, x, 0)/R^2$ in Cartesian coordinates. The
 example transfers each form to a Cartesian grid, then transfers the
 Cartesian fields back as a physical vector and a natural covector.
 
-See the [C++ example](./main.cpp) or the [Python example](./main.py).
+See the [C++ example](https://github.com/SCOREC/pcms/blob/develop/examples/transfer/vector-fields/main.cpp) or the [Python example](https://github.com/SCOREC/pcms/blob/develop/examples/transfer/vector-fields/main.py).
 
 ## Running
 

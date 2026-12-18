@@ -27,7 +27,7 @@ coefficients. The parameter $\lambda$ controls Tikhonov regularization.
 ## Kernels
 
 The table gives the weights used by the
-[current implementation](../../src/pcms/backends/point_cloud/mls_interpolation.cpp).
+[current implementation](https://github.com/SCOREC/pcms/blob/develop/src/pcms/backends/point_cloud/mls_interpolation.cpp).
 Here $r$ is the distance to a source site, $q=r/r_c$, and $a$ is
 `MLSOptions::decay_factor`. The radial kernels return zero for $r>r_c$.
 `NO_OP` gives every site selected by the neighborhood search a unit weight.

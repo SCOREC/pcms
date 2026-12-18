@@ -13,7 +13,7 @@ If your code can evaluate a field at arbitrary coordinates from a Kokkos device
 functor, wrap it with {cpp:func}`pcms::CreateAnalyticFunction`. The functor can
 read simulation data through device-accessible views. Once wrapped, the field
 can be used as a source for `CreateInterpolator` or `CreateProjection`. The
-[analytic function tests](../test/test_analytic_function.cpp) show
+[analytic function tests](https://github.com/SCOREC/pcms/blob/develop/test/test_analytic_function.cpp) show
 evaluation and interpolation into existing spaces.
 
 If your library needs its own field storage or basis, add an evaluator. Reuse
@@ -37,7 +37,7 @@ for how PCMS finds a point and computes its element coordinates.
    requested out-of-bounds policy. Implement
    {cpp:func}`RebindImpl <pcms::BoundPoints::RebindImpl>` to refresh the search
    results when the query points change. See `UniformGridBinding` in the
-   [uniform-grid geometry](../src/pcms/backends/uniform_grid/uniform_grid_geometry.hpp).
+   [uniform-grid geometry](https://github.com/SCOREC/pcms/blob/develop/src/pcms/backends/uniform_grid/uniform_grid_geometry.hpp).
 2. **Evaluate the field.** Implement a
    {cpp:class}`pcms::PointEvaluatorFactory` that shares the same geometry
    instance and advertises `DifferentialOperator::Value` through
@@ -47,7 +47,7 @@ for how PCMS finds a point and computes its element coordinates.
    In {cpp:func}`EvaluateImpl <pcms::PointEvaluator::EvaluateImpl>`, write
    the rows indexed by {cpp:func}`FoundPoints <pcms::BoundPoints::FoundPoints>`
    using the cached locations. PCMS handles the missing rows.
-   The [uniform-grid evaluator](../src/pcms/backends/uniform_grid/evaluator.hpp)
+   The [uniform-grid evaluator](https://github.com/SCOREC/pcms/blob/develop/src/pcms/backends/uniform_grid/evaluator.hpp)
    shows how a nodal evaluator reads coefficients and applies basis weights.
 3. **Put the pieces together.** Construct a {cpp:class}`pcms::FunctionSpace`
    from the layout, evaluator factory, and geometry. Use
@@ -118,7 +118,7 @@ multiple fields and time steps.
 
 First check interior and out-of-domain points. Then bind a second set of
 points and compare the interpolation result to a known field. The
-[1D uniform-grid tests](../test/test_uniform_grid_1d.cpp) cover
+[1D uniform-grid tests](https://github.com/SCOREC/pcms/blob/develop/test/test_uniform_grid_1d.cpp) cover
 these cases with small grids.
 
 ## Support transfers into the backend
@@ -138,7 +138,7 @@ these cases with small grids.
   {cpp:func}`SupportsTranspose <pcms::PointEvaluator::SupportsTranspose>`.
   The target's {cpp:class}`pcms::FieldData` also needs the coefficient
   operations used by the solver. The
-  [uniform-grid projection tests](../test/test_uniform_grid_adjoint.cpp)
+  [uniform-grid projection tests](https://github.com/SCOREC/pcms/blob/develop/test/test_uniform_grid_adjoint.cpp)
   check the evaluator transpose and the integral after a transfer on a common
   domain.
 
@@ -151,7 +151,7 @@ Put the factory declarations in `include/pcms/backends/<name>/` and the
 implementation in `src/pcms/backends/<name>/`. Add the directory to
 `src/pcms/backends/CMakeLists.txt` and register the sources and public headers
 with the existing PCMS target that uses them. For a field backend, follow the
-[uniform-grid CMake file](../src/pcms/backends/uniform_grid/CMakeLists.txt)
+[uniform-grid CMake file](https://github.com/SCOREC/pcms/blob/develop/src/pcms/backends/uniform_grid/CMakeLists.txt)
 for `pcms_field`. Gate an external dependency with a `PCMS_ENABLE_*` option.
 An adapter that lives in an application can construct its space there and
 pass it directly to the transfer API.

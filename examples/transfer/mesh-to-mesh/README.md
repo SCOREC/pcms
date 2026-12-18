@@ -10,7 +10,7 @@ coarse mesh with `Project` in C++ or `pcms.project` in Python. For repeated
 transfers between the same spaces, build the operator once with
 `CreateProjection` or `pcms.create_projection`.
 
-See the [C++ example](./main.cpp) or the [Python example](./main.py).
+See the [C++ example](https://github.com/SCOREC/pcms/blob/develop/examples/transfer/mesh-to-mesh/main.cpp) or the [Python example](https://github.com/SCOREC/pcms/blob/develop/examples/transfer/mesh-to-mesh/main.py).
 
 ## Running
 

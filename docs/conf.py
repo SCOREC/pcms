@@ -38,6 +38,7 @@ myst_heading_anchors = 2
 
 html_theme = "sphinx_rtd_theme"
 html_theme_options = {"navigation_depth": 2}
+html_copy_source = False
 html_static_path = ["_static"]
 html_css_files = ["examples.css"]
 

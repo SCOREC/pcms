@@ -3,6 +3,12 @@
 :end-before: '## Running'
 ```
 
+```{figure} vector-fields.svg
+:alt: Arrows for the same field on a polar sampling grid and on the Cartesian target.
+
+The gradient of $\theta$ in the slice $z=0.5$. Both panels draw arrows in Cartesian coordinates on the same scale. The source is sampled along radii and arcs, and the transferred values are shown at selected target vertices.
+```
+
 ## Key code
 
 Describe the cylindrical components with a value basis, then map the evaluation coordinates to the cylindrical source. The interpolator returns components in the target field’s basis.

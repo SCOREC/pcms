@@ -4,6 +4,7 @@
 #include <Omega_h_for.hpp>     //parallel_for
 #include <algorithm>           // std::sort, std::stable_sort
 #include <fstream>             // ifstream
+#include <map>
 #include <mpi.h>
 #include <redev_exclusive_scan.h>
 
@@ -558,6 +559,54 @@ redev::ClassPtn setupServerPartition(Omega_h::Mesh& mesh,
   ts::migrateMeshElms(mesh, facePartition);
   REDEV_ALWAYS_ASSERT(mesh.nelems()); // all ranks should have elements
   auto ptn = ts::CreateClassificationPartition(mesh);
+  return redev::ClassPtn(MPI_COMM_WORLD, ptn.ranks, ptn.modelEnts);
+}
+
+namespace
+{
+// each model entity's rank: the owner of the vertices classified on it
+ClassificationPartition ClassificationPartitionByVertexOwners(
+  Omega_h::Mesh& mesh)
+{
+  ClassificationPartition cp;
+  std::map<redev::ClassPtn::ModelEnt, int> ent_to_rank;
+
+  for (int e = 0; e <= 0; ++e) {
+    auto ids_d = mesh.get_array<Omega_h::ClassId>(e, "class_id");
+    auto dims_d = mesh.get_array<Omega_h::I8>(e, "class_dim");
+    auto remotes = mesh.ask_owners(e);
+
+    auto ids = Omega_h::HostRead(ids_d);
+    auto dims = Omega_h::HostRead(dims_d);
+    auto remotes_ranks = Omega_h::HostRead(remotes.ranks);
+
+    for (int i = 0; i < mesh.nents(e); ++i) {
+      redev::ClassPtn::ModelEnt ent({dims[i], ids[i]});
+      int rank = remotes_ranks[i];
+      auto it = ent_to_rank.find(ent);
+      if (it == ent_to_rank.end()) {
+        ent_to_rank[ent] = rank;
+        cp.ranks.push_back(rank);
+        cp.modelEnts.push_back(ent);
+      } else {
+        REDEV_ALWAYS_ASSERT(rank == it->second);
+      }
+    }
+  }
+  return cp;
+}
+} // namespace
+
+redev::ClassPtn setupServerPartitionByVertexOwners(Omega_h::Mesh& mesh,
+                                                   std::string_view cpnFileName)
+{
+  auto ohComm = mesh.comm();
+  const auto facePartition = !ohComm->rank()
+                               ? readClassPartitionFile(cpnFileName)
+                               : ClassificationPartition();
+  migrateMeshElms(mesh, facePartition);
+  REDEV_ALWAYS_ASSERT(mesh.nelems()); // all ranks should have elements
+  auto ptn = ClassificationPartitionByVertexOwners(mesh);
   return redev::ClassPtn(MPI_COMM_WORLD, ptn.ranks, ptn.modelEnts);
 }
 

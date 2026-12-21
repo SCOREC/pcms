@@ -240,5 +240,15 @@ Omega_h::Read<Omega_h::I8> markOverlapMeshEntities(
 redev::ClassPtn setupServerPartition(Omega_h::Mesh& mesh,
                                      std::string_view cpnFileName);
 
+/**
+ * Like setupServerPartition, but assigns each model entity the rank that owns
+ * the mesh vertices classified on it (they must agree). The coupler sends each
+ * DOF holder to the rank the partition names and keeps it there only if that
+ * rank owns it, so this partition is the one that matches vertex (P1) DOF
+ * holders.
+ */
+redev::ClassPtn setupServerPartitionByVertexOwners(
+  Omega_h::Mesh& mesh, std::string_view cpnFileName);
+
 } // namespace test_support
 #endif // PCMS_TEST_TEST_SUPPORT_HPP

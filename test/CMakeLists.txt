@@ -43,10 +43,14 @@ if(PCMS_ENABLE_OMEGA_H AND TARGET pcms::coupler)
   endif()
   add_exe(test_distributed_field)
   target_link_libraries(test_distributed_field pcms::transfer)
-  if(HOST_NPROC GREATER_EQUAL 2)
-    mpi_test(test_distributed_field_2p 2
-             $<TARGET_FILE:test_distributed_field>)
-  endif()
+  # not 3 ranks: Omega_h's build_box leaves a rank empty there, and fields on
+  # an empty rank fail (Omega_h::Mesh::set_tag divides by the entity count)
+  foreach(np 2 4)
+    if(HOST_NPROC GREATER_EQUAL ${np})
+      mpi_test(test_distributed_field_${np}p ${np}
+               $<TARGET_FILE:test_distributed_field>)
+    endif()
+  endforeach()
   add_exe(test_distributed_coupling)
   add_exe(test_distributed_evaluate)
   target_link_libraries(test_distributed_evaluate pcms::transfer)
@@ -235,6 +239,36 @@ if(PCMS_ENABLE_OMEGA_H AND TARGET pcms::coupler)
       ARGS3
       1
       ${d3d8p}
+      ignored)
+  endif()
+  add_executable(coupler_intersection test_coupler_intersection.cpp)
+  target_link_libraries(coupler_intersection PUBLIC pcms::coupler pcms::transfer
+                                                    test_support)
+  if(HOST_NPROC GREATER_EQUAL 3)
+    dual_mpi_test(
+      TESTNAME
+      test_coupler_intersection_server2
+      TIMEOUT
+      60
+      NAME1
+      server
+      EXE1
+      coupler_intersection
+      PROCS1
+      2
+      ARGS1
+      server
+      ${PCMS_TEST_DATA_DIR}/123mesh/123.osh
+      ${PCMS_TEST_DATA_DIR}/123mesh/123_2.cpn
+      NAME2
+      client
+      EXE2
+      coupler_intersection
+      PROCS2
+      1
+      ARGS2
+      client
+      ${PCMS_TEST_DATA_DIR}/123mesh/123.osh
       ignored)
   endif()
   add_executable(field_communication test_field_communication.cpp)

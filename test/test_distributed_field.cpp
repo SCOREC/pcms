@@ -12,14 +12,20 @@
 #include "pcms/field/out_of_bounds_policy.hpp"
 #include "pcms/transfer/l2_inner_product.hpp"
 #include "pcms/transfer/omega_h_intersection_quadrature.hpp"
+#include "pcms/transfer/projection.hpp"
 #include "pcms/utility/arrays.hpp"
 #include "pcms/utility/detail/arrays.hpp"
 #include "pcms/utility/assert.hpp"
+#include "pcms/utility/scope_guard.hpp"
 #include "pcms/utility/types.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <memory>
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -305,19 +311,293 @@ void check_reductions(const std::shared_ptr<const pcms::FunctionSpace>& space,
 }
 
 #ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
-// two different partitioned meshes have no intersection quadrature yet
-void check_intersection_needs_same_mesh(
-  const std::shared_ptr<const pcms::Geometry>& source,
-  const std::shared_ptr<const pcms::Geometry>& target)
+// a linear function: 1 + x + 2y (+ 3z)
+KOKKOS_INLINE_FUNCTION Real Linear(const pcms::AnalyticPoint& x, int dim)
 {
-  bool threw = false;
-  try {
-    (void)pcms::omega_h::CreateIntersectionQuadrature(source, target, 2);
-  } catch (const pcms::pcms_error&) {
-    threw = true;
+  Real value = 1.0;
+  for (int d = 0; d < dim; ++d) {
+    value += (d + 1) * x(d);
   }
-  require(threw, "CreateIntersectionQuadrature accepted two different "
-                 "partitioned meshes");
+  return value;
+}
+
+// its integral over the unit square or cube
+Real LinearIntegral(int dim)
+{
+  return dim == 2 ? 2.5 : 4.0;
+}
+
+// a function no polynomial space holds
+KOKKOS_INLINE_FUNCTION Real Curved(const pcms::AnalyticPoint& x, int dim)
+{
+  Real value = 1.0;
+  for (int d = 0; d < dim; ++d) {
+    value *= Kokkos::sin((2.0 + d) * x(d) + 0.5);
+  }
+  return value;
+}
+
+// A box of n divisions per axis, partitioned over the ranks with `ghosts`
+// ghost layers, and the same box whole on every rank.
+class TestBox
+{
+public:
+  TestBox(Omega_h::Library& library, int dim, Real width, int n, int ghosts = 0)
+    : partitioned_(Build(library.world(), dim, width, n)),
+      whole_(Build(library.self(), dim, width, n)),
+      n_(n)
+  {
+    if (ghosts > 0) {
+      partitioned_.set_parting(OMEGA_H_GHOSTED, ghosts, false);
+    }
+    partitioned_geometry_ = pcms::omega_h::CreateGeometry(
+      partitioned_, pcms::detail::DeferredCartesian());
+    whole_geometry_ =
+      pcms::omega_h::CreateGeometry(whole_, pcms::detail::DeferredCartesian());
+  }
+  // the geometries refer to the meshes
+  TestBox(const TestBox&) = delete;
+  TestBox& operator=(const TestBox&) = delete;
+
+  [[nodiscard]] const std::shared_ptr<const pcms::Geometry>& Partitioned() const
+  {
+    return partitioned_geometry_;
+  }
+  [[nodiscard]] const std::shared_ptr<const pcms::Geometry>& Whole() const
+  {
+    return whole_geometry_;
+  }
+  [[nodiscard]] int Divisions() const { return n_; }
+
+private:
+  static Omega_h::Mesh Build(const Omega_h::CommPtr& comm, int dim, Real width,
+                             int n)
+  {
+    return Omega_h::build_box(comm, OMEGA_H_SIMPLEX, width, 1.0,
+                              dim == 3 ? 1.0 : 0.0, n, n, dim == 3 ? n : 0,
+                              false);
+  }
+
+  Omega_h::Mesh partitioned_;
+  Omega_h::Mesh whole_;
+  int n_;
+  std::shared_ptr<const pcms::Geometry> partitioned_geometry_;
+  std::shared_ptr<const pcms::Geometry> whole_geometry_;
+};
+
+std::shared_ptr<const pcms::FunctionSpace> P1(
+  const std::shared_ptr<const pcms::Geometry>& geometry)
+{
+  return pcms::CreateLagrangeSpace(
+    geometry, 1, 1,
+    pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH});
+}
+
+// values by the position of their vertex on a lattice
+using Values = std::map<std::array<int, 3>, Real>;
+
+// Copies rank 0's `values` to every rank.
+void Broadcast(Values& values)
+{
+  std::vector<std::array<int, 3>> positions;
+  std::vector<Real> reals;
+  for (const auto& [position, value] : values) {
+    positions.push_back(position);
+    reals.push_back(value);
+  }
+  int count = static_cast<int>(reals.size());
+  MPI_Bcast(&count, 1, MPI_INT, 0, MPI_COMM_WORLD);
+  positions.resize(static_cast<size_t>(count));
+  reals.resize(static_cast<size_t>(count));
+  MPI_Bcast(positions.data(), 3 * count, MPI_INT, 0, MPI_COMM_WORLD);
+  MPI_Bcast(reals.data(), count, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+  for (size_t i = 0; i < reals.size(); ++i) {
+    values[positions[i]] = reals[i];
+  }
+}
+
+// The intersection projection of `f`, interpolated on `source`, onto `target`:
+// its value at each vertex this rank owns, by the vertex's position on the
+// target's lattice of `n` divisions of the unit square or cube.
+template <typename F>
+Values ProjectedValues(const std::shared_ptr<const pcms::Geometry>& source,
+                       const std::shared_ptr<const pcms::Geometry>& target,
+                       const F& f, int n)
+{
+  const auto source_space = P1(source);
+  const auto target_space = P1(target);
+  auto u = source_space->template CreateFunction<Real>();
+  pcms::Interpolate(f, u);
+  auto projected = target_space->template CreateFunction<Real>();
+  pcms::CreateProjection(source_space, target_space,
+                         {.integration = pcms::Intersection{}})
+    ->Apply(u, projected);
+  const auto points =
+    target_space->GetLayout()->GetDOFHolderCoordinates().GetValues();
+  const auto num_points = static_cast<LO>(points.extent(0));
+  const auto dim = static_cast<int>(points.extent(1));
+  Kokkos::View<Real* [3], pcms::DeviceMemorySpace> copy("points", num_points);
+  Kokkos::parallel_for(
+    "points", num_points, KOKKOS_LAMBDA(const LO i) {
+      for (int d = 0; d < dim; ++d) {
+        copy(i, d) = points(i, d);
+      }
+    });
+  const auto points_h =
+    Kokkos::create_mirror_view_and_copy(pcms::HostMemorySpace{}, copy);
+  const auto values = projected.GetDOFHolderDataHost().GetValues();
+  Values by_position;
+  for (LO i = 0; i < num_points; ++i) {
+    std::array<int, 3> position{};
+    for (int d = 0; d < dim; ++d) {
+      position[d] = static_cast<int>(std::lround(points_h(i, d) * n));
+    }
+    by_position[position] = values(i, 0);
+  }
+  return by_position;
+}
+
+// The projection between the partitioned meshes has the values of the one
+// between the whole meshes.
+void CheckAgainstSerial(const std::string& what, const TestBox& source,
+                        const TestBox& target, int dim)
+{
+  const auto curved = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return Curved(x, dim);
+  };
+  const int n = target.Divisions();
+  const auto distributed =
+    ProjectedValues(source.Partitioned(), target.Partitioned(), curved, n);
+  // rank 0 projects in serial for every rank
+  int rank = 0;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  auto serial = rank == 0
+                  ? ProjectedValues(source.Whole(), target.Whole(), curved, n)
+                  : Values{};
+  Broadcast(serial);
+  Real difference = 0.0;
+  Real largest = 0.0;
+  bool found = true;
+  for (const auto& [position, value] : distributed) {
+    const auto match = serial.find(position);
+    if (match == serial.end()) {
+      found = false;
+      continue;
+    }
+    difference = std::max(difference, std::fabs(value - match->second));
+    largest = std::max(largest, std::fabs(match->second));
+  }
+  const auto owned_here = static_cast<LO>(distributed.size());
+  LO owned = 0;
+  MPI_Allreduce(&owned_here, &owned, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  MPI_Allreduce(MPI_IN_PLACE, &difference, 1, MPI_DOUBLE, MPI_MAX,
+                MPI_COMM_WORLD);
+  MPI_Allreduce(MPI_IN_PLACE, &largest, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+  if (rank == 0) {
+    std::printf("%s: largest difference from serial %.2e of %.2e\n",
+                what.c_str(), difference, largest);
+  }
+  require(found && owned == static_cast<LO>(serial.size()),
+          ("the projections have different vertices: " + what).c_str());
+  require(largest > 0.1 && difference < 1.0e-9,
+          ("the projection differs from the serial one: " + what).c_str());
+}
+
+// the sum of the weights over the ranks
+Real Measure(const pcms::Quadrature& quadrature)
+{
+  const auto weights = Kokkos::create_mirror_view_and_copy(
+    pcms::HostMemorySpace{}, quadrature.weights);
+  Real local = 0.0;
+  for (size_t i = 0; i < weights.extent(0); ++i) {
+    local += weights(i);
+  }
+  Real total = 0.0;
+  MPI_Allreduce(&local, &total, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+  return total;
+}
+
+// Checks the intersection of `source` and `target` (unit square or cube):
+// the weights sum to `overlap` and the projection of a curved function is the
+// serial one; if the source covers the target, the projection reproduces a
+// linear function and keeps its integral.
+void Check(const std::string& name, const TestBox& source_box,
+           const TestBox& target_box, int dim, Real overlap)
+{
+  const auto& source = source_box.Partitioned();
+  const auto& target = target_box.Partitioned();
+  const std::string what = name + " (" + std::to_string(dim) + "D)";
+  const auto quadrature =
+    pcms::omega_h::CreateIntersectionQuadrature(source, target, 2);
+  require(
+    std::fabs(Measure(quadrature) - overlap) < 1.0e-12,
+    ("the intersection weights do not sum to the overlap: " + what).c_str());
+  CheckAgainstSerial(what, source_box, target_box, dim);
+  if (overlap < 1.0) {
+    return;
+  }
+  const auto source_space = P1(source);
+  const auto target_space = P1(target);
+  const auto exact = KOKKOS_LAMBDA(const pcms::AnalyticPoint& x)
+  {
+    return Linear(x, dim);
+  };
+  auto u = source_space->CreateFunction<Real>();
+  pcms::Interpolate(exact, u);
+  auto expected = target_space->CreateFunction<Real>();
+  pcms::Interpolate(exact, expected);
+  auto projected = target_space->CreateFunction<Real>();
+  pcms::CreateProjection(source_space, target_space,
+                         {.integration = pcms::Intersection{}})
+    ->Apply(u, projected);
+  const pcms::L2Integral integral(target_space);
+  require(
+    integral.NormDifference(projected, expected) < 1.0e-10,
+    ("the projection does not reproduce a linear function: " + what).c_str());
+  require(std::fabs(integral.Apply(projected) - LinearIntegral(dim)) < 1.0e-10,
+          ("the projection does not keep the integral: " + what).c_str());
+}
+
+// The intersection of two meshes partitioned differently over the same ranks:
+// CreateIntersectionQuadrature gathers, on each rank, a copy of the source
+// elements that overlap its part of the target. Checks, in `dim` dimensions,
+// that the weights sum to the measure of the overlap, that the projection of a
+// curved function has the values of the same projection in serial, and that the
+// projection reproduces a linear function and keeps its integral, for sources
+// of another resolution, a coarse source, a one-cell source, a ghosted source
+// and a source that covers only part of the target.
+void check_intersection_of_partitioned_meshes(Omega_h::Library& library,
+                                              int dim)
+{
+  const int size = library.world()->size();
+  const int n = dim == 2 ? 4 * size : 2 * size;
+  const TestBox target(library, dim, 1.0, n);
+  const TestBox ghosted_target(library, dim, 1.0, n, 1);
+
+  // another resolution, so another partition
+  const TestBox finer(library, dim, 1.0, n + 3);
+  Check("finer source", finer, target, dim, 1.0);
+  Check("finer source, ghosted target", finer, ghosted_target, dim, 1.0);
+
+  // elements that span the parts of several ranks
+  const TestBox coarse(library, dim, 1.0, 2);
+  Check("coarse source", coarse, target, dim, 1.0);
+
+  // so few source elements that some ranks hold no source centroid; only
+  // with an element per rank, since an empty rank breaks Omega_h's set_tag
+  if ((dim == 2 ? 2 : 6) >= size) {
+    const TestBox single(library, dim, 1.0, 1);
+    Check("one-cell source", single, target, dim, 1.0);
+  }
+
+  // a source with ghosts of its own
+  const TestBox ghosted(library, dim, 1.0, n + 1, 1);
+  Check("ghosted source", ghosted, target, dim, 1.0);
+
+  // a source over half of the target
+  const TestBox half(library, dim, 0.5, n + 1);
+  Check("source over half the target", half, target, dim, 0.5);
 }
 #endif
 } // namespace
@@ -327,6 +607,8 @@ int main(int argc, char** argv)
   try {
     MPI_Init(&argc, &argv);
     {
+      // PETSc, for the solves of the serial projections
+      const pcms::ScopeGuard guard(argc, argv);
       Omega_h::Library library(&argc, &argv);
       auto world = library.world();
       require(world->size() >= 2, "test requires at least 2 MPI ranks");
@@ -361,7 +643,8 @@ int main(int argc, char** argv)
           pcms::LagrangeOptions{.backend = pcms::LagrangeBackend::OmegaH}),
         n);
 #ifdef PCMS_ENABLE_OMEGA_H_MESHFIELDS
-      check_intersection_needs_same_mesh(geometry, partitioned_geometry);
+      check_intersection_of_partitioned_meshes(library, 2);
+      check_intersection_of_partitioned_meshes(library, 3);
 #endif
       if (world->rank() == 0) {
         std::printf("distributed field test passed\n");

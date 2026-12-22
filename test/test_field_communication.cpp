@@ -26,49 +26,6 @@ using omega_h::CreateGeometry;
 namespace ts = test_support;
 using pcms::Real;
 
-ts::ClassificationPartition getClassificationPartition(Omega_h::Mesh& mesh)
-{
-  ts::ClassificationPartition cp;
-  std::map<redev::ClassPtn::ModelEnt, int> ent_to_rank;
-
-  for (int e = 0; e <= 0; ++e) {
-    auto ids_d = mesh.get_array<Omega_h::ClassId>(e, "class_id");
-    auto dims_d = mesh.get_array<Omega_h::I8>(e, "class_dim");
-    auto remotes = mesh.ask_owners(e);
-
-    auto ids = Omega_h::HostRead(ids_d);
-    auto dims = Omega_h::HostRead(dims_d);
-    auto remotes_ranks = Omega_h::HostRead(remotes.ranks);
-
-    for (int i = 0; i < mesh.nents(e); ++i) {
-      redev::ClassPtn::ModelEnt ent({dims[i], ids[i]});
-      int rank = remotes_ranks[i];
-      auto it = ent_to_rank.find(ent);
-      if (it == ent_to_rank.end()) {
-        ent_to_rank[ent] = rank;
-        cp.ranks.push_back(rank);
-        cp.modelEnts.push_back(ent);
-      } else {
-        PCMS_ALWAYS_ASSERT(rank == it->second);
-      }
-    }
-  }
-  return cp;
-}
-
-redev::ClassPtn setupServerPartition(Omega_h::Mesh& mesh,
-                                     std::string_view cpnFileName)
-{
-  auto ohComm = mesh.comm();
-  const auto facePartition = !ohComm->rank()
-                               ? ts::readClassPartitionFile(cpnFileName)
-                               : ts::ClassificationPartition();
-  ts::migrateMeshElms(mesh, facePartition);
-  REDEV_ALWAYS_ASSERT(mesh.nelems()); // all ranks should have elements
-  auto ptn = getClassificationPartition(mesh);
-  return redev::ClassPtn(MPI_COMM_WORLD, ptn.ranks, ptn.modelEnts);
-}
-
 // Test that two fields sharing a layout via AddLayout use the same
 // FieldLayoutCommunicator rather than creating separate ones.
 static void test_shared_layout(Omega_h::Library& lib,
@@ -81,7 +38,7 @@ static void test_shared_layout(Omega_h::Library& lib,
   Omega_h::binary::read(std::string(mesh_file).c_str(), lib.world(), &mesh);
 
   if (is_server) {
-    auto partition = setupServerPartition(mesh, cpn_file);
+    auto partition = ts::setupServerPartitionByVertexOwners(mesh, cpn_file);
     pcms::CouplerComm cpl("shared_layout_server", mpi_comm, true,
                           redev::Partition{partition});
     auto* app = cpl.AddApplication("shared_layout");
@@ -209,7 +166,8 @@ void server(MPI_Comm comm, Omega_h::Mesh& mesh, std::string comm_name,
             const std::string& cpn_filename)
 {
   redev::Redev rdv(MPI_COMM_WORLD,
-                   redev::Partition{setupServerPartition(mesh, cpn_filename)},
+                   redev::Partition{ts::setupServerPartitionByVertexOwners(
+                     mesh, cpn_filename)},
                    redev::ProcessType::Server);
   auto channel1 =
     rdv.CreateAdiosChannel("field2_chan1", params, redev::TransportType::BP4);

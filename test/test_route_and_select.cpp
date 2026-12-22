@@ -1,4 +1,6 @@
-// detail::RouteAndSelect with hand-made candidates and a search over the
+// detail::RouteAndSelect with hand-made candidates, the QueryByPoints and
+// QueryBySimplices of BoxRankMap, and
+// DistributedLocalization::Localize with each map, with a search over the
 // interval [rank, rank + 1] of each rank (none on every third rank).
 
 #include <mpi.h>
@@ -9,11 +11,13 @@
 #include "pcms/localization/distributed_localization.hpp"
 #include "pcms/utility/coordinate_systems/cartesian.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -178,9 +182,8 @@ private:
   mutable std::vector<Kokkos::View<Real**, pcms::DeviceMemorySpace>> storage_;
 };
 
-// every other rank, highest first, for each missed point
-pcms::localization::detail::Candidates EveryOtherRank(
-  const pcms::BoundPoints& own)
+// every rank, this one included, highest first, for each missed point
+pcms::localization::detail::Candidates EveryRank(const pcms::BoundPoints& own)
 {
   const auto missing = Kokkos::create_mirror_view_and_copy(
     pcms::HostMemorySpace{}, own.MissingPoints());
@@ -194,9 +197,7 @@ pcms::localization::detail::Candidates EveryOtherRank(
   for (LO i = 0; i < own.NumPoints(); ++i) {
     for (int r = Size() - 1; missed[static_cast<size_t>(i)] != 0 && r >= 0;
          --r) {
-      if (r != Rank()) {
-        ranks.push_back(r);
-      }
+      ranks.push_back(r);
     }
     offsets(i + 1) = static_cast<LO>(ranks.size());
   }
@@ -214,6 +215,35 @@ std::vector<LO> HostRows(const Kokkos::View<LO*, pcms::DeviceMemorySpace>& v)
   return {h.data(), h.data() + h.extent(0)};
 }
 
+// per query point, the rank that evaluates it by `routing`, -1 for none
+std::vector<int> Evaluators(const pcms::localization::PointRouting& routing,
+                            size_t num_points)
+{
+  std::vector<int> evaluator(num_points, -1);
+  for (const LO i : HostRows(routing.here_rows)) {
+    evaluator[static_cast<size_t>(i)] = Rank();
+  }
+  const auto remote_rows = HostRows(routing.remote_rows);
+  size_t k = 0;
+  for (int r = 0; r < Size(); ++r) {
+    for (int j = 0; j < routing.remote_counts[static_cast<size_t>(r)]; ++j) {
+      evaluator[static_cast<size_t>(remote_rows[k++])] = r;
+    }
+  }
+  return evaluator;
+}
+
+// Points over [0, Size()] with every rank's interface points (ties) and one
+// point outside.
+std::vector<Real> QueryPoints()
+{
+  std::vector<Real> x{-1.0};
+  for (int k = 0; k <= 4 * Size(); ++k) {
+    x.push_back(0.25 * k + 0.01 * Rank() * (k % 4 == 0 ? 0 : 1));
+  }
+  return x;
+}
+
 // Points over [0, Size()] with every rank's interface points (ties) and one
 // point outside: each is evaluated once, by this rank if it finds it, else by
 // the lowest rank that does; the evaluated bind lists them in that order.
@@ -221,29 +251,19 @@ void CheckRouting()
 {
   const int rank = Rank();
   const int nranks = Size();
-  std::vector<Real> x{-1.0};
-  for (int k = 0; k <= 4 * nranks; ++k) {
-    x.push_back(0.25 * k + 0.01 * rank * (k % 4 == 0 ? 0 : 1));
-  }
-  const PartSearch here;
+  const auto x = QueryPoints();
+  const PartSearch here{};
   const auto own = here.Bind(here.Coordinates(x));
   const auto bind = pcms::localization::detail::RouteAndSelect(
-    MPI_COMM_WORLD, own, EveryOtherRank(*own), here);
+    MPI_COMM_WORLD, own, EveryRank(*own), here);
   const auto& routing = bind.routing;
 
   const auto here_rows = HostRows(routing.here_rows);
-  const auto remote_rows = HostRows(routing.remote_rows);
-  std::vector<int> evaluator(x.size(), -1);
-  for (const LO i : here_rows) {
-    evaluator[static_cast<size_t>(i)] = rank;
-  }
-  size_t k = 0;
-  for (int r = 0; r < nranks; ++r) {
-    for (int j = 0; j < routing.remote_counts[static_cast<size_t>(r)]; ++j) {
-      evaluator[static_cast<size_t>(remote_rows[k++])] = r;
-    }
-  }
-  bool right = k == remote_rows.size();
+  const auto evaluator = Evaluators(routing, x.size());
+  bool right =
+    static_cast<size_t>(std::accumulate(routing.remote_counts.begin(),
+                                        routing.remote_counts.end(), 0)) ==
+    routing.remote_rows.extent(0);
   for (size_t i = 0; i < x.size(); ++i) {
     const int want = InPart(rank, x[i]) ? rank : Lowest(x[i]);
     right = right && evaluator[i] == want;
@@ -284,13 +304,160 @@ void CheckNoMisses()
   if (!Empty(rank)) {
     x = {rank + 0.0, rank + 0.5, rank + 1.0};
   }
-  const PartSearch here;
+  const PartSearch here{};
   const auto own = here.Bind(here.Coordinates(x));
   const auto bind = pcms::localization::detail::RouteAndSelect(
-    MPI_COMM_WORLD, own, EveryOtherRank(*own), here);
+    MPI_COMM_WORLD, own, EveryRank(*own), here);
   Require(!bind.routing.routed && bind.evaluated == own &&
             bind.routing.here_rows.extent(0) == x.size(),
           "without misses nothing is routed and the own bind is evaluated");
+}
+
+// the box of this rank's part, [r, r + 1]
+std::optional<pcms::AABBox<1>> PartBox()
+{
+  std::optional<pcms::AABBox<1>> box;
+  if (!Empty(Rank())) {
+    box.emplace();
+    box->center[0] = Rank() + 0.5;
+    box->half_width[0] = 0.5;
+  }
+  return box;
+}
+
+// per row, the sorted ranks of `candidates`
+std::vector<std::vector<int>> HostLists(
+  const pcms::localization::detail::Candidates& candidates)
+{
+  const auto offsets = Kokkos::create_mirror_view_and_copy(
+    pcms::HostMemorySpace{}, candidates.offsets);
+  const auto ranks = Kokkos::create_mirror_view_and_copy(
+    pcms::HostMemorySpace{}, candidates.ranks);
+  std::vector<std::vector<int>> lists(offsets.extent(0) - 1);
+  for (size_t i = 0; i < lists.size(); ++i) {
+    for (LO j = offsets(i); j < offsets(i + 1); ++j) {
+      lists[i].push_back(ranks(j));
+    }
+    std::sort(lists[i].begin(), lists[i].end());
+  }
+  return lists;
+}
+
+// `x` as an n x 1 view on the device
+Kokkos::View<Real**, pcms::DeviceMemorySpace> Column(const std::vector<Real>& x)
+{
+  Kokkos::View<Real**, pcms::DeviceMemorySpace> device("column", x.size(), 1);
+  const auto host = Kokkos::create_mirror_view(device);
+  for (size_t i = 0; i < x.size(); ++i) {
+    host(i, 0) = x[i];
+  }
+  Kokkos::deep_copy(device, host);
+  return device;
+}
+
+// the ranks, this one included, whose part overlaps [low, high]
+std::vector<int> Overlapping(Real low, Real high)
+{
+  std::vector<int> ranks;
+  for (int r = 0; r < Size(); ++r) {
+    if (!Empty(r) && low <= r + 1 && high >= r) {
+      ranks.push_back(r);
+    }
+  }
+  return ranks;
+}
+
+// The map's candidates are exactly the ranks whose box holds a point of
+// `rows` (none for the other points) or overlaps a simplex.
+void CheckCandidates(const pcms::localization::RankMap& map,
+                     const std::string& name)
+{
+  const auto x = QueryPoints();
+  std::vector<LO> odd;
+  for (size_t i = 1; i < x.size(); i += 2) {
+    odd.push_back(static_cast<LO>(i));
+  }
+  Kokkos::View<LO*, pcms::DeviceMemorySpace> rows("rows", odd.size());
+  Kokkos::deep_copy(
+    rows, Kokkos::View<LO*, pcms::HostMemorySpace, Kokkos::MemoryUnmanaged>(
+            odd.data(), odd.size()));
+  const auto points = Column(x);
+  const auto at_points = HostLists(
+    map.QueryByPoints(pcms::MakeConstRank2View(points),
+                      Kokkos::View<const LO*, pcms::DeviceMemorySpace>(rows)));
+  bool right = at_points.size() == x.size();
+  for (size_t i = 0; right && i < x.size(); ++i) {
+    std::vector<int> want;
+    for (int r = 0; i % 2 == 1 && r < Size(); ++r) {
+      if (InPart(r, x[i])) {
+        want.push_back(r);
+      }
+    }
+    right = at_points[i] == want;
+  }
+  Require(right, name + ": QueryByPoints lists the ranks whose part holds each "
+                        "point of the rows, and none for the others");
+
+  // 1D simplices: segments of length 0.5 across the line and past both ends,
+  // one with its vertices reversed, and a degenerate one outside every part
+  std::vector<Real> low;
+  std::vector<Real> high;
+  for (int k = 0; k <= 4 * Size() + 6; ++k) {
+    low.push_back(-2.0 + 0.5 * k + 0.1 * (k % 3));
+    high.push_back(low.back() + 0.5);
+  }
+  low.push_back(Size() + 5.0);
+  high.push_back(Size() + 5.0);
+  std::vector<Real> coords;
+  std::vector<LO> elem_verts;
+  for (size_t i = 0; i < low.size(); ++i) {
+    const bool reversed = i == 1;
+    coords.push_back(reversed ? high[i] : low[i]);
+    coords.push_back(reversed ? low[i] : high[i]);
+    elem_verts.push_back(static_cast<LO>(2 * i));
+    elem_verts.push_back(static_cast<LO>(2 * i + 1));
+  }
+  Kokkos::View<Real*, pcms::DeviceMemorySpace> coords_d("coords",
+                                                        coords.size());
+  Kokkos::deep_copy(
+    coords_d,
+    Kokkos::View<Real*, pcms::HostMemorySpace, Kokkos::MemoryUnmanaged>(
+      coords.data(), coords.size()));
+  Kokkos::View<LO*, pcms::DeviceMemorySpace> elem_verts_d("elem_verts",
+                                                          elem_verts.size());
+  Kokkos::deep_copy(
+    elem_verts_d,
+    Kokkos::View<LO*, pcms::HostMemorySpace, Kokkos::MemoryUnmanaged>(
+      elem_verts.data(), elem_verts.size()));
+  const auto at_simplices = HostLists(map.QueryBySimplices(
+    Kokkos::View<const Real*, pcms::DeviceMemorySpace>(coords_d),
+    Kokkos::View<const LO*, pcms::DeviceMemorySpace>(elem_verts_d)));
+  right = at_simplices.size() == low.size();
+  for (size_t i = 0; right && i < low.size(); ++i) {
+    right = at_simplices[i] == Overlapping(low[i], high[i]);
+  }
+  Require(right,
+          name + ": QueryBySimplices lists the ranks whose part overlaps each "
+                 "simplex");
+}
+
+// Localize with the map: each point is evaluated by this rank if it finds
+// it, else by the lowest rank that does.
+void CheckLocalize(const pcms::localization::DistributedLocalization& boxes,
+                   const std::string& name)
+{
+  const int rank = Rank();
+  const auto x = QueryPoints();
+  const PartSearch here{};
+  const auto bind = boxes.Localize(here.Coordinates(x), here);
+  const auto evaluator = Evaluators(bind.routing, x.size());
+  bool right = true;
+  for (size_t i = 0; i < x.size(); ++i) {
+    const int want = InPart(rank, x[i]) ? rank : Lowest(x[i]);
+    right = right && evaluator[i] == want;
+  }
+  Require(right, name + ": Localize evaluates each point on this rank if it "
+                        "finds it, else on the lowest rank that does");
 }
 
 } // namespace
@@ -302,8 +469,14 @@ int main(int argc, char** argv)
     const Kokkos::ScopeGuard kokkos(argc, argv);
     CheckRouting();
     CheckNoMisses();
+    const auto boxes =
+      std::make_shared<const pcms::localization::BoxRankMap<1>>(MPI_COMM_WORLD,
+                                                                PartBox());
+    CheckCandidates(*boxes, "BoxRankMap");
+    CheckLocalize(pcms::localization::DistributedLocalization(boxes),
+                  "BoxRankMap");
     if (Rank() == 0) {
-      std::printf("RouteAndSelect on %d ranks: ok\n", Size());
+      std::printf("RouteAndSelect and BoxRankMap on %d ranks: ok\n", Size());
     }
   }
   MPI_Finalize();
